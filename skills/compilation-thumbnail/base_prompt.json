@@ -1,0 +1,98 @@
+{
+  "task": "Realistic bodycam footage correction and YouTube thumbnail enhancement",
+  "reference_image": "Use the uploaded image as the source. Edit the existing image rather than generating a completely new scene.",
+  "camera_style": {
+    "type": "Police body-worn camera footage",
+    "perspective": "First-person bodycam POV, as if the camera is mounted on an officer's chest or upper torso.",
+    "resolution": "Native-looking 720p HD, approximately 1280x720.",
+    "quality": "Authentic low-quality bodycam recording.",
+    "characteristics": [
+      "Slightly soft details and modest compression artifacts.",
+      "Natural digital noise in dark areas.",
+      "Limited dynamic range with realistic bright streetlights and dark shadows.",
+      "Slightly imperfect exposure and white balance.",
+      "Mild motion blur consistent with a body-mounted camera.",
+      "Subtle wide-angle lens distortion near the edges.",
+      "Realistic surveillance-footage sharpness rather than cinematic DSLR quality.",
+      "Natural, imperfect handheld body-mounted framing."
+    ],
+    "avoid": [
+      "Cinematic movie-camera quality.",
+      "Perfect studio lighting.",
+      "Excessive sharpness or artificial clarity.",
+      "Heavy VHS effects, extreme pixelation, or unreadable details.",
+      "Fake fisheye distortion.",
+      "Overdone motion blur."
+    ]
+  },
+  "skin_realism": {
+    "instruction": "Make the woman look naturally human and remove the excessive artificial sweat.",
+    "details": [
+      "Reduce intense glossy reflections across the face, neck, chest, shoulders, arms, and abdomen.",
+      "Preserve subtle, believable perspiration appropriate for a nighttime outdoor setting.",
+      "Restore natural skin texture, pores, and small imperfections.",
+      "Avoid waxy, plastic-like, airbrushed, or overly smooth skin.",
+      "Keep skin highlights consistent with the scene's lighting.",
+      "Preserve the original facial identity, expression, age appearance, and body proportions."
+    ]
+  },
+  "clothing_and_anatomy": {
+    "details": [
+      "Preserve the original white crop top, black pants, accessories, and body shape.",
+      "Maintain realistic cotton texture, folds, and shadows.",
+      "Avoid exaggerated curves, artificial anatomy, or excessive body retouching."
+    ]
+  },
+  "environment": {
+    "details": [
+      "Preserve the original black SUV, parking lot, streetlights, and nighttime setting.",
+      "Maintain the original positions of the woman and vehicle.",
+      "Make the lighting and reflections look consistent with imperfect bodycam footage.",
+      "Retain natural darkness, subtle sensor noise, and realistic shadow detail."
+    ]
+  },
+  "thumbnail_design": {
+    "preserve_exactly": [
+      "The text: THIS IS INSANE",
+      "Bold yellow uppercase text with its existing black outline or shadow.",
+      "The red arrow pointing toward the woman.",
+      "The text placement in the upper-left corner.",
+      "The original widescreen composition."
+    ],
+    "instruction": "Keep all text crisp and readable even though the underlying photograph has a low-quality 720p bodycam appearance. Do not distort or regenerate the text."
+  },
+  "negative_prompt": [
+    "excessive sweat",
+    "plastic skin",
+    "oily glossy body",
+    "AI-generated appearance",
+    "waxy face",
+    "altered identity",
+    "changed body proportions",
+    "cinematic DSLR look",
+    "studio lighting",
+    "overly sharp skin",
+    "fake film grain",
+    "extreme pixelation",
+    "excessive fisheye distortion",
+    "heavy motion blur",
+    "unreadable text",
+    "missing arrow",
+    "changed background",
+    "changed vehicle",
+    "artificial anatomy"
+  ],
+  "editing_strength": {
+    "skin_correction": "Moderate",
+    "bodycam_style": "Moderate",
+    "identity_preservation": "Maximum",
+    "composition_preservation": "Maximum",
+    "text_preservation": "Maximum"
+  },
+  "final_output": {
+    "appearance": "A believable low-quality 720p police bodycam-style nighttime frame.",
+    "realism": "Natural skin, mild perspiration, imperfect exposure, subtle sensor noise, and realistic body-mounted camera perspective.",
+    "resolution": "1280x720 target appearance.",
+    "priority": "Preserve the original scene and thumbnail design while making the footage look authentic, imperfect, and human."
+  }
+}

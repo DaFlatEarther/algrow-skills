@@ -1,0 +1,61 @@
+# Algrow Skills
+
+Skills for the Algrow desktop app's agent: making videos in Video Studio (the HyperFrames editor) and researching
+YouTube with Algrow's tools. Each skill is a folder in `skills/` with a `SKILL.md` (when to use it and the steps)
+and, for the bigger ones, supporting guides the agent reads with `studio_skill`.
+
+Skill IDs use the pack name `algrow`, e.g. `algrow:channel-style`.
+
+> Status: ported to the app's tools, **not yet tested end to end in the app** except `channel-style`.
+> Each skill ends with a "Not in the app yet" list: steps that wait on a missing app capability, and the fallback
+> used until then.
+
+## Make a video
+| Skill | What it makes |
+|---|---|
+| `channel-style` | A new video in any YouTube channel's editing style (study, build, match check, second opinion) |
+| `video-production-engine` | The general flow for any faceless / documentary video: story, pictures, build, fix loop, render |
+| `visual-editing` | What the viewer sees and when, from the meaning of each sentence |
+| `visual-sourcing` | Finding the specific picture a line needs; no generic B-roll for named things |
+| `visual-concept` | Planning a designed or animated shot before building it |
+| `render-review` | Checking every shot before the render and the file after it |
+| `script-writing` | Retention-focused scripts: hook, segments, payoffs, CTAs |
+| `car-documentary` | Faceless automotive documentaries |
+| `arsenal-comparison` | Military hardware comparisons |
+| `celebrity-doc` | Story-first celebrity documentaries |
+| `history-animation` | Animated 2D history explainers (stage guides inside) |
+| `stickman-history` | Stick-figure history explainers |
+| `vhs-story-recap` | "The entire story of X in N minutes" recaps in a VHS look |
+| `commentary-video` | A debate / interview commentary video, script to edit |
+| `commentary-script` | The script for a commentary video |
+| `commentary-reaction` | Editing a commentary video from a script with clip ranges |
+| `bodycam-compilation` | Police bodycam compilations from public footage |
+| `road-rage-compilation` | Road-rage karma compilations |
+| `streamer-moments` | Narrated streamer compilations |
+| `live-blooper-compilation` | Live TV blooper compilations |
+| `iq-puzzle-reel` | 9:16 puzzle reels |
+| `audio-animation` | Beat-synced marble music reels |
+| `fx-presets` | Flash, film burn and halftone transitions and looks, with their sound rules |
+
+## Packaging and channel help
+| Skill | What it does |
+|---|---|
+| `compilation-thumbnail` | Bodycam-look thumbnails for compilations |
+| `yt-script`, `yt-package`, `yt-seo`, `yt-chapters` | Script, title + thumbnail text, description and tags, chapters |
+| `yt-audit`, `yt-retention`, `yt-viral`, `yt-plan` | Channel audit, retention reading, what's working in a niche, upload plan |
+| `yt-edit`, `yt-shorts`, `yt-comment` | Tighten a talking-head recording, find Shorts, reply to comments |
+| `promptcraft` | Turn a vague ask into a precise brief, or a saved skill |
+
+## Ideation: SCAMPER
+Find a proven YouTube format and bend it along one dimension into a new channel or series. Start at `scamper`
+(the workshop, with its shared guides), which hands off to the steps: `scamper-miner`, `scamper-atlas`,
+`scamper-analyze`, `scamper-fuse`, `scamper-generate`, `scamper-runway`, `scamper-validate`, `scamper-council`,
+`scamper-package`, `scamper-wrapper`, `scamper-export`, `scamper-feedback`, and the extras `scamper-read`,
+`scamper-check`, `scamper-brief`, `scamper-channel-name`, `scamper-clickbait`, `scamper-hype`, `scamper-parasite`,
+`scamper-translate`, `scamper-thumbnails`, `scamper-script` (+ `-extract`, `-formula`, `-write`) and
+`scamper-algrow-ideation`.
+
+## Rights
+Skills copy a channel's style, never its content. Formats built from other people's clips (compilations,
+commentary, celebrity docs) keep their source rules: short clips, credits on screen and in the description,
+public-record or officially released footage, and a note of anything at risk of a claim.
