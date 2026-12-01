@@ -4,16 +4,19 @@ Skills for the Algrow desktop app's agent: making videos in Video Studio (the Hy
 YouTube with Algrow's tools. Each skill is a folder in `skills/` with a `SKILL.md` (when to use it and the steps)
 and, for the bigger ones, supporting guides the agent reads with `studio_skill`.
 
-Skill IDs use the pack name `algrow`, e.g. `algrow:channel-style`.
+Skill IDs use the pack name `algrow`, e.g. `algrow:video-production-engine`.
 
-> Status: ported to the app's tools, **not yet tested end to end in the app** except `channel-style`.
+> Status: ported to the app's tools, **not yet tested end to end in the app**.
+> `channel-style-video` is the exception: it is the full Claude Code / Antigravity kit for a Mac (its own tools,
+> sound-effects library and music catalogue), set up with `skills/channel-style-video/install.sh`. The app keeps
+> its own built-in channel-style guide.
 > Each skill ends with a "Not in the app yet" list: steps that wait on a missing app capability, and the fallback
 > used until then.
 
 ## Make a video
 | Skill | What it makes |
 |---|---|
-| `channel-style` | A new video in any YouTube channel's editing style (study, build, match check, second opinion) |
+| `channel-style-video` | A new video in any YouTube channel's editing style (study, build, match check, second opinion), as a finished MP4 |
 | `video-production-engine` | The general flow for any faceless / documentary video: story, pictures, build, fix loop, render |
 | `visual-editing` | What the viewer sees and when, from the meaning of each sentence |
 | `visual-sourcing` | Finding the specific picture a line needs; no generic B-roll for named things |
