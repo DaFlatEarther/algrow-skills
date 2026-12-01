@@ -1,0 +1,47 @@
+#!/bin/zsh
+# ONE entry point for every project tool (works the same for Claude Code and the Antigravity agent, and needs only one
+# permission rule: "tools/sv"). Run from the project folder:   tools/sv <command> [args]
+#
+#   channel <@handle|url> [N]        list the channel's newest + most-viewed long videos (free, no Algrow needed)
+#   yt search|get|subs ...           YouTube search / download (sections) / subtitles
+#   scan <video> <outdir> [--detail full|light] [--subs file.vtt]      measure a reference video
+#   compare <scan dirs...>           compare the 4 scans -> research/scan/compare.md
+#   credits                          Algrow credits left (voice characters)
+#   voices [filter words]            Algrow Stealth voices (name | description), e.g. "tools/sv voices american male"
+#   tts submit|poll ... [--rate 1.0] [--temp 1.1] [--model 2.0]       Algrow Stealth voice-over
+#   voice <ref.mp4> <takes_dir> <text.txt>                rank candidate voices against the channel's narrator
+#   words <take.mp3> [...]           word timings + check against the take's .txt
+#   music search|get|profile ...     Kevin MacLeod music by mood
+#   commons img|vid|get|stock|stockget ...                Wikimedia Commons / Pexels / Pixabay
+#   contact <file> <step> <prefix> [a b]                  contact sheet of a source
+#   maps <name> <lon> <lat> <span> [--places ..] [--sat] [--outline ..]  dark weather map + label positions + outlines
+#   sfxcheck <ref.mp4> <t1,t2,..>    do the channel's graphics make a sound? (measure before adding sfx)
+#   match <ours.mp4> [--len 60]      ours vs the master second by second -> qa/match/ (sheets, numbers, checklist)
+#   build [--force]                  plan.json -> timeline + mix (edit/build_report.md)
+#   check                            TypeScript check of the composition
+#   stills <outdir> auto|f1,f2 [scale]                    render check frames
+#   qa pre | qa post <video.mp4>     self-check
+#   review <round>                   second opinion (ChatGPT via Codex -> Claude CLI -> self-review)
+#   render [out.mp4]                 final render (picture muted + the mix)
+#   status                           where this project is (stage, files, last build / QA result)
+set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"
+source "$HERE/env.sh"
+cmd="${1:-help}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  channel)  exec "$SV_PY" -I "$PROJ/tools/channel.py" "$@" ;;
+  yt)       exec "$PROJ/tools/yt.sh" "$@" ;;
+  scan|compare|words|music|commons|qa|review|contact|maps|sfxcheck|match)
+            exec "$SV_PY" -I "$PROJ/tools/$cmd.py" "$@" ;;
+  voice)    exec "$SV_PY" -I "$PROJ/tools/voice_pick.py" "$@" ;;
+  voices)   exec "$SV_PY" -I "$PROJ/tools/algrow_tts.py" voices "$@" ;;
+  tts)      exec "$SV_PY" "$PROJ/tools/algrow_tts.py" "$@" ;;
+  credits)  exec "$SV_PY" "$PROJ/tools/algrow_tts.py" credits ;;
+  build)    exec "$SV_PY" -I "$PROJ/edit/stylelib.py" "$@" ;;
+  check)    cd "$PROJ/studio" && npx tsc --noEmit -p . && echo "TypeScript OK" ;;
+  stills)   out="$1"; shift; exec node "$PROJ/tools/stills.mjs" "$PROJ/studio" "$out" "$@" ;;
+  render)   exec "$PROJ/tools/render.sh" "$@" ;;
+  studio)   exec "$PROJ/tools/studio.sh" ;;
+  status)   exec "$SV_PY" -I "$PROJ/tools/status.py" ;;
+  help|*)   sed -n '2,30p' "$0" ;;
+esac
