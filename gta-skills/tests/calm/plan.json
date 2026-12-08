@@ -1,0 +1,394 @@
+{
+ "version": 1,
+ "theme": "clean",
+ "fps": 30,
+ "duration": 77.11,
+ "voiceover": "assets/voiceover.wav",
+ "words": "../words.json",
+ "channel": "channel.json",
+ "chapters": [
+  {
+   "title": "The Leads",
+   "start": 0
+  },
+  {
+   "title": "The Map",
+   "start": 25.63
+  }
+ ],
+ "shots": [
+  {
+   "start": 0,
+   "end": 2.97,
+   "src": "gameplay/gta-000001",
+   "in": 10
+  },
+  {
+   "start": 2.97,
+   "end": 6.32,
+   "src": "gameplay/gta-000001",
+   "in": 17.3
+  },
+  {
+   "start": 6.32,
+   "end": 9.44,
+   "src": "gameplay/gta-000001",
+   "in": 24.6
+  },
+  {
+   "start": 9.44,
+   "end": 12.48,
+   "src": "gameplay/gta-000001",
+   "in": 31.9
+  },
+  {
+   "start": 12.48,
+   "end": 15.91,
+   "src": "gameplay/gta-000001",
+   "in": 39.2
+  },
+  {
+   "start": 15.91,
+   "end": 18.81,
+   "src": "gameplay/gta-000001",
+   "in": 46.5
+  },
+  {
+   "start": 18.81,
+   "end": 21.83,
+   "src": "gameplay/gta-000001",
+   "in": 53.8
+  },
+  {
+   "start": 21.83,
+   "end": 25.63,
+   "src": "gameplay/gta-000001",
+   "in": 61.1
+  },
+  {
+   "start": 29.03,
+   "end": 32.1,
+   "src": "gameplay/gta-000001",
+   "in": 10
+  },
+  {
+   "start": 32.1,
+   "end": 35.2,
+   "src": "gameplay/gta-000001",
+   "in": 17.3
+  },
+  {
+   "start": 35.2,
+   "end": 38.16,
+   "src": "gameplay/gta-000001",
+   "in": 24.6
+  },
+  {
+   "start": 38.16,
+   "end": 41.12,
+   "src": "gameplay/gta-000001",
+   "in": 31.9
+  },
+  {
+   "start": 41.12,
+   "end": 44.04,
+   "src": "gameplay/gta-000001",
+   "in": 39.2
+  },
+  {
+   "start": 44.04,
+   "end": 47.08,
+   "src": "gameplay/gta-000001",
+   "in": 46.5
+  },
+  {
+   "start": 47.08,
+   "end": 50.04,
+   "src": "gameplay/gta-000001",
+   "in": 53.8
+  },
+  {
+   "start": 50.04,
+   "end": 52.89,
+   "src": "gameplay/gta-000001",
+   "in": 61.1
+  },
+  {
+   "start": 52.89,
+   "end": 55.87,
+   "src": "gameplay/gta-000001",
+   "in": 68.4
+  },
+  {
+   "start": 55.87,
+   "end": 58.93,
+   "src": "gameplay/gta-000001",
+   "in": 75.7
+  },
+  {
+   "start": 58.93,
+   "end": 62.05,
+   "src": "gameplay/gta-000001",
+   "in": 83
+  },
+  {
+   "start": 62.05,
+   "end": 65.03,
+   "src": "gameplay/gta-000001",
+   "in": 90.3
+  },
+  {
+   "start": 65.03,
+   "end": 67.85,
+   "src": "gameplay/gta-000001",
+   "in": 97.6
+  },
+  {
+   "start": 67.85,
+   "end": 70.83,
+   "src": "gameplay/gta-000001",
+   "in": 104.9
+  },
+  {
+   "start": 70.83,
+   "end": 73.85,
+   "src": "gameplay/gta-000001",
+   "in": 112.2
+  },
+  {
+   "start": 73.85,
+   "end": 77.11,
+   "src": "gameplay/gta-000001",
+   "in": 119.5
+  }
+ ],
+ "graphics": [
+  {
+   "id": "g01",
+   "device": "intro-B",
+   "layer": "fullscreen",
+   "start": 0,
+   "end": 2.33,
+   "reason": "intro",
+   "vars": {
+    "game": "Grand Theft Auto VI",
+    "logo": "assets/logos/gta_vi.png"
+   },
+   "enter": 0.43,
+   "exit": 0.3
+  },
+  {
+   "id": "g02",
+   "device": "new:npc-routines",
+   "layer": "overlay",
+   "start": 3.33,
+   "end": 8.33,
+   "reason": "detail",
+   "anchor": "every one",
+   "text": [
+    "3,000 NPC routines",
+    "Every one reacts to you"
+   ]
+  },
+  {
+   "id": "g03",
+   "device": "nametag-A2",
+   "layer": "overlay",
+   "start": 10.3,
+   "end": 15.8,
+   "reason": "name",
+   "anchor": "Jason",
+   "text": [
+    "Jason",
+    "The first lead"
+   ],
+   "vars": {
+    "name": "Jason",
+    "role": "The first lead"
+   },
+   "enter": 0.3,
+   "exit": 0.2
+  },
+  {
+   "id": "g04",
+   "device": "cornerbug-A",
+   "layer": "overlay",
+   "start": 17.7,
+   "end": 21,
+   "reason": "place",
+   "anchor": "Keys",
+   "text": [
+    "Leonida",
+    "The Keys"
+   ],
+   "vars": {
+    "kicker": "Leonida",
+    "place": "The Keys",
+    "dot_x": 309.1,
+    "dot_y": 898.3
+   },
+   "enter": 0.5,
+   "exit": 0.23
+  },
+  {
+   "id": "g05",
+   "device": "nametag-B",
+   "layer": "overlay",
+   "start": 22.16,
+   "end": 24.63,
+   "reason": "name",
+   "anchor": "Lucia",
+   "text": [
+    "Lucia",
+    "The second lead"
+   ],
+   "vars": {
+    "name": "Lucia",
+    "role": "The second lead",
+    "ringX": 1398,
+    "ringY": 548
+   },
+   "enter": 0.4,
+   "exit": 0.3
+  },
+  {
+   "id": "g06",
+   "device": "chapter2-B",
+   "layer": "fullscreen",
+   "start": 25.63,
+   "end": 29.03,
+   "reason": "chapter",
+   "text": [
+    "Chapter 2",
+    "The Map"
+   ],
+   "enter": 0.45,
+   "exit": 0.3,
+   "vars": {
+    "title": "The Map",
+    "before": "@clip gameplay/gta-000101 1 2",
+    "after": "@clip gameplay/gta-000102 1 3",
+    "ground": "@frame gameplay/gta-000103 2",
+    "now_still": "@frame gameplay/gta-000102 2",
+    "thumb1": "@frame gameplay/gta-000104 2",
+    "thumb2": "@frame gameplay/gta-000105 2"
+   }
+  },
+  {
+   "id": "g07",
+   "device": "new:bigger-than-anything",
+   "layer": "overlay",
+   "start": 31.05,
+   "end": 33.5,
+   "reason": "comparison",
+   "anchor": "anything",
+   "text": [
+    "Bigger than anything"
+   ]
+  },
+  {
+   "id": "g08",
+   "device": "cornerbug-B2",
+   "layer": "overlay",
+   "start": 35.5,
+   "end": 39.6,
+   "reason": "place",
+   "anchor": "Grassrivers",
+   "text": [
+    "Leonida",
+    "Grassrivers"
+   ],
+   "vars": {
+    "kicker": "Leonida",
+    "place": "Grassrivers",
+    "focus_x": 347.4,
+    "focus_y": 541.2
+   },
+   "enter": 0.5,
+   "exit": 0.23
+  },
+  {
+   "id": "g09",
+   "device": "listtags-A",
+   "layer": "overlay",
+   "start": 41.62,
+   "end": 45.9,
+   "reason": "list",
+   "anchor": "people",
+   "text": [
+    "People, Radio",
+    "Trouble"
+   ],
+   "vars": {
+    "item1": "People",
+    "item2": "Radio",
+    "item3": "Trouble",
+    "at1": 0.2,
+    "at2": 1.33,
+    "at3": 2.77
+   },
+   "enter": 0.37,
+   "exit": 0.23
+  },
+  {
+   "id": "g10",
+   "device": "caption5-C",
+   "layer": "overlay",
+   "start": 53.16,
+   "end": 61.16,
+   "reason": "source",
+   "anchor": "doubled",
+   "text": [
+    "The world doubled twice",
+    "Bloomberg"
+   ],
+   "vars": {
+    "line1": "The world doubled twice",
+    "outlet": "Bloomberg"
+   },
+   "enter": 0.4,
+   "exit": 0.25
+  },
+  {
+   "id": "g11",
+   "device": "new:not-shown-yet",
+   "layer": "fullscreen",
+   "start": 66.45,
+   "end": 71.05,
+   "reason": "detail",
+   "anchor": "lot",
+   "text": [
+    "Not shown yet"
+   ]
+  },
+  {
+   "id": "g12",
+   "device": "subscribe-B",
+   "layer": "overlay",
+   "start": 73.05,
+   "end": 77.01,
+   "reason": "cta",
+   "anchor": "subscribe",
+   "text": [
+    "Subscribe"
+   ],
+   "vars": {
+    "channel": "Vice Weekly"
+   },
+   "enter": 0.4,
+   "exit": 0.25
+  }
+ ],
+ "transitions": [
+  {
+   "at": 25.63,
+   "device": "whip-A"
+  }
+ ],
+ "sfx": [
+  {
+   "at": 10.3,
+   "src": "assets/sfx/soft-hit.wav"
+  }
+ ]
+}

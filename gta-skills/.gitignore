@@ -1,0 +1,31 @@
+# Never commit footage, renders or anyone's media: the repo ships only our own files.
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.mp3
+*.wav
+*.m4a
+out/
+renders/
+# Gameplay clips fetched from the Algrow GTA library (gameplay.mjs fetch), in any project folder
+**/footage/gameplay/
+# Official videos downloaded with official_video.mjs get (another game's; the official GTA VI ones)
+**/footage/other/
+**/footage/gta6/
+
+# Outlet logos: the images come with the Algrow download; logos.json ships
+assets/logos/*.png
+assets/logos/*.svg
+
+# Keys and personal files
+.env
+.env.*
+secrets*.json
+private/
+library.json
+
+# Tools and system files
+node_modules/
+.DS_Store
+Thumbs.db
