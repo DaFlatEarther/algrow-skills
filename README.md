@@ -13,6 +13,14 @@ Skill IDs use the pack name `algrow`, e.g. `algrow:video-production-engine`.
 > Each skill ends with a "Not in the app yet" list: steps that wait on a missing app capability, and the fallback
 > used until then.
 
+## Packs in their own folders
+Bigger kits that carry their own scripts and assets, each with a README and a setup page:
+
+| Folder | What it makes |
+|---|---|
+| [`gta-skills/`](gta-skills/README.md) | GTA VI creator pack: news videos from the trailers, screenshots and map (`gta-video` is the entry point; `gta-pacing`, `gta-footage`, `gta-motion`, `gta-map` are its parts). Setup: `gta-skills/SETUP.md` |
+| [`rover-style-skills/`](rover-style-skills/README.md) | `lowpoly-puppet-video`: narrated story videos with 2D cut-out puppets in low-poly 3D sets, all drawn by code. Setup: `rover-style-skills/lowpoly-puppet-video/REQUIREMENTS.md` |
+
 ## Make a video
 | Skill | What it makes |
 |---|---|
