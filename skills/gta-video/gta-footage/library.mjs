@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const LIBRARY_FILE = path.join(HERE, "..", "gta-video", "library.json");
+export const LIBRARY_FILE = path.join(HERE, "..", "library.json");
 const TIMEOUT = 300_000;   // one request, queue on the server included
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 

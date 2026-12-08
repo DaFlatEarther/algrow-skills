@@ -46,7 +46,7 @@ export function fitLogo(file) {
 }
 
 function main(argv) {
-  const dir = argv.find((x) => !x.startsWith("--")) || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "gta-video", "assets", "logos");
+  const dir = argv.find((x) => !x.startsWith("--")) || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "assets", "logos");
   const idx = path.join(dir, "logos.json");
   const j = JSON.parse(fs.readFileSync(idx, "utf8"));
   let n = 0;

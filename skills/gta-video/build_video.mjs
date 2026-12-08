@@ -35,15 +35,15 @@ import os from "node:os";
 import path from "node:path";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { check, toWords, ts } from "../gta-pacing/check_pacing.mjs";
-import { makeScene } from "../gta-motion/make_scene.mjs";
-import { boxSheet } from "../gta-motion/find_box.mjs";
-import { libraryConfig, openLibrary, runAll, LibraryError } from "../gta-footage/library.mjs";
-import { gameplayIds, gameplayVf, cropFor, clipMeta, shotBars, HUD_CROPS, isCutscene, cutsceneMsg, DIR as GAMEPLAY_DIR } from "../gta-footage/gameplay.mjs";
-import { videoMeta, pieceBars, isGta6, GTA6_IDS, OTHER_DIR } from "../gta-footage/official_video.mjs";
+import { check, toWords, ts } from "./gta-pacing/check_pacing.mjs";
+import { makeScene } from "./gta-motion/make_scene.mjs";
+import { boxSheet } from "./gta-motion/find_box.mjs";
+import { libraryConfig, openLibrary, runAll, LibraryError } from "./gta-footage/library.mjs";
+import { gameplayIds, gameplayVf, cropFor, clipMeta, shotBars, HUD_CROPS, isCutscene, cutsceneMsg, DIR as GAMEPLAY_DIR } from "./gta-footage/gameplay.mjs";
+import { videoMeta, pieceBars, isGta6, GTA6_IDS, OTHER_DIR } from "./gta-footage/official_video.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TEMPLATES = path.join(HERE, "..", "gta-motion", "templates");
+const TEMPLATES = path.join(HERE, "gta-motion", "templates");
 const LOGOS = path.join(HERE, "assets", "logos");   // outlet logos + logos.json (the Algrow download, like the footage)
 const USAGE = "usage: node build_video.mjs path/to/project/plan.json [--dry-run] [--json]  (--test-showcase: template tests only)";
 const GSAP = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js";
@@ -151,7 +151,7 @@ export function stillSheet(root, list) {
   try {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
-    fs.copyFileSync(path.join(HERE, "..", "gta-motion", "fonts", "Inter-Variable.ttf"), path.join(dir, "font.ttf"));
+    fs.copyFileSync(path.join(HERE, "gta-motion", "fonts", "Inter-Variable.ttf"), path.join(dir, "font.ttf"));
     list.forEach((s, i) => {
       const n = String(i + 1).padStart(3, "0");
       fs.writeFileSync(path.join(dir, `l${n}.txt`), s.label);
@@ -187,7 +187,7 @@ function bring(root, p, sub, dry) {
 /** Each official video's letterbox, in px at 1080p: the most common bar height over its shots in the shot index
     (a shot's own `lb` also catches fades to black, so it isn't used alone). */
 function letterboxes() {
-  const idx = readJson(path.join(HERE, "..", "gta-footage", "shot-index.json"));
+  const idx = readJson(path.join(HERE, "gta-footage", "shot-index.json"));
   const counts = {};
   for (const s of Array.isArray(idx) ? idx : idx.shots || []) {
     const [t, b] = String(s.lb ?? "0,0").split(",").map(Number);

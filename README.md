@@ -39,7 +39,7 @@ Skill IDs use the pack name `algrow`, e.g. `algrow:video-production-engine`.
 | `iq-puzzle-reel` | 9:16 puzzle reels |
 | `audio-animation` | Beat-synced marble music reels |
 | `fx-presets` | Flash, film burn and halftone transitions and looks, with their sound rules |
-| `gta-video` | A GTA 6 news video from the user's voice-over, start to end; uses its four parts `gta-pacing` (cuts and graphics on the voice), `gta-footage` (GTA VI clips from the Algrow GTA connector, other games' official videos), `gta-motion` (the animations) and `gta-map` (map chapters). Setup: `skills/gta-video/SETUP.md` |
+| `gta-video` | A GTA 6 news video from the user's voice-over, start to end; its four parts are inside its folder: `gta-pacing` (cuts and graphics on the voice), `gta-footage` (GTA VI clips from the Algrow GTA connector, other games' official videos), `gta-motion` (the animations) and `gta-map` (map chapters). Setup: `skills/gta-video/SETUP.md` |
 | `lowpoly-puppet-video` | A narrated story video with 2D cut-out puppets in low-poly 3D sets, all drawn by code (Rover style). Setup: `skills/lowpoly-puppet-video/REQUIREMENTS.md` |
 
 ## Packaging and channel help

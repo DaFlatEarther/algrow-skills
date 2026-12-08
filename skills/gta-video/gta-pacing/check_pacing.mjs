@@ -668,7 +668,7 @@ export async function main(argv) {
   // every graphic's values against its template (lengths, minimums, choices), all at once, before any build
   if (!a.templates) {
     try {
-      const { checkValues } = await import("../gta-video/build_video.mjs");
+      const { checkValues } = await import("../build_video.mjs");
       for (const msg of checkValues(plan, channel, false, base)) rep.fail("vals", num(msg.start), msg.text);
     } catch (e) {
       rep.warn("vals", null, `values not checked against the templates (${e.message})`);

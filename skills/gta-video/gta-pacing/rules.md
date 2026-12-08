@@ -69,7 +69,7 @@ Every rule below is checked by `check_pacing.mjs`, in this folder. The numbers a
 - Never cut in the middle of a word, and never leave a gap with nothing on screen.
 
 **R10, never invent identity.**
-- When the voice-over has a call to action, ask the user before building it ([gta-video/channel-kit.md](../gta-video/channel-kit.md)).
+- When the voice-over has a call to action, ask the user before building it ([gta-video/channel-kit.md](../channel-kit.md)).
 - With no pfp, the CTA plays without the avatar circle at all.
 
 **R11, one theme.** The user picks `clean` or `vice` once, at the start.

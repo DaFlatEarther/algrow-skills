@@ -2,12 +2,12 @@
 // What the map knows: the regions, the routes between them and the places the game has named, and where a
 // real-world point falls on our maps.
 //
-//   node skills/gta-map/places.mjs                     list the regions, routes and named places
-//   node skills/gta-map/places.mjs 25.7745,-80.1700    where that point is: leonida.jpg pixels, vice-city.jpg pixels,
+//   node skills/gta-video/gta-map/places.mjs                     list the regions, routes and named places
+//   node skills/gta-video/gta-map/places.mjs 25.7745,-80.1700    where that point is: leonida.jpg pixels, vice-city.jpg pixels,
 //                                                      the region it's in, and whether pins there get the close-up map
-//   node skills/gta-map/places.mjs --cornerbug 25.7745,-80.1700
+//   node skills/gta-video/gta-map/places.mjs --cornerbug 25.7745,-80.1700
 //                                                      cornerbug-A's dot_x / dot_y for that point (its Florida outline)
-//   node skills/gta-map/places.mjs --cornerbug         dot_x / dot_y for every region's centre and every named place
+//   node skills/gta-video/gta-map/places.mjs --cornerbug         dot_x / dot_y for every region's centre and every named place
 //   add --json for data instead of text
 //
 // Reads maps/regions.json and maps/maps.json (x = (lon - lon0) * ppd * cos, y = (lat1 - lat) * ppd; the cornerbug-A

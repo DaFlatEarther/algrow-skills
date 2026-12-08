@@ -53,7 +53,7 @@ Change the plan, not the rendered project. A plan that passes `check_pacing.mjs`
 | `duration` | yes | Length of the video in seconds (the voice-over's length plus any tail). |
 | `voiceover` | yes | The user's voice-over file. |
 | `words` | no | Word timings from the transcription (see below). With it, `check_pacing.mjs` checks that every graphic lands on its word. |
-| `channel` | no | The channel kit ([gta-video/channel-kit.md](../gta-video/channel-kit.md)). Required as soon as the video has a CTA. |
+| `channel` | no | The channel kit ([gta-video/channel-kit.md](../channel-kit.md)). Required as soon as the video has a CTA. |
 | `chapters[]` | no | `title` and `start` of each chapter. Transitions may only sit on a chapter start. |
 | `shots[]` | yes | The footage cuts: `start`/`end` on the video clock, the `src` file, and `in`, the time inside that file where the shot starts. Shots never overlap. Where no shot plays, a full-screen graphic must cover the screen. A shot from another game sets `game` (`"Grand Theft Auto IV"`, as logos.json names it); empty means GTA VI. Two shots of different games never meet on a hard cut: a game switch plays over that cut (R14). A shot of another game's official video (downloaded by `gta-footage/official_video.mjs get`) has `src` `"footage/other/<game>/<id>.mp4"`, `in` in seconds into that file and its `game` set; the build stops on one without `game`. A gameplay clip of the Algrow GTA connector (all GTA VI footage) has `src` `"gameplay/<id>"` (the file `footage/gameplay/<id>.mp4`; `"gameplay/<id>+<id>"` for two clips of a scene played as one) and `in` in seconds into the clip; the build plays its full frame, HUD and subtitles included (black bars baked into the clip cut off), unless the shot opts in to a crop with `"crop"` ([gta-footage](../gta-footage/SKILL.md)). |
 | `graphics[]` | no | Everything drawn on top of the footage, or instead of it. |
@@ -103,4 +103,4 @@ The transcription of the voice-over, one entry per word, with start and end time
 ]
 ```
 
-`gta-video` makes it with `npx -y hyperframes@0.9.53 transcribe` (see [SETUP.md](../gta-video/SETUP.md)). Its output, `[{"id": "w0", "text": "Leonida", "start": 12.31, "end": 12.80}]`, works as it is: `check_pacing.mjs` reads both shapes. Keep the words as spoken. `check_pacing.mjs` ignores case, punctuation and the commas in numbers when it matches anchors.
+`gta-video` makes it with `npx -y hyperframes@0.9.53 transcribe` (see [SETUP.md](../SETUP.md)). Its output, `[{"id": "w0", "text": "Leonida", "start": 12.31, "end": 12.80}]`, works as it is: `check_pacing.mjs` reads both shapes. Keep the words as spoken. `check_pacing.mjs` ignores case, punctuation and the commas in numbers when it matches anchors.

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Write the region data into the map chapter template, so the scene needs no file and no network.
 //
-//   node skills/gta-map/embed_regions.mjs           write it (after regions.json changed)
-//   node skills/gta-map/embed_regions.mjs --check   only say whether the template is up to date (exit 1 if not)
+//   node skills/gta-video/gta-map/embed_regions.mjs           write it (after regions.json changed)
+//   node skills/gta-video/gta-map/embed_regions.mjs --check   only say whether the template is up to date (exit 1 if not)
 //
 // It reads maps/regions.json and maps/maps.json, keeps what the template draws (each region on the map: title,
 // colour, outline, cameras; each route: its line, miles and cameras; the map's pixel formula; where the Vice City

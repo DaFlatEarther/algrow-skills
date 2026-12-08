@@ -107,7 +107,7 @@ const calm = {
     { id: "g03", device: "nametag-A2", layer: "overlay",
       start: r2(tJason), end: r2(tJason + 5.5), reason: "name",
       anchor: "Jason", text: ["Jason", "The first lead"], vars: { name: "Jason", role: "The first lead" }, enter: 0.3, exit: 0.2 },
-    // dot from `node skills/gta-map/places.mjs --cornerbug` (Leonida Keys)
+    // dot from `node skills/gta-video/gta-map/places.mjs --cornerbug` (Leonida Keys)
     { id: "g04", device: "cornerbug-A", layer: "overlay",
       start: r2(tKeys), end: r2(tKeys + 3.3), reason: "place",
       anchor: "Keys", text: ["Leonida", "The Keys"], vars: { kicker: "Leonida", place: "The Keys", dot_x: 309.1, dot_y: 898.3 },

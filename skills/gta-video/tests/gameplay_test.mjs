@@ -17,11 +17,11 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { assign, readPicks, HUD_CROPS, barsOf, detectBars, shotBars, gameplayVf } from "../../gta-footage/gameplay.mjs";
-import { LIBRARY_FILE } from "../../gta-footage/library.mjs";
+import { assign, readPicks, HUD_CROPS, barsOf, detectBars, shotBars, gameplayVf } from "../gta-footage/gameplay.mjs";
+import { LIBRARY_FILE } from "../gta-footage/library.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SKILLS = path.join(HERE, "..", "..");
+const SKILLS = path.join(HERE, "..");
 const keep = process.argv.includes("--keep");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gta-gameplay-test-"));
 const proj = path.join(tmp, "proj");
@@ -191,7 +191,7 @@ try {
   // build: the gameplay shots are cut from footage/gameplay, full frame unless a crop is asked for, no sound, 1920x1080 30 fps
   plan.shots = shots;
   writeJson(path.join(proj, "plan.json"), plan);
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan.json"]);
   ok(r.status === 0, `build_video builds the plan (${r.status}) ${r.status ? r.stdout + r.stderr : ""}`);
   // a gameplay-only plan needs footage/gameplay and nothing else: no official-video folder, no library.json, no "footage"
   ok(r.status === 0 && fs.readdirSync(path.join(proj, "footage")).join(",") === "gameplay" && !fs.existsSync(LIBRARY_FILE) && !("footage" in plan) &&
@@ -234,7 +234,7 @@ try {
   const html = fs.readFileSync(path.join(proj, "index.html"), "utf8");
   ok((html.match(/class="clip shot"/g) || []).length === 5, "index.html plays the 5 shots");
   // built again: nothing cut again
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan.json"]);
   ok(r.status === 0 && /5 shots \(0 cut now\)/.test(r.stdout), "a second build reuses the cut shots");
 
   // a new animation with its own ground (device.json "ground_vf"): the build bakes assets/newgrounds/<name>.mp4 from
@@ -253,7 +253,7 @@ try {
     reason: "name", anchor: "Lucia", text: ["Lucia"] });
   writeJson(path.join(proj, "plan_new.json"), planNew);
   const ng = path.join(proj, "assets", "newgrounds", "test-ground.mp4");
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan_new.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan_new.json"]);
   ok(r.status === 0 && /\(1 baked now\)/.test(r.stdout) && fs.existsSync(ng), `a new animation with "ground_vf": its ground is baked (${r.status}) ${r.status ? r.stdout + r.stderr : ""}`);
   if (fs.existsSync(ng)) {
     const p = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate,nb_frames", "-of", "json", ng], { encoding: "utf8" }));
@@ -274,27 +274,27 @@ try {
   }
   const mtime = () => (fs.existsSync(ng) ? fs.statSync(ng).mtimeMs : 0);
   const m0 = mtime();
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan_new.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan_new.json"]);
   ok(r.status === 0 && /\(0 baked now\)/.test(r.stdout) && mtime() === m0, "built again with the same shots: the new ground is kept, not baked again");
   // the shot under it changes (cut again from another point): its ground is baked again
   const under = planNew.shots.findIndex((s) => s.start <= lucia.s && lucia.s < s.end);
   planNew.shots[under].in = +(planNew.shots[under].in - 0.4).toFixed(2);
   writeJson(path.join(proj, "plan_new.json"), planNew);
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan_new.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan_new.json"]);
   ok(r.status === 0 && /5 shots \(1 cut now\)/.test(r.stdout) && /\(1 baked now\)/.test(r.stdout) && mtime() !== m0,
     `a shot under it cut again: the new ground is baked again (${r.status}) ${r.status ? r.stderr : r.stdout.split("\n")[1]}`);
   // a file the video plays that isn't there stops the build before index.html is written (here: a new ground never baked)
   writeJson(path.join(anim, "device.json"), { ...devJson, ground_vf: undefined });
   fs.rmSync(ng, { force: true });
   fs.rmSync(path.join(proj, "index.html"), { force: true });
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan_new.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan_new.json"]);
   ok(r.status === 1 && /1 file\(s\) the video plays isn't there/.test(r.stderr) &&
     /assets\/newgrounds\/test-ground\.mp4 {2}\(in animations\/test-ground\/test-ground\.html\)/.test(r.stderr) && /ground_vf/.test(r.stderr) &&
     !fs.existsSync(path.join(proj, "index.html")), `a missing file the video plays stops the build, naming it, and no index.html (${r.status}) ${r.stderr.trim()}`);
   writeJson(path.join(anim, "device.json"), devJson);
   // a missing clip stops the build with the fetch command
   fs.renameSync(path.join(clips, "gta-000003.mp4"), path.join(clips, "gta-000003.bak"));
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan.json"]);
   ok(r.status === 1 && /gameplay clip gta-000003 isn't in footage\/gameplay\/.*gameplay\.mjs fetch/.test(r.stderr), "a missing clip stops the build and says how to fetch it");
   fs.renameSync(path.join(clips, "gta-000003.bak"), path.join(clips, "gta-000003.mp4"));
   // a cutscene clip that got into footage/gameplay anyway: pick refuses its beat, the build stops
@@ -303,7 +303,7 @@ try {
   r = run([path.join(SKILLS, "gta-footage", "find_shots.mjs"), "pick", "work/beats.json", "--out", "work/shots4.json"]);
   ok(/beat 3 at .*REFUSED: gta-000006 is a cutscene clip/.test(r.stdout) && JSON.parse(fs.readFileSync(path.join(proj, "work", "shots4.json"), "utf8")).length === 4,
     "find_shots pick refuses a cutscene clip's beat");
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan.json"]);
   ok(r.status === 1 && /gta-000006 is a cutscene clip/.test(r.stderr), "a cutscene clip stops the build");
   fs.writeFileSync(m6, m6text);
 
@@ -352,7 +352,7 @@ try {
       vars: { still1: "@frame other/testgame/BBBBBBBBBBB 1.0", still2: "@frame gameplay/gta-000006 1.0" } },
   ];
   writeJson(path.join(proj, "plan_media.json"), media);
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan_media.json", "--test-showcase"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan_media.json", "--test-showcase"]);
   ok(r.status === 0, `a plan whose graphics take @frame / @clip gameplay/<id> builds (${r.status}) ${r.status ? r.stdout + r.stderr : ""}`);
   const mdir = path.join(proj, "assets", "media");
   const vinfo = (f) => {
@@ -395,7 +395,7 @@ try {
     const m = structuredClone(media);
     change(m);
     writeJson(path.join(proj, "plan_stop.json"), m);
-    r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan_stop.json", "--test-showcase"]);
+    r = run([path.join(SKILLS, "build_video.mjs"), "plan_stop.json", "--test-showcase"]);
     ok(r.status === 1 && re.test(r.stderr), `${what}: the build stops and says why (${r.status}) ${r.stderr.trim().slice(0, 140)}`);
   }
   ok(Object.values(HUD_CROPS).every((c) => c.w === c.h), "the three crops keep 16:9");

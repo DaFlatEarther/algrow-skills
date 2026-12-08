@@ -23,8 +23,8 @@
     "theme": "clean or vice: the video's theme",
     "kicker": "the small line above the place (the region or state: Leonida); empty = none",
     "place": "the place as the voice says it (the validated clip shows it in capitals: VICE CITY)",
-    "dot_x": "where the dot sits on the Florida outline, x in its 659 x 1000 units (582 for Vice City (Miami), 289 for the Keys). Never guess it: `node skills/gta-map/places.mjs --cornerbug <lat,lon>` gives dot_x and dot_y for any point, and `--cornerbug` alone lists every region and named place",
-    "dot_y": "the same, y (526.8 for Vice City (Miami), 907 for the Keys): from `node skills/gta-map/places.mjs --cornerbug <lat,lon>`",
+    "dot_x": "where the dot sits on the Florida outline, x in its 659 x 1000 units (582 for Vice City (Miami), 289 for the Keys). Never guess it: `node skills/gta-video/gta-map/places.mjs --cornerbug <lat,lon>` gives dot_x and dot_y for any point, and `--cornerbug` alone lists every region and named place",
+    "dot_y": "the same, y (526.8 for Vice City (Miami), 907 for the Keys): from `node skills/gta-video/gta-map/places.mjs --cornerbug <lat,lon>`",
     "out": "seconds after the start: when it starts to leave (the scene ends 0.23 s later)"
   },
   "source": "algrow-gta-pipeline/lab/overlays/compositions/cornerbug_a.html (validated as cornerbug-A)",

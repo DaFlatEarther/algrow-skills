@@ -22,10 +22,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import { readChannels, gameNamed, gameOfTitle, idOf, measureBars, pieceBars, videoMeta, dirFor, isGta6, isGta6Title, GTA6_IDS,
-  parseSums, pickAsset, ytdlpCommand, managedYtdlp, installYtdlp, MISSING } from "../../gta-footage/official_video.mjs";
+  parseSums, pickAsset, ytdlpCommand, managedYtdlp, installYtdlp, MISSING } from "../gta-footage/official_video.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SKILLS = path.join(HERE, "..", "..");
+const SKILLS = path.join(HERE, "..");
 const OFFICIAL = path.join(SKILLS, "gta-footage", "official_video.mjs");
 const keep = process.argv.includes("--keep");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gta-other-game-test-"));
@@ -68,7 +68,7 @@ try {
     "official-channels.json: Rockstar Games is UC6VcWc1rAoWdBCM0JxrRQ3A (@RockstarGames)");
   ok(conf.games.every((g) => g.game && g.dir && g.channels.length && g.re.length && g.channels.every((k) => conf.channels[k]?.id)),
     `every game (${conf.games.length}) has its value, folder, title patterns and a listed channel`);
-  const logos = (() => { try { return readJson(path.join(SKILLS, "gta-video", "assets", "logos", "logos.json")).logos || []; } catch { return []; } })();
+  const logos = (() => { try { return readJson(path.join(SKILLS, "assets", "logos", "logos.json")).logos || []; } catch { return []; } })();
   const norm = (s) => String(s).toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]/g, "");
   ok(conf.games.every((g) => logos.some((l) => l.kind === "game" && (l.names || []).some((n) => norm(n) === norm(g.game)))),
     "every game's value is a name in assets/logos/logos.json (so its tag finds its logo)");
@@ -236,7 +236,7 @@ try {
     ],
   };
   writeJson(path.join(proj, "plan.json"), plan);
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan.json"]);
   ok(r.status === 0, `build_video builds the plan (${r.status}) ${r.status ? r.stdout + r.stderr : ""}`);
   ok(/3 shot\(s\) of other games' official videos \(footage\/other\/\): 3 Red Dead Redemption 2/.test(r.stdout), "the build notes the other game's shots");
   const foot = path.join(proj, "assets", "footage");
@@ -260,7 +260,7 @@ try {
   bad.shots[2].in = 12;
   bad.graphics = bad.graphics.filter((g) => g.layer !== "tag");
   writeJson(path.join(proj, "plan_bad.json"), bad);
-  r = run([path.join(SKILLS, "gta-video", "build_video.mjs"), "plan_bad.json"]);
+  r = run([path.join(SKILLS, "build_video.mjs"), "plan_bad.json"]);
   ok(r.status === 1 && /4 problems with other games' shots/.test(r.stderr) && /shot 2 \(00:03\.5\) plays Red Dead Redemption 2 footage .*set its "game" to "Red Dead Redemption 2"/.test(r.stderr) &&
     /shot 3 \(00:07\.0\): footage\/other\/rdr2\/AAAAAAAAAAA\.mp4 is 14\.00 s long; from "in" 12 the shot needs 4\.00 s/.test(r.stderr),
     `no "game", or past the end of the file: the build stops and names each (${r.status}) ${r.stderr.trim().slice(0, 160)}`);

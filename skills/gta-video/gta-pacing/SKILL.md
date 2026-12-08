@@ -21,7 +21,7 @@ The footage carries the video and cuts on the voice. Graphics come back to back:
 
 ### 1. Read the voice-over
 
-You need the word timings, `words.json`, which `gta-video` makes with `npx -y hyperframes@0.9.53 transcribe` ([gta-video/inputs.md](../gta-video/inputs.md)). Read the whole transcript once before placing anything. Note the chapters: the points where the topic changes.
+You need the word timings, `words.json`, which `gta-video` makes with `npx -y hyperframes@0.9.53 transcribe` ([gta-video/inputs.md](../inputs.md)). Read the whole transcript once before placing anything. Note the chapters: the points where the topic changes.
 
 ### 2. Cut the footage on the voice
 
@@ -47,7 +47,7 @@ Apply [rules.md](rules.md):
 
 When several facts arrive close together, make one full-screen scene instead of several overlays.
 
-If the voice-over has a call to action, ask the channel-kit questions first ([gta-video/channel-kit.md](../gta-video/channel-kit.md)). With no pfp, the CTA plays with no avatar circle at all.
+If the voice-over has a call to action, ask the channel-kit questions first ([gta-video/channel-kit.md](../channel-kit.md)). With no pfp, the CTA plays with no avatar circle at all.
 
 ### 5. Write the plan
 

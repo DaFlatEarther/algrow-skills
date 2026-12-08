@@ -36,7 +36,7 @@
     "pin1": "a place's name as the game writes it, in capitals (\"VC PORT\"); 16 characters at most; empty = no pin. Only places the game has shown: gta-map/maps/regions.json `places`",
     "pin1_real": "the line under it, in spaced capitals as validated (\"REAL: PORT MIAMI\"); empty = none",
     "pin1_icon": "anchor, cup, palm, star, plane or car",
-    "pin1_at": "where it is: \"lat,lon\" of its real-world twin (\"25.7745,-80.1700\"); `node skills/gta-map/places.mjs` lists them",
+    "pin1_at": "where it is: \"lat,lon\" of its real-world twin (\"25.7745,-80.1700\"); `node skills/gta-video/gta-map/places.mjs` lists them",
     "pin1_time": "seconds after the start: when the pin lands, on the place's name; 1.2 s or more apart, and 1.65 s or more after `title_out`, once the camera has dived in (validated 9.95, 11.15, 12.35)",
     "pin1_photo": "a still of the place above the pin, e.g. \"@frame gameplay/<clip id> <seconds>\" (a gameplay frame of that place); empty = none",
     "pin1_low": "true = the label sits under the pin instead of above it (the validated VC PORT), when two labels would touch",

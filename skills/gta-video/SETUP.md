@@ -2,7 +2,7 @@
 
 What your computer needs before the first video, how to check it with one command, and how to install what's missing. Do this once.
 
-From GitHub: these skills are the `skills/gta-video`, `gta-pacing`, `gta-footage`, `gta-motion` and `gta-map` folders of the `algrow-skills` repo (`gh repo clone <owner>/algrow-skills` with the GitHub account it was shared with). "The repo folder" below is that repo's root. The outlet logos aren't in git: from the repo folder, run `gh release download logos-2026-11-18 -R kanye91/algrow-gta-skills -p logos.tar.gz && tar -xzf logos.tar.gz -C skills/gta-video/assets/logos && rm logos.tar.gz`.
+From GitHub: this skill is the `skills/gta-video` folder of the `algrow-skills` repo (its parts `gta-pacing`, `gta-footage`, `gta-motion` and `gta-map` are inside it) (`gh repo clone <owner>/algrow-skills` with the GitHub account it was shared with). "The repo folder" below is that repo's root. The outlet logos aren't in git: from the repo folder, run `gh release download logos-2026-11-18 -R kanye91/algrow-gta-skills -p logos.tar.gz && tar -xzf logos.tar.gz -C skills/gta-video/assets/logos && rm logos.tar.gz`.
 
 ## What you need
 
@@ -15,7 +15,7 @@ From GitHub: these skills are the `skills/gta-video`, `gta-pacing`, `gta-footage
 | 5 | **The speech model** (Parakeet, about 640 MB) | Gives the word timings of the voice-over: every cut and graphic is placed on them | `npx -y hyperframes@0.9.53 models list` |
 | 6 | **The Algrow GTA connector** (`algrow-gta`), free, signed in with your Algrow account | The GTA VI footage: real gameplay clips, matched to your lines. Rockstar's official trailers are coming to it. Nothing to download by hand | see below |
 | 7 | *Optional:* the **Algrow MCP** connected | Only if you bring a script without a voice-over: it makes the voice-over, after Claude asks you and you say yes | — |
-| 8 | **yt-dlp**, installed by the skills when a video needs it | When the voice talks about another game (RDR2, GTA 5...), the skills download that game's official videos from the publisher's own YouTube channel. Claude installs yt-dlp by itself the first time a video needs it | `node skills/gta-footage/official_video.mjs check` |
+| 8 | **yt-dlp**, installed by the skills when a video needs it | When the voice talks about another game (RDR2, GTA 5...), the skills download that game's official videos from the publisher's own YouTube channel. Claude installs yt-dlp by itself the first time a video needs it | `node skills/gta-video/gta-footage/official_video.mjs check` |
 
 **Hardware:** 16 GB of RAM or more (rendering uses a lot of memory) and about 3.5 GB of free disk for Chrome, the speech model and a project (its gameplay clips included).
 
@@ -97,11 +97,11 @@ Then sign in: start Claude Code and type `/mcp`, pick `algrow-gta` and log in in
 
 ## Other games' official videos: yt-dlp
 
-When the voice talks about another game ("RDR2 vs GTA 6"), that game's footage goes on screen. The skills find its official videos on the publisher's own YouTube channel (Rockstar Games for every Rockstar game: the list is `skills/gta-footage/official-channels.json`), download the ones they need with **yt-dlp**, and pick the shots that match your words. yt-dlp is a free program, run like FFmpeg; the skills' script stays plain Node.js.
+When the voice talks about another game ("RDR2 vs GTA 6"), that game's footage goes on screen. The skills find its official videos on the publisher's own YouTube channel (Rockstar Games for every Rockstar game: the list is `skills/gta-video/gta-footage/official-channels.json`), download the ones they need with **yt-dlp**, and pick the shots that match your words. yt-dlp is a free program, run like FFmpeg; the skills' script stays plain Node.js.
 
 - Only the publisher's own channel: never a fan upload or a re-upload. No sign-in and no cookies are ever used, so a video YouTube shows only to signed-in users (an age check) can't be downloaded: the skills then ask you for your copy.
 - The videos go into the video's `footage/other/<game>/`, on your computer. Only other games: GTA VI footage comes from the connector, and `official_video.mjs` refuses GTA VI videos. Never commit, share or upload them.
-- **Claude installs it by itself** the first time a video needs another game's footage, without asking (owner, 19 Nov 2026): `node skills/gta-footage/official_video.mjs install` downloads yt-dlp's official standalone program from its GitHub releases into `~/.cache/algrow-gta/bin/`, checks it against the release's SHA-256 list, and uses it right away (no admin rights, no new terminal). Already installed with winget or Homebrew? That copy is used.
+- **Claude installs it by itself** the first time a video needs another game's footage, without asking (owner, 19 Nov 2026): `node skills/gta-video/gta-footage/official_video.mjs install` downloads yt-dlp's official standalone program from its GitHub releases into `~/.cache/algrow-gta/bin/`, checks it against the release's SHA-256 list, and uses it right away (no admin rights, no new terminal). Already installed with winget or Homebrew? That copy is used.
 - If the install or a download fails, the skills ask you for that game's official video file, and with none they show calm gameplay and the game's logo.
 
 **What yt-dlp needs for YouTube** (checked 19 Nov 2026 in yt-dlp's README and its EJS wiki page, and on Windows with yt-dlp 2026.09.27):
@@ -126,9 +126,9 @@ sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_li
 sudo chmod a+rx /usr/local/bin/yt-dlp
 ```
 
-Open a new terminal afterwards, then check from the repo folder: `node skills/gta-footage/official_video.mjs check` must end with `official videos OK`.
+Open a new terminal afterwards, then check from the repo folder: `node skills/gta-video/gta-footage/official_video.mjs check` must end with `official videos OK`.
 
-**Keep it current.** YouTube changes often, and an old yt-dlp stops working: `node skills/gta-footage/official_video.mjs install` updates the skills' own copy, or `winget upgrade -e --id yt-dlp.yt-dlp`, `brew upgrade yt-dlp`, or `sudo yt-dlp -U` on Linux.
+**Keep it current.** YouTube changes often, and an old yt-dlp stops working: `node skills/gta-video/gta-footage/official_video.mjs install` updates the skills' own copy, or `winget upgrade -e --id yt-dlp.yt-dlp`, `brew upgrade yt-dlp`, or `sudo yt-dlp -U` on Linux.
 
 ## Logos
 
@@ -146,7 +146,7 @@ Open a new terminal afterwards, then check from the repo folder: `node skills/gt
 - `build_video.mjs` matches a name in the plan on each entry's `names` (case, "The" and punctuation ignored).
 - A brand's `game` says `GTA VI` only where an official trailer, screenshot or the official website shows it. The pictures are the GTA V versions: GTA VI may redraw a brand (Grotti's GTA VI badge is a hare).
 - About 30 logos (mostly brands) only exist small and were scaled up: fine at tag size, soft if shown big. 17 are dark (Take-Two, PlayStation, Xbox, Maze Bank…): they need a light plate behind them on dark footage.
-- A game logo also has `cx` (its visual centre, so a year or a line under it centres on the artwork) and `door` (where intro-B dives through it). For a new game logo, add its entry, then `node skills/gta-motion/logo_fit.mjs --write` measures both.
+- A game logo also has `cx` (its visual centre, so a year or a line under it centres on the artwork) and `door` (where intro-B dives through it). For a new game logo, add its entry, then `node skills/gta-video/gta-motion/logo_fit.mjs --write` measures both.
 - To add a logo: put its PNG in `skills/gta-video/assets/logos/` and add an entry to `logos.json`. A file named like the outlet (`dazed.png`) also works without an entry.
 - A plan can point at its own folder with `"logos": "<folder>"`; that folder is searched first.
 - Never draw or recreate a logo. A missing logo is fine: the name shows as text.
@@ -157,10 +157,10 @@ From the repo folder:
 
 ```bash
 node skills/gta-video/tests/make_fixtures.mjs
-node skills/gta-pacing/check_pacing.mjs skills/gta-video/tests/calm/plan.json
+node skills/gta-video/gta-pacing/check_pacing.mjs skills/gta-video/tests/calm/plan.json
 ```
 
-The second line must end with `Result: PASS`. `node skills/gta-video/tests/gameplay_test.mjs` checks the gameplay-clip steps on fake clips (no network): it must end with `all gameplay checks passed`. `node skills/gta-video/tests/other_game_test.mjs` checks the other-game steps on a fake official video (no network, no yt-dlp needed): it must end with `all other-game checks passed`. With yt-dlp, also run `node skills/gta-footage/official_video.mjs check`. Last, in a new Claude session, ask "list the algrow-gta filters" (the connector, above). Then you're ready.
+The second line must end with `Result: PASS`. `node skills/gta-video/tests/gameplay_test.mjs` checks the gameplay-clip steps on fake clips (no network): it must end with `all gameplay checks passed`. `node skills/gta-video/tests/other_game_test.mjs` checks the other-game steps on a fake official video (no network, no yt-dlp needed): it must end with `all other-game checks passed`. With yt-dlp, also run `node skills/gta-video/gta-footage/official_video.mjs check`. Last, in a new Claude session, ask "list the algrow-gta filters" (the connector, above). Then you're ready.
 
 ## For the agent
 
@@ -169,6 +169,6 @@ The second line must end with `Result: PASS`. `node skills/gta-video/tests/gamep
 - Never install Python packages or Docker for these skills.
 - Check the Algrow GTA connector at the start of the first video: it is there when `gta_search_clips` is one of your tools. It is the GTA VI footage, so without it don't start the edit: tell the user it's free, give the command above, and say to sign in with `/mcp` and start a new session. If the user added it but you don't see it, tell them to start a new session; if it asks to sign in, tell them to run `/mcp` (or `claude mcp login algrow-gta` in their own terminal). Never ask for their Algrow password.
 - Never download GTA VI videos, and never ask the user for GTA VI video files: GTA VI footage comes only from the connector.
-- Download other games' official videos only with `skills/gta-footage/official_video.mjs`: the channels in `official-channels.json`, on the user's computer, into the video's `footage/other/`. Never another channel or a re-upload, never with a sign-in or cookies, and never around a refusal.
-- If `official_video.mjs` says yt-dlp isn't installed (exit 3), install it yourself, without asking (owner, 19 Nov 2026): `node skills/gta-footage/official_video.mjs install`, and tell the user in one line what you installed and why ("Installing yt-dlp, free, to download RDR2's official trailer for that part"). Then carry on. Only if the install fails, ask the user for that game's video file.
+- Download other games' official videos only with `skills/gta-video/gta-footage/official_video.mjs`: the channels in `official-channels.json`, on the user's computer, into the video's `footage/other/`. Never another channel or a re-upload, never with a sign-in or cookies, and never around a refusal.
+- If `official_video.mjs` says yt-dlp isn't installed (exit 3), install it yourself, without asking (owner, 19 Nov 2026): `node skills/gta-video/gta-footage/official_video.mjs install`, and tell the user in one line what you installed and why ("Installing yt-dlp, free, to download RDR2's official trailer for that part"). Then carry on. Only if the install fails, ask the user for that game's video file.
 - Never generate a voice-over on your own: when the user brings a script only, ask first and generate only after a yes (`skills/gta-video/inputs.md`).
