@@ -1,0 +1,28 @@
+{
+  "id": "gametag-A",
+  "animation": "gametag",
+  "name": "Game tag: the other game's logo slides into the top-left corner",
+  "says": "game",
+  "layer": "tag",
+  "series": true,
+  "themes": ["clean", "vice"],
+  "when": "The voice names another game (Red Dead 2, GTA 5) and the shots under it come from that game: its logo slides in from the left edge to the top-left corner and stays for as long as that game is on screen, so nobody takes the footage for GTA 6. Spans exactly the run of that game's shots (`game` set on each).",
+  "anchor": "The scene starts on the game's name in the voice-over, on the cut to that game's first shot.",
+  "duration": { "default": 3.23, "min": 2.03 },
+  "enter": 0.47,
+  "enter_total": 0.53,
+  "exit": 0.23,
+  "exit_total": 0.23,
+  "text": [],
+  "identity": [],
+  "files": ["logo"],
+  "required": ["logo"],
+  "vars": {
+    "theme": "clean or vice: the video's theme",
+    "game": "the game's name, as logos.json lists it: build_video.mjs fills `logo` from gta-video's assets/logos/ (a game logo is never drawn or invented)",
+    "logo": "the game's logo file (transparent PNG): filled from assets/logos/ when `game` is listed there, else a file the user supplied",
+    "width": "the logo's width in px: 400 for a wide wordmark like Red Dead Redemption 2's, about 300 for a squarer logo",
+    "out": "seconds after the start: when it starts to leave (the scene ends 0.23 s later); land it on the last frame of that game's footage"
+  },
+  "source": "new, built in the skills repo (owner's note, video 2, 16 Nov 2026)"
+}

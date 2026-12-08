@@ -1,0 +1,12 @@
+{
+  "name": "lowpoly-puppet-film",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "npx hyperframes check",
+    "render": "npx hyperframes render"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}

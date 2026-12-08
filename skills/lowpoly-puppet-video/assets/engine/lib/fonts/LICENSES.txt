@@ -1,0 +1,7 @@
+Fonts in this folder, from the Google Fonts collection (github.com/google/fonts).
+
+SIL Open Font License 1.1: Bebas Neue, Anton, Archivo Black, Stardos Stencil, Rye, Abril Fatface, Old Standard TT,
+Pacifico, VT323, Patrick Hand.
+Apache License 2.0: Permanent Marker, Special Elite.
+
+The .json files are outlines of the same fonts (glyphs 32-126) for 3D letters.

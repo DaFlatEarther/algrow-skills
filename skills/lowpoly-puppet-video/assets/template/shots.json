@@ -1,0 +1,52 @@
+{
+  "title": "Template: the letter",
+  "name": "the-letter",
+  "fps": 24,
+  "audio": null,
+  "units": "positions in metres, ground coordinates [x right, y away from the camera]; times in seconds of the narration; camera.move.pxPerSec on a 960-px-wide frame (m/s = px * width / 960), move.rate = share of the camera distance per second",
+  "shots": [
+    {
+      "scene": "tTwoShot", "set": "room", "start": 0.0, "end": 3.0,
+      "beat": "Ada shows Ben the letter she found.",
+      "camera": { "center": [0.1, 0.8], "width": 6.2, "eye": 1.25, "lens": 35, "tilt": 0, "move": { "type": "truck", "pxPerSec": 12, "dir": 1 } },
+      "cast": [
+        { "who": "ada", "at": [-0.9, 0.8], "h": 1.6,
+          "o": { "turn": 0.45, "seed": 11, "noBlink": true, "blinkAt": 2.1, "holds": { "R": "letter" }, "talk": [[0.3, 1.3]],
+                 "act": [{ "t": 0, "expr": "happy", "gaze": [0.8, 0], "L": "rest", "R": "hold" }, { "t": 0.58, "R": "show", "expr": "excited" }, { "t": 1.75, "expr": "happy" }] },
+          "body": [{ "t": 0.58, "lean": 2 }, { "t": 1.75, "lean": 0.5 }] },
+        { "who": "ben", "at": [0.9, 0.85], "h": 1.6,
+          "o": { "turn": -0.45, "seed": 12, "noBlink": true, "blinkAt": 0.4,
+                 "act": [{ "t": 0, "expr": "think", "gaze": [-0.8, 0.05], "L": "rest", "R": "chin" }, { "t": 1.0, "expr": "shock", "gaze": [-0.8, -0.1], "R": "rest" }, { "t": 1.6, "expr": "grin", "R": "chest" }] },
+          "body": [{ "t": 1.6, "lean": -3 }] }
+      ]
+    },
+    {
+      "scene": "tAdaName", "set": "room", "start": 3.0, "end": 5.5,
+      "beat": "Ada, proud of her find.",
+      "blur": 1.4,
+      "camera": { "center": [-0.7, 0.8], "width": 2.6, "eye": 1.25, "lens": 50, "tilt": 0, "move": { "type": "push", "rate": 0.0125, "dir": 1 } },
+      "label": { "who": "ada", "lines": ["ada"], "xEdge": 1180, "y": 420, "size": 112, "at": 0.4, "flip": true },
+      "cast": [
+        { "who": "ada", "at": [-0.9, 0.8], "h": 1.6,
+          "o": { "turn": 0.3, "seed": 21, "noBlink": true, "blinkAt": 1.5, "holds": { "R": "letter" },
+                 "act": [{ "t": 0, "expr": "happy", "gaze": [0.5, 0], "L": "rest", "R": "hold" }, { "t": 0.67, "expr": "proud", "gaze": [0.2, -0.1] }] },
+          "body": [{ "t": 0.67, "lean": -1.5 }] },
+        { "who": "ben", "at": [0.9, 0.85], "h": 1.6, "o": { "turn": -0.45, "seed": 22, "noBlink": true, "blinkAt": 0.9, "expr": "grin", "arms": { "L": "rest", "R": "chest" } } }
+      ]
+    },
+    {
+      "scene": "tBenReact", "set": "room", "start": 5.5, "end": 8.0,
+      "beat": "Ben reads it and cannot believe it.",
+      "blur": 1.4,
+      "camera": { "center": [0.8, 0.85], "width": 2.6, "eye": 1.25, "lens": 50, "tilt": 0, "move": { "type": "push", "rate": 0.0125, "dir": 1 } },
+      "label": { "who": "ben", "lines": ["ben", "okoro"], "xEdge": 680, "y": 420, "size": 112, "at": 1.3 },
+      "cast": [
+        { "who": "ada", "at": [-0.9, 0.8], "h": 1.6, "o": { "turn": 0.3, "seed": 31, "noBlink": true, "blinkAt": 0.7, "expr": "happy", "holds": { "R": "letter" }, "arms": { "L": "rest", "R": "hold" } } },
+        { "who": "ben", "at": [0.9, 0.85], "h": 1.6,
+          "o": { "turn": -0.3, "seed": 32, "noBlink": true, "blinkAt": 1.95,
+                 "act": [{ "t": 0, "expr": "think", "gaze": [-0.7, 0.1], "L": "rest", "R": "chin" }, { "t": 0.5, "expr": "shock", "gaze": [-0.8, 0], "R": "rest" }, { "t": 1.17, "expr": "happy", "gaze": [-0.4, -0.05], "R": "chest" }] },
+          "body": [{ "t": 1.17, "lean": -2 }] }
+      ]
+    }
+  ]
+}

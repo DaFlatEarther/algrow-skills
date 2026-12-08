@@ -1,0 +1,19 @@
+# Never commit footage, renders or anyone's media
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.mp3
+*.wav
+*.m4a
+out/
+renders/
+**/footage/gameplay/
+**/footage/other/
+**/footage/gta6/
+# Outlet logos: the images come from the release download; logos.json ships
+assets/logos/*.png
+assets/logos/*.svg
+# Keys
+library.json
+.env
