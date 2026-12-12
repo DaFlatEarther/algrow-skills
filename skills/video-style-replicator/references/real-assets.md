@@ -6,11 +6,11 @@ account, no cookies, no proxies and no paid API, and how it uses it fairly.
 
 ## Order of work
 
-1. `real_assets.py PLAN.json --out BROLL` : real pictures and clips of each line's subject.
-2. `real_posts.py PLAN.json --out BROLL [--style card_style.json]` : real posts and comments as cards.
-3. `broll_search.py PLAN.json --out BROLL` : stock, only for lines with nothing real (and lines marked `"real": false`).
-4. `rank_pick.py vision BROLL --plan PLAN.json`, look at every strip, write `_vision/verdicts.json`.
-5. `rank_pick.py pick BROLL --plan PLAN.json --before before.json --sheets DIR --credits CREDITS.md`.
+1. `source.py real PLAN.json --out BROLL` : real pictures and clips of each line's subject.
+2. `source.py posts PLAN.json --out BROLL [--style card_style.json]` : real posts and comments as cards.
+3. `source.py stock PLAN.json --out BROLL` : stock, only for lines with nothing real (and lines marked `"real": false`).
+4. `source.py vision BROLL --plan PLAN.json`, look at every strip, write `_vision/verdicts.json`.
+5. `source.py pick BROLL --plan PLAN.json --before before.json --sheets DIR --credits CREDITS.md`.
 
 All of them write into the same `BROLL/manifest.json`. Each candidate has a `tier` (official, real, generic), a `kind`
 (video, photo, screen, logo, post), its source page, its author and its licence or editorial-use note.
@@ -36,7 +36,7 @@ date. Write it into the plan; do not leave it to guessing.
 ```
 
 - `subject` is what must be **in the frame**, in plain words. The picture checks and the vision pass judge against it.
-- `real.entities` are names Wikidata knows. `real_assets.py` resolves them once and caches the result in
+- `real.entities` are names Wikidata knows. `source.py real` resolves them once and caches the result in
   `BROLL/_real/entities.json`: official sites, logos, the rights holder's YouTube channels and X handles (of the
   entity, then of its developer, publisher, owner, organiser and series), App Store and Google Play ids, Fandom ids,
   start and end dates. Open that file. Fix a wrong match or add a missing channel by hand, then run again.
@@ -97,7 +97,7 @@ date. Write it into the plan; do not leave it to guessing.
 `topic.exclude_channels` or `--exclude-channel`, and every source refuses them. Never use footage that is another
 creator's commentary (reaction videos, re-uploads).
 
-## 4. Real posts and comments (`real_posts.py`)
+## 4. Real posts and comments (`source.py posts`)
 
 When the reference shows real tweets or comments, use real ones about your subject, in the channel's card style.
 
@@ -143,7 +143,7 @@ PNGs with a transparent background, ready to stack and pop in like the reference
     weak or reject with a reason. A candidate nobody looked at loses a point. This pass is not optional: the checks
     above miss things a viewer sees at once.
 - **Fits the shot mix.** STYLE.md measures how much of the reference is footage, graphics, game capture and cards.
-  Give each shot its `role` and the plan its `mix`. `rank_pick.py` reports the mix of the picks against the reference.
+  Give each shot its `role` and the plan its `mix`. `source.py vision / pick` reports the mix of the picks against the reference.
 - Kept from the stock rules:
   - clean 16:9 for full-frame footage;
   - no burnt-in credits or watermarks;
@@ -152,7 +152,7 @@ PNGs with a transparent background, ready to stack and pop in like the reference
   - no cookies, logins or proxies.
 - Real logos and interface inside official material are wanted, not rejected.
 
-## 6. Rank, pick and fall back (`rank_pick.py`)
+## 6. Rank, pick and fall back (`source.py vision / pick`)
 
 - Every candidate gets a score, and every term of it is written out: tier, vision verdict, resolution, motion,
   sharpness, exposure, role fit, moment match, doubts, and variety against the previous shot.
@@ -171,7 +171,7 @@ PNGs with a transparent background, ready to stack and pop in like the reference
 - Official material (trailers, store screenshots, press pictures, logos, posts) is marked
   `use: editorial`. It is used in short excerpts, credited, for commentary on the subject.
   - Whether a use is fair is the user's call where they publish. Say this once in the report; do not hide it.
-- `rank_pick.py pick --credits CREDITS.md` writes the source URL and the licence or editorial note of every picked
+- `source.py pick --credits CREDITS.md` writes the source URL and the licence or editorial note of every picked
   asset and every card. It writes them between `<!-- sourcing:start -->` and `<!-- sourcing:end -->`, and keeps the
   rest of the file.
 - Credits go in the description, never burnt into the picture.

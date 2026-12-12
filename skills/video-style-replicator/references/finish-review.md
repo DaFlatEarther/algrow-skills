@@ -8,17 +8,17 @@ its automatic check and its by-eye check, numbered) is `editing-qa.md`; the post
 `scripts/qa_gate.py`. Two layers check every build before
 anyone sees it, and both must pass:
 
-- **A. Code checks** (`scripts/finish_audit.py`). They read the DOM, the SVG and every 2D canvas draw call on every frame,
+- **A. Code checks** (`scripts/qa_gate.py audit`). They read the DOM, the SVG and every 2D canvas draw call on every frame,
   and they block on what can be measured.
-- **B. Vision review.** A separate reviewer looks at dense review sheets (`scripts/review_sheets.py`) with the checklist
+- **B. Vision review.** A separate reviewer looks at dense review sheets (`scripts/qa_gate.py review`) with the checklist
   below. It catches what code cannot judge: flat clip-art, a made-up logo, an arrow that lands on the wrong part.
 
 ## A. Code checks
 
 ```bash
-python <skill_dir>/scripts/finish_audit.py PROJECT_DIR [--brands "Product Name,Other Brand"] [--ref-text-h 9.5] [--allow allow.json] [--strict]
-python <skill_dir>/scripts/finish_audit.py --rescore PROJECT_DIR/finish_audit/findings.json [--strict]
-python <skill_dir>/scripts/review_sheets.py PROJECT_DIR/finish_audit
+python <skill_dir>/scripts/qa_gate.py audit PROJECT_DIR [--brands "Product Name,Other Brand"] [--ref-text-h 9.5] [--allow allow.json] [--strict]
+python <skill_dir>/scripts/qa_gate.py audit --rescore PROJECT_DIR/finish_audit/findings.json [--strict]
+python <skill_dir>/scripts/qa_gate.py review PROJECT_DIR/finish_audit
 ```
 
 - **Where it runs.** It loads the project in headless Chrome through the HyperFrames CLI and seeks every frame. That is a
@@ -53,7 +53,7 @@ python <skill_dir>/scripts/review_sheets.py PROJECT_DIR/finish_audit
   `{"rule", "match", "why"}`). Never use `--allow` to silence a blocker you can fix.
 - **Options.**
   - `--brands` lists the real brands, games or products in the script. Any of them set as display type (a title or a logo, not a word in a sentence) is a blocker.
-  - `--ref-text-h` is the reference's title cap height in % of the frame (`measure_text.py cards`). Titles on text-led
+  - `--ref-text-h` is the reference's title cap height in % of the frame (`analyze.py text cards`). Titles on text-led
     frames are then held to 85 % of it.
   - `--probe-dir` re-analyses an earlier probe without a browser.
 
@@ -104,14 +104,14 @@ With `--strict`, every rule below blocks at the level given. By default, some ar
 
 ### Making the sheets
 
-`review_sheets.py PROJECT_DIR/finish_audit` writes the sheets to `finish_audit/review/`:
+`qa_gate.py review PROJECT_DIR/finish_audit` writes the sheets to `finish_audit/review/`:
 
 - **`entrances_NN.jpg`:** every graphic entrance as a 6-frame strip: frames −2, 0, +2, +4, +8 and +15 around its first
   frame, cropped around the element and zoomed;
 - **`text_NN.jpg`:** every text element, zoomed, at a settled frame;
 - **`frames_NN.jpg`:** one frame per second.
 
-For a render made outside the audit, `review_sheets.py --video DRAFT.mp4 --out DIR` makes the same strips from the mp4.
+For a render made outside the audit, `qa_gate.py review --video DRAFT.mp4 --out DIR` makes the same strips from the mp4.
 It finds the entrances from local changes in the picture.
 
 ### Who reviews
@@ -198,7 +198,7 @@ Lists of cities, countries or items, labels, dates, key words and logos do not a
 reference channel does. Each text device draws its entrance from a set: a slide from the side with a stagger, a
 scale-and-settle, a mask wipe, a type-on, a pin drop on a real map, cards flipping in, a highlight sweep, a split-screen
 reveal. Never the same entrance twice in a row, and no type over about 25 % of the film. It should look designed,
-not templated. `finish_audit.py` classifies every text entrance (slide_l / slide_r / rise / drop / scale / wipe /
+not templated. `qa_gate.py audit` classifies every text entrance (slide_l / slide_r / rise / drop / scale / wipe /
 flip / fade). It warns on back-to-back repeats and blocks on a type over 25 %. The builder can log its own choices
 (`entrances.json`) as a cross-check.
 
@@ -237,8 +237,8 @@ rendered video showed it.
 ## Frame scan of the rendered video (blocking)
 `python scripts/qa_gate.py final.mp4 --project PROJECT --timeline TIMELINE.json` runs every scan below on the final in
 one command (SKILL.md step 9) and exits 1 on any blocker; what each scanner looks for is described here.
-`python scripts/render_scan.py final.mp4 --project PROJECT` is the numpy whole-film scan. On a bare
-render pod without numpy, `python3 scripts/frame_scan.py part.mp4 --offset START > scan.json` does the same per part (or the
+`python scripts/qa_gate.py render-scan final.mp4 --project PROJECT` is the numpy whole-film scan. On a bare
+render pod without numpy, `python3 scripts/qa_gate.py frame-scan part.mp4 --offset START > scan.json` does the same per part (or the
 joined film), before anyone sees it. It needs only ffmpeg and the Python standard library.
 - **Flashes**, every frame. A frame darker than 55 % of both neighbours, or near black between two lit frames.
 - **Flat shapes**, at 2 fps. A closed blob of one exact grey level (no grain), at least 3 % of the frame, that does
@@ -247,17 +247,17 @@ joined film), before anyone sees it. It needs only ffmpeg and the Python standar
 - **Box candidates**, at 2 fps. Uniform rectangles inside the frame, listed for a look (a plate can be on purpose).
 - **Freezes** of 2.5 s or more (ffmpeg freezedetect).
 
-- **Grade pops**: the corners step against a steady centre 0.2-2 s after a cut (a look arriving late).
+- **Grade pops**: the corners step against a steady centre within 2 s after a cut (a look arriving late).
 - **Micro-shots**: two picture changes < 0.15 s apart (a stray source frame at a cut). Designed transitions (whips,
   quote flashes) are passed with `--designed`.
 - **Short freezes**: >= 0.3 s with no change after motion, inside a shot.
 - **Edge bands**: a flat dark band at a frame edge that was not in the shot's first frame (a move drifting off the
   picture, letterbox bars).
-- **Loops / repeats** (`scripts/loop_scan.py`, numpy): >= 3 consecutive frames that replay frames >= 0.3 s earlier in
+- **Loops / repeats** (`scripts/qa_gate.py loop-scan`, numpy): >= 3 consecutive frames that replay frames >= 0.3 s earlier in
   the same shot, after real motion.
 
 `blocking` (flashes + flat shapes + freezes + grade pops + micro-shots + short freezes + edge bands) must be 0, and
-`loop_scan.py` must report 0. Then look at the box candidates and at one frame every 6 s
+`qa_gate.py loop-scan` must report 0. Then look at the box candidates and at one frame every 6 s
 of the render, not the stills.
 
 ## Builder gates (all blocking, all film-wide)

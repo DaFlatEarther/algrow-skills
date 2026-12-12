@@ -1,6 +1,6 @@
 # YouTube access without cookies or proxies
 
-How yt-dlp gets a video out of YouTube, what `scripts/yt_fast.py` takes from it, and what was measured.
+How yt-dlp gets a video out of YouTube, what `scripts/source.py yt` takes from it, and what was measured.
 Source read: yt-dlp 2026.12.6 (`yt_dlp/extractor/youtube/_base.py`, `_video.py`, `_search.py`, `_tab.py`, `pot/`, `jsc/`).
 Tests: December 2026, from a home connection, a datacenter (cloud GPU) machine and four static ISP proxies.
 
@@ -85,7 +85,7 @@ rule that binds a web token to the visitor data (or to the video, when YouTube r
   token costs a few requests to YouTube / Google (the challenge, then the integrity token), then it is cached.
 
 ## What our old fast path did differently
-| | old `yt_fast.py` | measured requests |
+| | old `source.py yt` | measured requests |
 |---|---|---|
 | search | yt-dlp on a results URL: the home page (for the config) + the search API | 2 per search |
 | lookup | yt-dlp with its defaults | 3 per video with yt-dlp 2026.8 (watch page, visionos player, a manifest); 5-6 with 2026.12 (watch page, /tv page, 3 player requests, a manifest) |
@@ -100,7 +100,7 @@ What looked most bot-like:
    yt-dlp 2026.12 a second client's page and player request.
 4. A stream 403 (usually an expired URL) was treated as a block.
 
-## What `yt_fast.py` does now
+## What `source.py yt` does now
 Copied from yt-dlp:
 - the client table and versions (read from the installed yt-dlp, so they stay current);
 - the request shape: client headers, `X-Goog-Visitor-Id`, `hl=en`, UTC, content checks;
@@ -108,7 +108,7 @@ Copied from yt-dlp:
   through yt-dlp so its watch page and session handling are used as-is; yt-dlp's full client order (tv_samsung with
   JS challenges, any PO-token plugin installed) only when visionos finds no stream;
 - no retry on 403 / 429; the bot check is a stop sign, not something to work around;
-- 8 MB range requests on the stream (yt-dlp uses 10 MB).
+- 8 MB range requests on the stream (yt-dlp uses 10 MB). **Never larger** (see "Stream speed" below).
 
 Done differently, to send fewer requests:
 - **Search**: one request straight to the search API (no home page). The answer already holds title, duration,
@@ -119,8 +119,15 @@ Done differently, to send fewer requests:
 - **Stream index**: read from the exact byte range the player gives, cached per video, so a second window of the same
   video is one request.
 - **Pacing**: random gaps between requests on one connection (2-6 s for the API, 0.3-1 s for stream bytes); a budget of
-  300 requests per hour and 1500 per day per connection, kept across runs (`BROLL_YT_PER_HOUR`, `BROLL_YT_PER_DAY`).
-  Every request is logged in `youtube_requests.jsonl` (`python yt_fast.py --log`).
+  300 API requests per hour and 1500 per day per connection, kept across runs (`BROLL_YT_PER_HOUR`, `BROLL_YT_PER_DAY`).
+  Stream byte ranges have their own budget (1200 an hour, 6000 a day: `BROLL_YT_MEDIA_PER_HOUR`, `BROLL_YT_MEDIA_PER_DAY`),
+  so a fast download does not use up the API budget; `BROLL_YT_SHARED_BUDGET=1` counts them together as before.
+  Every request is logged in `youtube_requests.jsonl` with its bytes and seconds (`python source.py yt --log`).
+- **Parallel ranges**: `window(..., streams=N)` / `BROLL_YT_STREAMS` (default 4; 1 = serial) fetches N byte ranges of
+  the same signed URL at once. No extra API request; the same number of media requests.
+- **The "most replayed" curve** (`heatmap`, 100 points) comes with the watch page yt-dlp already opens for the lookup,
+  so it costs no request; it is kept in the lookup cache, and `useful_spans()` turns it into the parts of a long video
+  worth downloading (source.py library). Videos with few views have no curve: the first span is used then.
 - **Stop at the first sign**: a bot check or a 429 rests the connection at once (1 hour, doubled for each new block in a
   day, up to 12 hours), every worker on it stops before its next request, and the run carries on with the other
   sources. A stream 403 gets one fresh lookup; three in a row count as a block.
@@ -146,6 +153,25 @@ For one query that keeps 3 clips (search shared by 3), first run:
 Rejected candidates add their lookup and window to that.
 Measured at home (20 videos, 10 windows): search 1 vs 2 requests, lookup 2.2 vs 3.2 on average, window 2.8 on average
 (usually 2; a hard cut in the window costs another try). So about **5.3 vs 6.7 requests per clip** on a first run.
+
+## Stream speed (12 December 2026, home line, no proxy)
+The same 1080p trailer (69 MB) downloaded in four ways, then a 39 MB trailer and a 240 s part (86 MB) of a 10-min Creative
+Commons stock video. Every range was timed in the request log. The line itself gives ~8.7 MB/s (a 36 MB stock-library
+file in one stream).
+
+| ranges | streams at once | MB/s | note |
+|---|---|---|---|
+| 48 MB (the old library path) | 1 | 0.71 / 0.77 | every range > ~10 MB is served at ~0.7 MB/s for its whole length |
+| 16 MB | 4 | 2.7 | each stream throttled to 0.7 MB/s: the throttle is per request, by range size |
+| 8 MB | 1 | 5.8 / 2.9 | each range at 3-11 MB/s; the 0.3-1 s media pacing gap is the idle time |
+| 8 MB | 2 | 4.6 | |
+| 8 MB | 3 | 6.4 | |
+| 8 MB | 4 | **8.4 / 7.0** | the line's speed (the default for source.py library) |
+| 8 MB | 6 | 7.1 | no gain past 4 |
+
+So the old library bottleneck (0.75 MB/s, "one 48 MB range a minute") was the range size, not the connection: 8 MB
+ranges, 4 at once, are ~10x faster, with the same API requests and 6x more (cheap, separately budgeted) media requests.
+No 403, 429 or bot check came from ~80 media requests in a few minutes.
 
 ## Test results (11 December 2026)
 Every YouTube request was counted in the log. Home test: 5 searches, 1 old-way search, 20 lookups the new way, 10 clip windows, then the same 20 lookups the old way. "Bot check" = the first "Sign in to confirm you're not a bot".

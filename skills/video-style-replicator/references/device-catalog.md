@@ -1,6 +1,6 @@
 # Device catalog: what to look for on the frames
 
-A **device** is a visual element that repeats with a rule. Go through this list on the contact sheets, then study each device you find with a dense strip (`frames.py --fps 12`, or `--fps 24` for fast ones). Count every instance; a device seen once is not a rule.
+A **device** is a visual element that repeats with a rule. Go through this list on the contact sheets, then study each device you find with a dense strip (`analyze.py frames --fps 12`, or `--fps 24` for fast ones). Count every instance; a device seen once is not a rule.
 
 For each device, write down: **trigger** (what in the script calls it), **count / frequency**, **enter / hold / exit** in frames, **easing** (big jumps early = ease-out, late = ease-in, overshoot = back / elastic), **position** (as % of the frame), **size** (as % of frame height), **colours** (hex sampled from a frame), **font** (closest Google Font, weight, case), **sound** (whoosh, pop, click on entry?).
 

@@ -12,10 +12,10 @@ Writes into DIR:
     sheets/         contact sheets (labelled keyframes) - VIEW THESE
     transcript.json (with --transcribe) word-level transcript
 
-Cuts: found by shot_changes.py, the one detector the skill shares with camera_moves.py and match_diff.py, so the
+Cuts: found by analyze.py changes, the one detector the skill shares with analyze.py camera and compare.py diff, so the
 three tools give the same cuts per minute. cuts_per_min = shot changes (cut, reframe, dissolve, whip_cut, flash_cut)
 per minute; summary.pace has the per-kind counts and cuts per minute by segment type (documentary stretch vs montage
-beat); changes.json in DIR keeps every candidate with its kind (pass it to camera_moves.py / match_diff.py with
+beat); changes.json in DIR keeps every candidate with its kind (pass it to analyze.py camera / compare.py diff with
 --changes to skip the detection there). Pop-ins and dims over the same picture are transitions.pop_ins ({t, kind,
 box}), not cuts. --legacy-cuts runs the older PySceneDetect + frame-difference pipeline instead (--keep-pops,
 --keep-motion-cuts and --threshold only apply there). Dark text cards (white words on black, a title box on charcoal) are not black
@@ -26,6 +26,12 @@ move_sample keeps the 0.2 s label, move becomes zoom_in / zoom_out when the whol
 Needs ffmpeg/ffprobe on PATH, numpy, opencv-python. Uses PySceneDetect if installed
 (more accurate cuts), otherwise its own frame-difference detector.
 """
+import sys as _sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+if __name__ == "__main__":
+    frontdoor.start("analyze.py", frontdoor.ANALYZE, "VIDEO --out DIR [--transcribe]   (measure one video)")
 import argparse
 import csv
 import json
@@ -62,8 +68,10 @@ def probe(path):
     d = json.loads(r.stdout)
     v = next((s for s in d["streams"] if s["codec_type"] == "video"), None)
     a = next((s for s in d["streams"] if s["codec_type"] == "audio"), None)
-    if not v:
-        sys.exit("no video stream")
+    if not v:      # a voice-over (audio only): only --transcribe makes sense
+        dur = float(d["format"].get("duration") or (a or {}).get("duration") or 0)
+        return {"duration": r3(dur), "width": 0, "height": 0, "fps": None, "aspect": None, "orientation": None,
+                "has_audio": a is not None, "audio_only": True}
     num, den = (v.get("avg_frame_rate") or v.get("r_frame_rate") or "30/1").split("/")
     fps = float(num) / float(den) if float(den) else 30.0
     w, h = int(v["width"]), int(v["height"])
@@ -799,8 +807,15 @@ def transcribe(path, model_size, outdir, cuts, duration):
     except ImportError:
         print("faster-whisper not installed: skipping transcript (pip install faster-whisper)")
         return None
-    model = WhisperModel(model_size, device="auto", compute_type="default")
-    segs, info = model.transcribe(str(path), word_timestamps=True, vad_filter=True)
+    try:
+        model = WhisperModel(model_size, device="auto", compute_type="default")
+        segs, info = model.transcribe(str(path), word_timestamps=True, vad_filter=True)
+        segs = list(segs)                      # the work happens here: a missing CUDA library fails now
+    except RuntimeError as e:                  # CUDA listed but its libraries missing (cublas64_12.dll ...): the CPU
+        print(f"  whisper on the GPU failed ({str(e)[:60]}): CPU instead")
+        model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        segs, info = model.transcribe(str(path), word_timestamps=True, vad_filter=True)
+        segs = list(segs)
     segments, words = [], []
     for s in segs:
         ws = [{"w": w.word.strip(), "s": r3(w.start), "e": r3(w.end)} for w in (s.words or [])]
@@ -904,16 +919,27 @@ def main():
                     help="the older cut pipeline (PySceneDetect + frame difference) instead of shot_changes.py")
     ap.add_argument("--changes", help="reuse a changes.json written by shot_changes.py / an earlier run")
     a = ap.parse_args()
-    try:                                   # heavy work: keep the computer usable
-        import psutil
-        psutil.Process().nice(psutil.IDLE_PRIORITY_CLASS if sys.platform == "win32" else 19)
-    except Exception:
+    try:
+        import priority
+        priority.apply()                       # the shared level: below normal, efficiency-mode throttling off
+    except ImportError:
         pass
 
     path = Path(a.video)
     out = Path(a.out)
     (out / "keyframes").mkdir(parents=True, exist_ok=True)
     meta = probe(path)
+    if meta.get("audio_only"):                 # a voice-over: word timings only (SKILL.md step 4)
+        if not (a.transcribe and meta["has_audio"]):
+            sys.exit("no video stream (for a voice-over file, add --transcribe: it writes transcript.json)")
+        print(f"[1/1] {path.name}: audio only, {meta['duration']:.1f}s -> transcript")
+        res = transcribe(path, a.whisper_model, out, [], meta["duration"])
+        if res is None:
+            sys.exit("faster-whisper is needed for a voice-over's word timings (pip install faster-whisper)")
+        (out / "analysis.json").write_text(json.dumps({"video": str(path), "meta": meta, "transcript": res},
+                                                      ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"  {res['words']} words, {res['wpm_overall']} wpm -> {out / 'transcript.json'}")
+        return
     fps, dur = meta["fps"], meta["duration"]
     print(f"[1/5] {path.name}: {meta['width']}x{meta['height']} {fps}fps {dur:.1f}s")
 

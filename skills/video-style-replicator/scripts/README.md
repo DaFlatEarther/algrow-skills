@@ -1,63 +1,135 @@
 # scripts/
 
-One line per script: what it does, and its step in the SKILL.md pipeline
-(0 setup, 2 analyse, 3 spec, 4 script / VO / plan, 5 sourcing, 6 build, 7 pre-render checks, 8 render,
-9 post-render checks, 10 by-eye review). Every script prints its full usage in its docstring (`python X.py -h` or the top
-of the file).
+There are twelve entry points: run them as `python scripts/<entry>.py ...`.
 
-| Script | What it does | Step |
+**Priority.** Each entry point lowers its own CPU priority and that of every program it starts: below normal, with
+Windows efficiency-mode throttling off. Set `VSR_PRIORITY=idle|below|normal` to change it.
+
+**Doors.** Five entry points are doors that group sub-commands: `analyze.py`, `source.py`, `compare.py`, `reframe.py`
+and `qa_gate.py`.
+- With no argument, a door lists its sub-commands.
+- `<door> <sub> -h` prints the full usage of that sub-command.
+
+**Helpers.** The helpers live in `lib/`. Never call them directly, except `lib/frame_scan.py` and `lib/priority.py`
+(see the end of this file).
+
+The step numbers are those of the SKILL.md pipeline:
+
+| Step | Stage |
+|---|---|
+| 0 | setup |
+| 2 | analyse |
+| 4 | script / voice-over / plan |
+| 5 | sourcing |
+| 6 | build |
+| 7 | pre-render checks |
+| 8 | render |
+| 9 | post-render checks |
+| 10 | by-eye review |
+
+## Entry points
+
+| Entry point | What it does | Step |
 |---|---|---|
-| `doctor.py` | checks that ffmpeg, Python packages and optional tools are installed | 0 |
-| `requirements.txt` | Python packages (`pip install -r requirements.txt`) | 0 |
-| `reap_channel.py` | a channel link -> picked videos, fetched windows, analysis, devices, `CHANNEL_STYLE.md` (`pick / fetch / analyze / devices / style / all / local`) | 2 |
-| `channel_style.py` | what a channel's edit is made of, read across its videos (run by `reap_channel.py style`) | 2 |
-| `style_devices.py` | what repeats across a channel's videos: shot mix, pace, devices, text, colours (run by `reap_channel.py devices`) | 2 |
-| `reap_tools.py` | study and finish tools of a style rebuild: `sheets`, `seq`, `zoom`, `clips`, `reel`, `pair`, `done` | 2 |
-| `style_pack.py` | turns the measured style into a HyperFrames style pack (`style.json`, `STYLE.md`, one template per device) | 2-3 |
-| `analyze.py` | measures one video: shots, pacing, energy, cadence, camera mix, transitions, look, loudness, SFX on cuts, WPM, contact sheets | 2, 4, 9 |
-| `shot_changes.py` | the one shot-change detector (used by analyze, camera_moves, match_diff); `compare` scores pace by segment type | 2, 9 |
-| `merge_analyses.py` | merges several `analysis.json` into one profile (mean and spread per metric) | 2 |
-| `events.py` | where things happen: cuts, pops, steps, holds as boxed regions, `timeline.png` and strips | 2 |
-| `frames.py` | dense frame strip around one moment, for studying a device | 2, 7 |
-| `clean_plate.py` | the background plate of a shot without what moves over it (and without its text) | 2 |
-| `motion_curve.py` | tracks one element (x, y, scale, opacity) and names its easing | 2 |
-| `easing.py` | fits a measured progress curve to named easings (GSAP name, cubic-bezier, spring) | 2 |
-| `measure_text.py` | on-screen text from the pixels: caption cards, font match, text boxes, type-on speed | 2 |
-| `character_measure.py` | flat 2D characters: outline width, proportions, eyes, palette, shading | 2 |
-| `camera_moves.py` | camera move records per shot (move, speed, easing, overlays, events, triggers); `summary`, `plan`, `compare` | 2, 4, 9 |
-| `camera_path.py` | frame-by-frame zoom / pan / roll curves of a shot | 2 |
-| `look_grade.py` | the look and lighting of a picture (haze, tints, vignette, key light, ratios); `compare` | 2, 9 |
-| `sound_map.py` | sound design: SFX per minute by kind, share on cuts, music bed under the voice | 2 |
-| `captions.py` | burnt-in caption file (.ass) in the reference's style, from word timings | 6 |
-| `library.py` | library-first sourcing: topic searches, one lookup per chosen video, whole downloads | 5 |
-| `library_cut.py` | indexes the library once (SigLIP + hard cuts) and cuts every footage shot locally from the videos' body, clean windows only (clean_window), with review sheets | 5 |
-| `clean_window.py` | one continuous take per window: full-frame-rate scan for hard cuts, dissolves, source black frames and slow dissolves; excludes dirty windows, spots montages, re-checks cut clips (`scan / find / check`; used by library_cut and yt_fast) | 5 |
-| `lead_in.py` | a library video's body (past its intro, before its outro) and the flat-opening check of a clip's first 0.6 s (dark / still reported with it) | 5, 9 |
-| `lib_verdicts.py` | turns a reviewer's letters for library candidates into `picks.json` (`--final` fails on an empty line) | 5 |
-| `fastscan.py` | cached moment search in long videos (used by library and library_cut) | 5 |
-| `real_assets.py` | real, subject-specific material before stock: logos, official media, store screens, wikis, Commons | 5 |
-| `real_posts.py` | real public posts and comments as cards in the channel's look | 5 |
-| `broll_search.py` | licensed stock and archive b-roll per line (Mixkit, Coverr, Commons, Openverse, NASA, Archive, LoC, NARA, YouTube CC) | 5 |
-| `yt_fast.py` | paced, budgeted YouTube access with no cookies (search, lookup, byte ranges, request log) | 2, 5 |
-| `subject_check.py` | does the clip show the subject (SigLIP); flags talking heads, games, slides | 5 |
-| `clean_check.py` | rejects burnt-in logos, captions, slides, animation, dark / blurry / low-res clips | 5 |
-| `candidates_sheet.py` | quick contact sheet of every downloaded candidate | 5 |
-| `rank_pick.py` | `vision` strips for the eye check, then `pick` one clip per line with reasons, sheets and `CREDITS.md` | 5 |
-| `objaverse_index.py` | free Creative Commons 3D models (Objaverse): index, search, download with credits | 5 |
-| `normalize_clips.py` | every clip made render-safe before the build: stutter (duplicate-frame pattern, slowed footage) dropped or conformed by interpolation with a warp strip, HDR tone-mapped, bars cropped, cover-scaled, closed GOP + BT.709; slow-downs < 0.8x blended / interpolated (pod-safe) | 6 |
-| `reframe_check.py` | the subject (the strongest saliency + motion blob; no-subject frames such as aerials are skipped) in the middle 60 % on the first, middle and last frame; push end points on it; suggests the push centre (`clips / plan / render`) | 6, 7, 9 |
-| `render_edl.py` | route A: assembles an edit with ffmpeg from an EDL (moves, grade, mix, captions, overlays) | 6, 8 |
-| `device_clip.py` | a short device clip from a HyperFrames project (no full render), side by side with the reference | 7 |
-| `match_diff.py` | scores a rebuilt moment against the reference (timing, ink F1, SSIM, colour; device and style modes) | 7, 9 |
-| `style_stats.py` | style distributions of two sets of frames or videos, for builds whose content differs | 7, 9 |
-| `compare.py` | reference vs draft, metric by metric, PASS / CLOSE / OFF (also from stills + timeline before a render) | 7, 9 |
-| `finish_audit.py` | code audit of a HyperFrames build in headless Chrome: tilt, pop-ins, arrows, text, read time, variety (render host) | 7 |
-| `finish_probe.mjs` | seeks the project frame by frame in headless Chrome for finish_audit | 7 |
-| `finish_probe.js` | injected into the page: reads DOM, SVG and canvas draws per frame for finish_audit | 7 |
-| `review_sheets.py` | dense review sheets for the fresh vision reviewer (from an audit, or `--video` from any render) | 7, 10 |
-| `qa_gate.py` | **the post-render gate**: runs every render scan below plus its own edge-band, micro-shot, black-frame, stutter, loudness, music-to-voice and timeline checks (unplanned cuts, stray frames, lead-ins, reframe); one table, `qa_gate.json`, exit 1 on any blocker | 9 |
-| `render_doctor.py` | the cause of every black / frozen hit in `qa_gate.json` (part join, clip ran out, black or still source, lost frames; designed dark cards excused) and the parts to render again | 9 |
-| `render_scan.py` | whole-film scan: one-frame flashes, GPU-filter shapes, the project source check, frozen stretches | 9 (via qa_gate) |
-| `loop_scan.py` | loops / repeats and short freezes inside a shot | 9 (via qa_gate) |
-| `frame_scan.py` | standard-library frame scan (bare render pods): flashes, flat slabs, freezes, grade pops, micro-shots, edge bands | 8 (per part), 9 (via qa_gate) |
-| `cut_strips.py` | sheets of frames -2..+3 around every cut, for the by-eye cut review | 9-10 (via qa_gate) |
+| `doctor.py` | checks that ffmpeg, the Python packages and the optional tools are installed | 0 |
+| `analyze.py` | measures a video: cuts, shots, pace, motion, colour, loudness, words (sub-commands below) | 2, 4 |
+| `build_timeline.py` | the timeline from the plan's anchors and the voice-over's word timings | 4 |
+| `mix_audio.py` | `voice`: levels the voice-over chunks; `mix`: voice, music, SFX, fades and master; `report` | 4, 8 |
+| `source.py` | b-roll and asset sourcing (sub-commands below) | 5 |
+| `normalize_clips.py` | conforms every clip: fps (mpdecimate + interpolation), HDR, bars, cover scale, closed GOP; `--in-place` on the render host. It also runs alone, without the rest of the skill (Python + numpy + ffmpeg) | 6 |
+| `reframe.py` | portrait / boxed / screen clips (`check`, `fix`, `screen`, `selection`) and the subject check of pushes (`clips`, `plan`, `render`) | 6, 7 |
+| `hf_build.py` | route B builder: timeline → HyperFrames parts, with the gate's builder rules (windows, repeats, automatic dissolves, read time, cards, camera) | 6 |
+| `render_edl.py` | route A ffmpeg assembler (EDL → film); `captions` writes a burnt-in caption file (.ass) in the reference's style | 6 |
+| `compare.py` | scores the build against the reference style (sub-commands below) | 7 |
+| `finish_film.py` | cuts the pre-rolls, joins the parts in one encode, applies the look, fades out, muxes the mix | 8 |
+| `qa_gate.py` | the post-render gate: one command over the whole film (sub-commands below) | 7, 9, 10 |
+
+### `analyze.py` sub-commands (step 2)
+
+| Sub-command | What it does |
+|---|---|
+| `channel` | a channel link → picked videos, fetched windows, analysis, devices, `CHANNEL_STYLE.md` (`pick`, `fetch`, `analyze`, `devices`, `style`, `all`, `local`) |
+| `sheets` `seq` `zoom` `clips` `reel` `pair` `done` | study and finish tools for a style rebuild; `done` checks that no placeholder or reference media is left |
+| `pack` | the measured style → a HyperFrames style pack (`style.json`, `STYLE.md`, templates) |
+| `merge` | several `analysis.json` → one profile (mean and spread per metric) |
+| `events` | where things happen: cuts, pops, steps and holds as boxed regions, `timeline.png` |
+| `frames` | a dense frame strip around one moment |
+| `plate` | the background plate of a shot, without what moves over it |
+| `motion` | tracks one element (x, y, scale, opacity) and names its easing |
+| `easing` | fits a progress curve to named easings (GSAP, cubic-bezier, spring) |
+| `text` | on-screen text: caption cards, font match, text boxes, type-on speed |
+| `character` | flat 2D characters: outline, proportions, eyes, palette |
+| `camera` | camera move records per shot; `summary`, `plan`, `compare` |
+| `path` | frame-by-frame zoom / pan / roll curves |
+| `look` | lighting and grade: haze, tints, vignette, key light |
+| `sound` | sound design: SFX per minute, share on cuts, music bed |
+| `changes` | the shot-change detector the other tools share |
+
+### `source.py` sub-commands (step 5)
+
+| Sub-command | What it does |
+|---|---|
+| `library` | library-first sourcing: topic searches, one lookup per chosen video, 8 MB range downloads, indexing as each video lands, stock in the meantime |
+| `cut` | turns the library index into clean windows per shot, cut locally, plus review sheets (manifest with `source_id`) |
+| `verdicts` | turns a reviewer's letters for library candidates into `picks.json` (`--final` fails on an empty line) |
+| `real` | real subject material before stock: logos, official media, store screens, wikis, Commons, archives |
+| `posts` | real public posts and comments as cards in the channel's look |
+| `stock` | licensed stock and archive b-roll per line (Mixkit, Coverr, Commons, Openverse, NASA, Archive, LoC, NARA) |
+| `vision`, `pick` | `vision` makes strips for the eye check; `pick` chooses one clip per line, with reasons, sheets and `CREDITS.md` |
+| `sheet` | a quick contact sheet of every downloaded candidate |
+| `yt` | paced, budgeted YouTube access without cookies (search, lookup, byte ranges, request log) |
+| `subject` | checks the clip shows the subject (SigLIP); flags talking heads, games, slides |
+| `clean` | rejects burnt-in logos, captions, slides, animation, and dark / blurry / low-res clips |
+| `window` | one continuous take per window: a full-frame-rate scan for cuts, dissolves, black frames |
+| `lead-in` | finds a video's body (past its intro, before its outro) and checks for a flat opening |
+| `models` | free Creative Commons 3D models (Objaverse): index, search, download with credits |
+
+### `compare.py` (step 7)
+
+| Command | What it does |
+|---|---|
+| `compare.py` | style scores of a build against the reference analysis |
+| `diff` | compares a rebuilt moment with the reference (timing, ink, SSIM, colour) |
+| `device` | a short device clip from a HyperFrames project, side by side with the reference |
+| `stats` | the style distributions of two sets of frames or videos, for builds whose content differs |
+
+### `qa_gate.py` sub-commands (steps 7, 9, 10)
+
+`qa_gate.py FINAL.mp4 --project DIR --timeline T.json` runs every scan below, plus the timeline, audio and look
+checks.
+- It writes `qa_gate.json` and exits 1 on a blocker.
+- Each row it checks is described in `references/editing-qa.md`.
+
+| Sub-command | What it does | Step |
+|---|---|---|
+| `audit` | code audit of a HyperFrames build in headless Chrome (tilt, pop-ins, arrows, text, read time) | 7 |
+| `review` | dense review sheets for a fresh vision reviewer (from an audit, or from `--video`) | 7, 10 |
+| `relevance` | every footage shot as built, its frames next to its words, plus `source_mix.json` | 7 |
+| `doctor` | the cause of every black / frozen hit (part join, clip ran out, black source) and the parts to re-render | 9 |
+| `render-scan` | one-frame flashes, GPU-filter shapes, the project source check, frozen stretches | 9 |
+| `loop-scan` | loops / replays and short freezes inside a shot | 9 |
+| `frame-scan` | flashes, flat slabs, freezes, grade pops, micro-shots, edge bands | 9 |
+| `motion-scan` | the smoothness of moves per shot: judder, on twos, steps, hitches | 9 |
+| `halo-scan` | coloured glow or key-colour fringe round an insert on its entrance | 9 |
+| `cut-strips` | sheets of frames -2..+3 around every cut, for the by-eye review | 9, 10 |
+
+A source's own frame rate (24/25 fps footage in a 30 fps film) is never a defect: it is kept in the JSON only.
+
+## `lib/`
+
+**Helper modules behind the doors.** Each is named after the script it used to be: `reap_channel`, `reap_tools`,
+`style_pack`, `library_cut`, `frame_scan` and so on.
+
+**Shared modules:**
+
+| Module | Role |
+|---|---|
+| `frontdoor.py` | the sub-command tables |
+| `priority.py` | the shared CPU priority; `python scripts/lib/priority.py CMD ...` runs any command at it |
+| `sources.py` | the original-source key used by every repeat rule: `yt:<id>`, the page, or the file name without derived suffixes |
+| `channel_style.py`, `style_devices.py` | run by `analyze.py channel style` / `devices` |
+| `fastscan.py` | cached moment search in long videos |
+| `finish_probe.mjs` / `.js` | the browser side of `qa_gate.py audit` |
+
+**Bare render host.** `lib/frame_scan.py` needs only Python's standard library and ffmpeg, so it can be copied alone to
+a bare render host: `python frame_scan.py FINAL.mp4`.

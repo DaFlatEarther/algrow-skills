@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""
+source.py - the sourcing front door (SKILL.md step 5): library-first footage, real material, stock, checks, the pick.
+
+    python source.py library  TOPICS.json --out work/<slug>/library      topic searches -> whole videos, indexed as they land
+    python source.py cut      [--index]                                 cut every footage shot from the library (clean windows)
+    python source.py verdicts VERDICTS.json [--final]                   a reviewer's letters -> picks.json
+    python source.py real     PLAN.json --out work/<slug>/broll --no-yt logos, official media, store screens, wikis, Commons
+    python source.py posts    PLAN.json --out work/<slug>/broll --style card_style.json
+    python source.py stock    PLAN.json --out work/<slug>/broll --providers mixkit,coverr,commons,openverse,nasa,archive
+    python source.py vision   BROLL_DIR --plan PLAN.json               strips to LOOK at, then write _vision/verdicts.json
+    python source.py pick     BROLL_DIR --plan PLAN.json --sheets DIR --credits CREDITS.md
+    python source.py sheet | yt | subject | clean | window | lead-in | models ...   (each takes -h)
+
+Every sub-command runs one module of scripts/lib with the same arguments, at the shared CPU priority (below normal,
+efficiency-mode throttling off). Method and rules: references/broll-sourcing.md and references/real-assets.md.
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+    frontdoor.start("source.py", frontdoor.SOURCE)
+    sys.exit(f"source.py: unknown sub-command {sys.argv[1]!r} (python source.py -h)")

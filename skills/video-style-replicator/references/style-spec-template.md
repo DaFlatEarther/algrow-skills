@@ -31,7 +31,7 @@ Every number below comes from analysis.json / merged.json. Every device was seen
 | meme / reaction insert | | |
 
 ## 4. Camera and footage treatment
-- `## Camera` from `camera_moves.py summary --md` (paste it here): move mix, numbers and easing per type, handheld and shake (px, Hz), events (impact shake, punch-in, whip, focus pull) per minute with their numbers and triggers, and the rules
+- `## Camera` from `analyze.py camera summary --md` (paste it here): move mix, numbers and easing per type, handheld and shake (px, Hz), events (impact shake, punch-in, whip, focus pull) per minute with their numbers and triggers, and the rules
 - Moves (`camera_moves`) and their speed (% zoom per second, from strips):
 - Camera path over whole shots (`camera_path` in merged.json): push share <n> % at median <n> %/s (p10 <n>, p90 <n>), pull <n> %, pan <n> %, hold <n> %
 - Punch-ins: size, trigger
@@ -42,7 +42,7 @@ Every number below comes from analysis.json / merged.json. Every device was seen
 - Outline width (px at 1080p):
 - Head / body height ratio:
 - Eye size (share of head height), pupils, highlights:
-- Measure with `scripts/character_measure.py` (planned; until then `reap_tools.py zoom` on 3 characters and count pixels)
+- Measure with `scripts/analyze.py character` (planned; until then `analyze.py zoom` on 3 characters and count pixels)
 
 ## 5. Look
 - Brightness <n>, saturation <n>, contrast <n>, warmth <n>
@@ -58,7 +58,7 @@ Every number below comes from analysis.json / merged.json. Every device was seen
 | labels | | | | | | |
 
 Captions: words per card <n>, active-word colour <hex>, position <% from top>, entry <pop / none>.
-captions.py command that matches:
+render_edl.py captions command that matches:
 
 ## 7. Devices
 | # | device | count / rate | trigger | enter / hold / exit (frames) | easing | position, size | colours | sound | how to rebuild (tier) |

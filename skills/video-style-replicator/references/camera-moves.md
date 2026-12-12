@@ -5,13 +5,13 @@ The camera is the part of an edit that viewers feel without naming it. Examples 
 ## 1. Measure
 
 ```bash
-python <skill_dir>/scripts/camera_moves.py REF.mp4 --out work/<slug>/analysis/camera/<win> \
+python <skill_dir>/scripts/analyze.py camera REF.mp4 --out work/<slug>/analysis/camera/<win> \
        --analysis work/<slug>/analysis/<win>/analysis.json --words work/<slug>/analysis/voice/words.json
-python <skill_dir>/scripts/camera_moves.py summary work/<slug>/analysis/camera/*/camera_moves.json \
+python <skill_dir>/scripts/analyze.py camera summary work/<slug>/analysis/camera/*/camera_moves.json \
        --out work/<slug>/analysis/camera_style.json --md work/<slug>/analysis/CAMERA.md
 ```
 
-- Run it at idle priority; it decodes every frame. With many windows, `--fps 30 --no-strips` halves the time. Keep the strips for one or two windows, so you can check them by eye.
+- It runs at below-normal priority and decodes every frame. With many windows, `--fps 30 --no-strips` halves the time. Keep the strips for one or two windows, so you can check them by eye.
 - `--words` takes `[{w, start, end}]`, `{"words": [...]}` or subtitle segments `[start, end, text]`. Use `--words-offset` when the window starts later in the source.
 - 2D motion graphics, 3D renders, live footage and talking heads all go through the same command. Flat graphics with no texture hide pushes and focus pulls. A note in the shot record says so.
 
@@ -29,7 +29,7 @@ python <skill_dir>/scripts/camera_moves.py summary work/<slug>/analysis/camera/*
 | `source_motion` | our build only (`--sources`): the stock clip's own motion (zoom, pan, roll), left out of the shot's numbers |
 | `trigger` | on every move start and event: `cut`, `sfx_hit`, `reveal` (something appears while the camera holds), `word`, or `none`, with the gap in seconds |
 
-`boundaries[]` lists every candidate with its kind, from `scripts/shot_changes.py` (the one detector that `analyze.py` and `match_diff.py` use too). Shot changes are `cut`, `reframe` (a punch-in by cut), `dissolve`, `whip_cut` and `flash_cut`. The candidates that are NOT shot changes are `whip`, `flash`, `shake`, `motion`, `pop_in`, `dim` and `fade`. `changes.json` in the output folder keeps them all; pass it back with `--changes` to skip the detection on a second run.
+`boundaries[]` lists every candidate with its kind, from `scripts/analyze.py changes` (the one detector that `analyze.py` and `compare.py diff` use too). Shot changes are `cut`, `reframe` (a punch-in by cut), `dissolve`, `whip_cut` and `flash_cut`. The candidates that are NOT shot changes are `whip`, `flash`, `shake`, `motion`, `pop_in`, `dim` and `fade`. `changes.json` in the output folder keeps them all; pass it back with `--changes` to skip the detection on a second run.
 
 ### How it keeps the camera, the elements and the cuts apart
 - **Camera vs element.** The camera is the transform shared by most of the picture (ORB + RANSAC, with features spread over a grid so big text cannot win). Every event and main move is then checked on a high-passed 4×6 grid: does the transform explain the cells better than "nothing moved"? A card that slides or scales over a still background is element motion, not camera.
@@ -57,7 +57,7 @@ Open `timeline.png`, then `strips/*.jpg`. Each strip shows the frames of one eve
 Each shot in `plan.json` gets a `move` field with the full record (`main`, `overlays`, `events`), in the same units. When a new shot has no direct counterpart in the reference, draw it from the measured distribution:
 
 ```bash
-python <skill_dir>/scripts/camera_moves.py plan work/<slug>/build/plan.json --style work/<slug>/analysis/camera_style.json \
+python <skill_dir>/scripts/analyze.py camera plan work/<slug>/build/plan.json --style work/<slug>/analysis/camera_style.json \
        --out work/<slug>/build/plan_moves.json --seed 7
 ```
 
@@ -84,7 +84,7 @@ CameraRig.add(tl, {
 - **Wrappers, not the media.** Put the move on a wrapper `<div>` around the video or picture. GSAP `x` / `y` / `scale` on an element that has its own tweens would fight them. Text gets `parts: ["shake"]` on its own wrapper, so it shakes with the lens but is never pushed out of frame.
 - **Cover.** A moved picture is scaled just enough that its edge never shows (`cover`, on by default for `main` layers). Vertical moves are expensive on 16:9: a tilt of 10 % of the width needs about 1.35× cover. Keep tilts at the low end of the measured range unless the source picture is taller than the frame. Whip frames are blurred, so the cover scale is raised on those frames only.
 - **Safe area.** Give `safe` boxes for text and key subjects on a `main` layer. The rig scales the whole move down until they stay inside the title-safe margin, and notes it in `CameraRig.report`.
-- **Whips.** Set `dist` from the reference's measured `whip.dist` (a whip of a tenth of the frame reads as a nudge) and `blur` from its streak; `camera_moves.py plan` does both and gives every whip an `sfx` slot. Fill that slot with a real recorded whoosh (a CC0 or licensed library), peaking on the fastest frame. Never synthesize it. The media treatment blur is round, while a real whip smears along one axis. Keep the blur short (two or three frames) so the difference does not show.
+- **Whips.** Set `dist` from the reference's measured `whip.dist` (a whip of a tenth of the frame reads as a nudge) and `blur` from its streak; `analyze.py camera plan` does both and gives every whip an `sfx` slot. Fill that slot with a real recorded whoosh (a CC0 or licensed library), peaking on the fastest frame. Never synthesize it. The media treatment blur is round, while a real whip smears along one axis. Keep the blur short (two or three frames) so the difference does not show.
 - **Blur goes through the media treatment, not CSS filters.** Whip blur and focus pulls animate `--hf-color-grading-blur` (0..1) on the media element. That element needs a grading payload: run `npx hyperframes media-treatment --selector "#s04v" --grading '{"effects":{"blur":0.01}}' --apply`, or write the same `data-color-grading` attribute from your builder. Add `style="--hf-color-grading-blur:0"` on the element. Do not set it at frame zero. Blur of 0.8 is a full defocus. The payload can arrive about 1 s after a cut, so check the effect's first frames on a strip, and bake the blur into the clip with ffmpeg if it lags. Grades, vignettes and grain are never per-clip: they are applied in post to the joined film.
 - **Parallax.** Give 2.5D cut-out layers a `depth` (1 = the main plane, 0.5 = moves half as much).
 - **Three.js.** Use the same records on a perspective camera: `const rig = CameraRig.three(move, {dur, seed, fov, aspect})`. Then, in the `hf-seek` render: set the base pose, then call `rig.apply(camera, tLocal, target)`. A push dollies toward the target. Pan, tilt, roll and shakes turn the camera. `orbit_3d` / `crane_3d` move it around the target, and `truck_3d` slides it sideways with its target.
@@ -94,11 +94,11 @@ CameraRig.add(tl, {
 ## 5. Verify
 
 ```bash
-python <skill_dir>/scripts/camera_moves.py DRAFT.mp4 --out work/<slug>/analysis/draft_camera --words ... \
+python <skill_dir>/scripts/analyze.py camera DRAFT.mp4 --out work/<slug>/analysis/draft_camera --words ... \
        --sources work/<slug>/build/index.html      # our build: score only the camera WE add
-python <skill_dir>/scripts/camera_moves.py compare work/<slug>/analysis/camera_style.json work/<slug>/analysis/draft_camera/camera_moves.json
+python <skill_dir>/scripts/analyze.py camera compare work/<slug>/analysis/camera_style.json work/<slug>/analysis/draft_camera/camera_moves.json
 python <skill_dir>/scripts/compare.py REF/merged.json DRAFT/analysis.json --camera work/<slug>/analysis/camera_style.json work/<slug>/analysis/draft_camera/camera_moves.json
-python <skill_dir>/scripts/match_diff.py REF.mp4 --ref-from 0 --ref-to 47 DRAFT.mp4 --mode style --camera --out DIR
+python <skill_dir>/scripts/compare.py diff REF.mp4 --ref-from 0 --ref-to 47 DRAFT.mp4 --mode style --camera --out DIR
 ```
 
 `--sources` takes the HyperFrames `index.html` (every `<video>` with `data-start`, `data-duration`, `data-media-start`) or a JSON list `[{start, dur, src, media_start}]`. For each shot on a placed clip, the camera is measured as the clip's placement in the render: the source frame is fitted onto the render frame, frame by frame. The clip's own motion (a stock pan, a walk, a 3D render's dolly) is in both, so it drops out, and text over the render does not pull the fit. The clip's own motion is still reported per shot in `source_motion`. On a reference there is no source to subtract: a whole-frame zoom added on top of handheld footage shows as the main move, and the handheld as the overlay.

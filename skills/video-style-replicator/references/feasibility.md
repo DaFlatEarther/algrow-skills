@@ -2,7 +2,7 @@
 
 Give each device of STYLE.md a tier, then tell the user the honest result **before** building.
 
-## T1: ffmpeg (`render_edl.py`, `captions.py`), always available
+## T1: ffmpeg (`render_edl.py`, `render_edl.py captions`), always available
 - Cuts, crossfades, dips to black, white flashes
 - Ken Burns, punch-ins, pans, slow motion, loops
 - Cover / contain framing with a blurred fill
@@ -22,7 +22,7 @@ Give each device of STYLE.md a tier, then tell the user the honest result **befo
 If a HyperFrames skill is installed, search its registry first: many devices exist as ready blocks (captions, lower thirds, transitions, charts, maps).
 
 ## T3: specialist tools (say so plainly)
-- Sourcing 3D models is solved (`objaverse_index.py`, CC licences, SKILL.md step 5b); animating, lighting and rendering them at the reference's quality is still T3 (Blender), or a simpler T2 look in three.js
+- Sourcing 3D models is solved (`source.py models`, CC licences, SKILL.md step 5b); animating, lighting and rendering them at the reference's quality is still T3 (Blender), or a simpler T2 look in three.js
 - Photoreal or detailed 3D animation (Blender / Cinema 4D), character animation, hand-drawn animation
 - After Effects plug-in looks (Element 3D, Particular, Saber) at full quality
 - A live presenter, a studio set, drone shots, anything that needs a camera

@@ -12,7 +12,7 @@ EDL.json:
   "sfx": [{"src": "whoosh.wav", "at": 4.2, "db": -6}],   # optional: one-shots
   "grade": {"sat": 1.1, "contrast": 1.05, "gamma": 1.0, "bright": 0.0, "vignette": 0.25, "warm": 0.0},
   "grain": 0,                            # 0..30, film grain strength
-  "captions": "captions.ass",            # optional: burnt-in subtitles (make them with captions.py)
+  "captions": "captions.ass",            # optional: burnt-in subtitles (make them with render_edl.py captions)
   "clips": [                             # back to back on the main track, in order
     {"src": "broll/s001/mixkit_1.mp4", "dur": 2.3, "in": 0.0,
      "move": "zoom_in",                  # none | zoom_in | zoom_out | pan_left | pan_right | pan_up | pan_down | punch
@@ -30,6 +30,12 @@ EDL.json:
 Paths are relative to the EDL file. Stills (jpg/png/webp) get the move over their duration.
 --preview renders at 960x540 / veryfast for a quick look. The output always has the EDL's total length.
 """
+import sys as _sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+if __name__ == "__main__":
+    frontdoor.start("render_edl.py", frontdoor.RENDER_EDL, "EDL.json --out OUT.mp4   (assemble the edit)")
 import argparse
 import json
 import shutil
@@ -101,9 +107,19 @@ def render_clip(c, i, base, tmp, W, H, fps, dur, vcodec):
             cmd = ["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(path)]
         else:
             need = dur * speed
-            have = probe_dur(path) - float(c.get("in", 0))
-            loop = ["-stream_loop", "-1"] if have and have < need - 0.05 else []   # too short: loop it
-            cmd = ["ffmpeg", "-v", "error", "-y", *loop, "-ss", f"{float(c.get('in', 0)):.3f}", "-i", str(path)]
+            total = probe_dur(path)
+            t_in = float(c.get("in", 0))
+            if total and total - t_in < need - 0.05:     # too short: never loop, never hold the last frame
+                if total >= need + 0.05:
+                    t_in = max(0.0, total - need - 0.05)                    # 1. an earlier in-point
+                elif total - 0.05 >= 0.8 * dur:
+                    speed = max(0.8, (total - 0.05) / dur)                  # 2. slowed, at least 0.8x
+                    t_in = 0.0
+                else:
+                    raise SystemExit(f"clip {i}: {path.name} has {total:.2f} s, the shot needs {need:.2f} s "
+                                     f"(more than a 0.8x slow-down covers): pick a longer clip or shorten the shot")
+                print(f"clip {i}: {path.name} too short from {float(c.get('in', 0)):.2f} s: in {t_in:.2f} s, speed {speed:.2f}")
+            cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{t_in:.3f}", "-i", str(path)]
         vf = (f"setpts=PTS/{speed}," if speed != 1.0 and path.suffix.lower() not in IMG else "") + move_filter(c, W, H, dur, fps)
     cmd += ["-filter_complex" if ";" in vf or "[" in vf else "-vf", vf if "[" not in vf else f"[0:v]{vf}[v]"]
     if "[" in vf:

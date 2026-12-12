@@ -5,12 +5,12 @@ Compare a draft's analysis with the reference's (a single analysis.json or merge
     python compare.py REFERENCE.json DRAFT.json [--json report.json]
     python compare.py REFERENCE.json STILLS_DIR [--timeline TIMELINE] [--json report.json]
     python compare.py REFERENCE.json --stills STILLS_DIR --timeline TIMELINE [--json report.json]
-    ... [--camera REF/camera/camera_moves.json DRAFT/camera/camera_moves.json]   (camera_moves.py records: move mix,
+    ... [--camera REF/camera/camera_moves.json DRAFT/camera/camera_moves.json]   (analyze.py camera records: move mix,
         speeds, easing, shake amplitude / frequency, punch-ins, whips, focus pulls and how they sit on triggers)
-    ... [--lighting REF/look/look.json DRAFT/look/look.json]   (look_grade.py lighting: key direction, key-to-fill
+    ... [--lighting REF/look/look.json DRAFT/look/look.json]   (analyze.py look lighting: key direction, key-to-fill
         ratio, falloff, light pool, shadow hardness, colour temperature, bloom, black and white levels)
 
-Pace: when both sides carry a pace block (analyze.py / merge_analyses.py, from shot_changes.py; a --timeline draft
+Pace: when both sides carry a pace block (analyze.py / analyze.py merge, from analyze.py changes; a --timeline draft
 gets one from its shots), cuts per minute are scored per segment type: the draft's documentary stretches against
 the reference's documentary stretches, its montage beats against the reference's montage beats.
 
@@ -26,6 +26,12 @@ Each metric: PASS (within tolerance), CLOSE (within 2x tolerance), OFF. The tole
 reference's own spread when merged.json has one, otherwise a fixed per-metric default.
 Fix the OFF lines first, worst first.
 """
+import sys as _sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+if __name__ == "__main__":
+    frontdoor.start("compare.py", frontdoor.COMPARE, "REF/analysis.json DRAFT   (reference vs draft, PASS / CLOSE / OFF)")
 import argparse
 import json
 import re

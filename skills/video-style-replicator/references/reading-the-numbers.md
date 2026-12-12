@@ -11,7 +11,7 @@ Each number is a measurement, not a verdict. Read it with the contact sheets ope
 | `pacing_curve_cuts_per_min_30s` | cuts per minute in each 30 s block | almost every channel cuts faster in the hook. Copy the first block, then the body level, then any end change |
 | `first_30s_cuts_per_min` | the hook's pace | the hook target for the new edit |
 
-Cuts come from two detectors joined: PySceneDetect (big content changes) and a local-neighbour detector (a one-frame jump at least 3x the change of the frames around it). The second one catches cuts between two shots of the same set: same page, same room, same background colour, which a global threshold misses (on a 3D explainer it found 6 cuts out of 17 that PySceneDetect missed). Cuts that are only camera motion are then removed, except **reframes**: a one-frame jump to a new framing of the same set (punch-in, a new angle on the same page) stays a cut. If a shot on the sheet still looks like two shots, or two shots look identical, check with `frames.py`.
+Cuts come from two detectors joined: PySceneDetect (big content changes) and a local-neighbour detector (a one-frame jump at least 3x the change of the frames around it). The second one catches cuts between two shots of the same set: same page, same room, same background colour, which a global threshold misses (on a 3D explainer it found 6 cuts out of 17 that PySceneDetect missed). Cuts that are only camera motion are then removed, except **reframes**: a one-frame jump to a new framing of the same set (punch-in, a new angle on the same page) stays a cut. If a shot on the sheet still looks like two shots, or two shots look identical, check with `analyze.py frames`.
 
 ## Energy (motion inside the shots)
 `energy`: the mean picture change per second with the cut frames left out, so it measures how much moves **inside** the shots, not how often the edit cuts.
@@ -45,7 +45,7 @@ Cuts per minute and energy are two different paces: an edit can cut slowly over 
 - `hard_cuts`: the default. Most styles are 90 %+ hard cuts. Pop-ins (a label, photo or arrow appearing on a held picture, the rest of the frame unchanged) are NOT cuts: they go to `transitions.pop_ins` (time, box) and `pop_ins_per_min`; `cuts_per_min` counts new scenes only, `changes_per_min` both. `--keep-pops` restores the old count.
 - `dark_cards`: dark frames with text or lines on them (a white quote on black, a red title box on charcoal). They are cards, not black transitions, and are left out of `black_transitions` and `black_frames`.
 - `black_frames` / `white_flashes`: dips and flashes at these times. A flash on every section change is a device; one flash is an accident.
-- `gradual_candidates`: dissolves, whip pans, zoom transitions **or** just fast action. Always look at 2-3 of them with `frames.py` before calling them a device.
+- `gradual_candidates`: dissolves, whip pans, zoom transitions **or** just fast action. Always look at 2-3 of them with `analyze.py frames` before calling them a device.
 - `black_transitions`: every passage through black, typed by the ramps around it: `dip` (fades down then up), `cut_fade_up` (hard cut to black, the next picture fades up: `brighten_frames` long), `fade_down_cut_in`, `cut_cut`, plus `open_from_black` / `fade_to_end`. A type that repeats on the same kind of moment (e.g. every archive photo enters with `cut_fade_up` over 10 frames) is a device: copy its frame counts.
 - `seams` / `cut_seams`: what carries each hard cut, so it does not jar:
   - `ground`: the frame edges and overall brightness stay the same (same set, same tone);
@@ -83,4 +83,4 @@ Copy the grade with `render_edl.py`'s `grade` block, then re-measure: aim for br
 `cut_alignment` (when present): share of cuts that land on a word start or a sentence start. High = the editor cuts on the words; plan cuts on sentence starts.
 
 ## Several references
-`merge_analyses.py` gives each metric's `cv` (spread / mean). cv < 0.15 = the channel's style, copy it exactly. cv > 0.4 = it depends on the topic, do not treat it as a rule.
+`analyze.py merge` gives each metric's `cv` (spread / mean). cv < 0.15 = the channel's style, copy it exactly. cv > 0.4 = it depends on the topic, do not treat it as a rule.

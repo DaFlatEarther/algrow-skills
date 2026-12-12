@@ -6,40 +6,40 @@ A style is what repeats across a channel's videos. One video mixes the style wit
 
 ```bash
 S=<skill_dir>/scripts; R=work/<slug>/reap
-python $S/reap_channel.py pick  "https://www.youtube.com/@channel" --out $R --n 6 [--seed VIDEO_URL]
-python $S/reap_channel.py fetch --out $R --audio            # windows only, byte ranges, no cookies (--no-subs: whisper on the windows instead)
-python $S/reap_channel.py analyze --out $R                  # 1. analyze.py per window -> merged.json (compare.py needs it)
-python $S/reap_channel.py devices --out $R                  # 2. -> $R/style_report.json, REPORT.md (style_pack.py init needs it)
-python $S/reap_channel.py style --out $R                    # 3. -> $R/style/CHANNEL_STYLE.md, dev_*.jpg, captions.jpg, fixed_*.jpg, palette.png, look.jpg, sheets/
-python $S/sound_map.py $R/windows/<id>_0.mp4 --out $R/sound/<id> --words $R/subs/<id>.json
+python $S/analyze.py channel pick  "https://www.youtube.com/@channel" --out $R --n 6 [--seed VIDEO_URL]
+python $S/analyze.py channel fetch --out $R --audio            # windows only, byte ranges, no cookies (--no-subs: whisper on the windows instead)
+python $S/analyze.py channel analyze --out $R                  # 1. analyze.py per window -> merged.json (compare.py needs it)
+python $S/analyze.py channel devices --out $R                  # 2. -> $R/style_report.json, REPORT.md (analyze.py pack init needs it)
+python $S/analyze.py channel style --out $R                    # 3. -> $R/style/CHANNEL_STYLE.md, dev_*.jpg, captions.jpg, fixed_*.jpg, palette.png, look.jpg, sheets/
+python $S/analyze.py sound $R/windows/<id>_0.mp4 --out $R/sound/<id> --words $R/subs/<id>.json
 # look, zoom, write the breakdown
-python $S/reap_tools.py seq  $R v1_w1 title:12.0:3.5 --out $R/style/seq
-python $S/reap_tools.py zoom $R v1_w1 13.2 --out $R/style/zoom
-python $S/motion_curve.py $R/windows/<id>_0.mp4 --from 12.0 --to 15.5 --out $R/style/motion/title
-python $S/measure_text.py font $R/windows/<id>_0.mp4 --at 13.2 --box ... --text "..." --out $R/style/font/title
+python $S/analyze.py seq  $R v1_w1 title:12.0:3.5 --out $R/style/seq
+python $S/analyze.py zoom $R v1_w1 13.2 --out $R/style/zoom
+python $S/analyze.py motion $R/windows/<id>_0.mp4 --from 12.0 --to 15.5 --out $R/style/motion/title
+python $S/analyze.py text font $R/windows/<id>_0.mp4 --at 13.2 --box ... --text "..." --out $R/style/font/title
 # build, preview, check
-python $S/style_pack.py init $R --out work/<slug>/style
-python $S/reap_tools.py clips $R v2_w2 calm:20:6 --out work/<slug>/preview_clips      # local demo only
+python $S/analyze.py pack init $R --out work/<slug>/style
+python $S/analyze.py clips $R v2_w2 calm:20:6 --out work/<slug>/preview_clips      # local demo only
 npx hyperframes render work/<slug>/style/pack -o work/<slug>/style/pack/renders/reel.mp4
-python $S/reap_tools.py reel work/<slug>/style/pack/renders/reel.mp4 --out work/<slug>/style/reel_sheet.jpg
-python $S/reap_tools.py done work/<slug>/style --reap $R          # or --snapshots DIR when the reel renders later on the render host
+python $S/analyze.py reel work/<slug>/style/pack/renders/reel.mp4 --out work/<slug>/style/reel_sheet.jpg
+python $S/analyze.py done work/<slug>/style --reap $R          # or --snapshots DIR when the reel renders later on the render host
 ```
-`style_pack.py init` runs `analyze` and `devices` itself when `style_report.json` is missing. It templates the devices step's devices, channel_style's style devices it did not list, the caption band (C01) and the screen-fixed elements (F01...). Never the base layer, the bug or the intro.
+`analyze.py pack init` runs `analyze` and `devices` itself when `style_report.json` is missing. It templates the devices step's devices, channel_style's style devices it did not list, the caption band (C01) and the screen-fixed elements (F01...). Never the base layer, the bug or the intro.
 
-One reference file instead of a channel: `reap_channel.py local FILE [FILE ...] --out $R` cuts the same windows from files on disk (`--whole` keeps a short file whole). Then `style` as above. With one video every device is "single": nothing is checked across videos.
+One reference file instead of a channel: `analyze.py channel local FILE [FILE ...] --out $R` cuts the same windows from files on disk (`--whole` keeps a short file whole). Then `style` as above. With one video every device is "single": nothing is checked across videos.
 
-Order matters: `style_pack.py init` needs `style_report.json` from `devices`, which needs `analyze`. If it is missing, init runs `analyze` (only when `analysis/` is empty) and `devices` itself. `style` run after `devices` lists the devices step's findings next to its own and flags what it missed. (`reap_channel.py all URL --out ...` runs every step.)
+Order matters: `analyze.py pack init` needs `style_report.json` from `devices`, which needs `analyze`. If it is missing, init runs `analyze` (only when `analysis/` is empty) and `devices` itself. `style` run after `devices` lists the devices step's findings next to its own and flags what it missed. (`analyze.py channel all URL --out ...` runs every step.)
 
 ## What each step does
 
 1. **pick** keeps the N videos that did best for their age (views / the median of the 10 uploads around them). It skips the newest 2, lives, trailers, compilations and second parts of one series. It never pads with flops: below x0.5 it says "only K". The next 6 go to a bench that replaces a members-only or private pick. It prints a `[plan]` line: footage, MB and YouTube requests (about 26 for 3 videos, 60-120 for 6). `--kind short` picks Shorts.
-2. **fetch** downloads only windows (about 19 min in all, fewer seconds a video as N grows; byte ranges, no cookies), the subtitles, the page facts (`meta/<id>.json`: chapters, date, uploader) and with `--audio` the sound of each window. Title, subtitles and audio track are the video's ORIGINAL language (YouTube serves translations and dubs to a viewer abroad). A subtitle 429 rests only the subtitles for an hour: the windows keep downloading, and with `--audio` faster-whisper writes `subs/<id>.json` and `words/<window>.json` from the windows' own sound. `--no-subs` skips YouTube's subtitles from the start; `reap_channel.py words` transcribes later.
-3. **style** (`channel_style.py`) writes `style/CHANNEL_STYLE.md`: new scene every X s against something new every Y s (cuts vs pop-ins and dims), how the pictures are made (camera footage / flat 2D vector / 3D render, from grain and flat fills), documentary device labels (maps, framed prints, charts, cards, each look clustered inside its label), a persistent caption band (position, fill and outline colour read on the letters), screen-fixed elements (bug, pill, gauge: `fixed_<i>.jpg`), text that appears (by colour, size and background, whatever the words), overlays and the channel bug, device classes (style / label only / occasional / one-off / base layer), card background and accents, grade (`look_grade.py`: haze, tints, vignette, depth of field) and structure (graphic share per part, graphic every X s, chapters). Plus `dev_<k>.jpg` (one row per video), `palette.png`, `look.jpg` and labelled `sheets/`.
-4. **analyze + devices** (`analyze.py` and `style_devices.py` per window): shot kinds with SigLIP, OCR text on footage, `REPORT.md`, `devices/Dxx.jpg`, `merged.json` for `compare.py`. analyze.py splits pop-ins (an element appears on a held picture) from cuts, leaves dark text cards out of the black transitions (`dark_cards`), and measures each whole shot's camera path: `camera_path` = push / pull / pan / hold share and push speed in % a second (a slow push reads "static" in a 0.2 s sample).
-5. **Look before you trust.** View every sheet and montage. Then zoom: `reap_tools.py seq REAP v1_w1 name:start:dur` (4 fps strips: entrance, hold, exit) and `reap_tools.py zoom REAP v1_w1 t` (full-size frame), `motion_curve.py` and `measure_text.py` for exact curves and fonts. Read the subtitles around each example for its **trigger**. Sound: `sound_map.py WINDOW --words reap/subs/<id>.json` (effects per minute by kind, share on cuts, music bed under the voice). Write `style/BREAKDOWN.md` by eye.
-6. **`style_pack.py init`** writes the style as code: `style.json`, `STYLE.md` pre-filled with the measured numbers, `pack/` a HyperFrames project with `theme.css` and one sub-composition per device, each a placeholder to **rewrite** until it looks like `ref/<id>.jpg`, and `pack/index.html`, a demo reel of every device.
-7. **Preview:** `reap_tools.py clips` cuts clean reference stretches for a LOCAL demo reel only (checked for text and cuts). Render the reel, `reap_tools.py reel RENDER --out reel_sheet.jpg`, `style_pack.py sheet` per device, `reap_tools.py pair REF RENDER` for a whole sample (RENDER may be a folder of snapshot stills, time in the file name, `--at-times` pairs by time). Fix the biggest difference. Two rounds, then report what is left.
-8. **Done gate:** `reap_tools.py done work/<slug>/style --reap work/<slug>/reap` fails while a placeholder or TODO is left, a file names the reference channel or points at reference media, or no preview was rendered. When rendering happens later on a render host, `--snapshots DIR` (at least one still per device template) stands in for the render.
+2. **fetch** downloads only windows (about 19 min in all, fewer seconds a video as N grows; byte ranges, no cookies), the subtitles, the page facts (`meta/<id>.json`: chapters, date, uploader) and with `--audio` the sound of each window. Title, subtitles and audio track are the video's ORIGINAL language (YouTube serves translations and dubs to a viewer abroad). A subtitle 429 rests only the subtitles for an hour: the windows keep downloading, and with `--audio` faster-whisper writes `subs/<id>.json` and `words/<window>.json` from the windows' own sound. `--no-subs` skips YouTube's subtitles from the start; `analyze.py channel words` transcribes later.
+3. **style** (`lib/channel_style.py`) writes `style/CHANNEL_STYLE.md`: new scene every X s against something new every Y s (cuts vs pop-ins and dims), how the pictures are made (camera footage / flat 2D vector / 3D render, from grain and flat fills), documentary device labels (maps, framed prints, charts, cards, each look clustered inside its label), a persistent caption band (position, fill and outline colour read on the letters), screen-fixed elements (bug, pill, gauge: `fixed_<i>.jpg`), text that appears (by colour, size and background, whatever the words), overlays and the channel bug, device classes (style / label only / occasional / one-off / base layer), card background and accents, grade (`analyze.py look`: haze, tints, vignette, depth of field) and structure (graphic share per part, graphic every X s, chapters). Plus `dev_<k>.jpg` (one row per video), `palette.png`, `look.jpg` and labelled `sheets/`.
+4. **analyze + devices** (`analyze.py` and `lib/style_devices.py` per window): shot kinds with SigLIP, OCR text on footage, `REPORT.md`, `devices/Dxx.jpg`, `merged.json` for `compare.py`. analyze.py splits pop-ins (an element appears on a held picture) from cuts, leaves dark text cards out of the black transitions (`dark_cards`), and measures each whole shot's camera path: `camera_path` = push / pull / pan / hold share and push speed in % a second (a slow push reads "static" in a 0.2 s sample).
+5. **Look before you trust.** View every sheet and montage. Then zoom: `analyze.py seq REAP v1_w1 name:start:dur` (4 fps strips: entrance, hold, exit) and `analyze.py zoom REAP v1_w1 t` (full-size frame), `analyze.py motion` and `analyze.py text` for exact curves and fonts. Read the subtitles around each example for its **trigger**. Sound: `analyze.py sound WINDOW --words reap/subs/<id>.json` (effects per minute by kind, share on cuts, music bed under the voice). Write `style/BREAKDOWN.md` by eye.
+6. **`analyze.py pack init`** writes the style as code: `style.json`, `STYLE.md` pre-filled with the measured numbers, `pack/` a HyperFrames project with `theme.css` and one sub-composition per device, each a placeholder to **rewrite** until it looks like `ref/<id>.jpg`, and `pack/index.html`, a demo reel of every device.
+7. **Preview:** `analyze.py clips` cuts clean reference stretches for a LOCAL demo reel only (checked for text and cuts). Render the reel, `analyze.py reel RENDER --out reel_sheet.jpg`, `analyze.py pack sheet` per device, `analyze.py pair REF RENDER` for a whole sample (RENDER may be a folder of snapshot stills, time in the file name, `--at-times` pairs by time). Fix the biggest difference. Two rounds, then report what is left.
+8. **Done gate:** `analyze.py done work/<slug>/style --reap work/<slug>/reap` fails while a placeholder or TODO is left, a file names the reference channel or points at reference media, or no preview was rendered. When rendering happens later on a render host, `--snapshots DIR` (at least one still per device template) stands in for the render.
 9. **New videos in this style:** plan the shots with the pace and mix of `style.json`, use the device templates where their triggers appear, footage elsewhere (sourcing, SKILL.md step 5), and build in HyperFrames.
 
 3D-rendered and talking-head channels are measured the same way, but their devices need a 3D or avatar pipeline (T3 in `feasibility.md`).
@@ -51,7 +51,7 @@ Order matters: `style_pack.py init` needs `style_report.json` from `devices`, wh
 3. `style/captions.jpg` (the caption band, when there is one) and every `style/fixed_<i>.jpg` (a bug, pill or gauge at one place of the screen).
 4. Every `style/dev_<k>.jpg`. One row per video. A real device looks the same in every row. A pink box marks the text or overlay that was found.
 5. `style/palette.png` and `style/look.jpg`: colours, card background, accents, shadow and highlight tints.
-6. Then zoom: `reap_tools.py seq` (4 frames a second: entrance, hold, exit) and `zoom` (full-size frame: font, colour, size, position) on the times the report lists. For exact curves use `motion_curve.py`; for fonts and caption timing use `measure_text.py`.
+6. Then zoom: `analyze.py seq` (4 frames a second: entrance, hold, exit) and `zoom` (full-size frame: font, colour, size, position) on the times the report lists. For exact curves use `analyze.py motion`; for fonts and caption timing use `analyze.py text`.
 
 ## Reading CHANNEL_STYLE.md
 
@@ -75,7 +75,7 @@ Order matters: `style_pack.py init` needs `style_report.json` from `devices`, wh
 - **Channel bug / watermark**: a small box in a corner on more than 30 % of the footage frames. Never copy it.
 - **Card background differs between videos**: pick one with the user. Never average two backgrounds.
 - **Text accent** is the theme accent candidate. A fill accent can be one video's map colour.
-- **Grade** (from `look_grade.py`): blacks (p05) and haze (p02, lifted blacks), mid (p50), highlights (p95), shadow and highlight tints, practical light colour, vignette, depth of field. `grade_hint` gives a starting CSS filter. Judge it by eye.
+- **Grade** (from `analyze.py look`): blacks (p05) and haze (p02, lifted blacks), mid (p50), highlights (p95), shadow and highlight tints, practical light colour, vignette, depth of field. `grade_hint` gives a starting CSS filter. Judge it by eye.
 - **Structure**: graphic time per window (opening, middle, ending), how often a graphic comes, the longest footage run, back-to-back graphics, where the first graphic lands, chapters, what the video ends on.
 
 ## Build the style in HyperFrames, one device at a time
@@ -92,9 +92,9 @@ Order matters: `style_pack.py init` needs `style_report.json` from `devices`, wh
 
 ## Preview and finish
 
-- `reap_tools.py clips` cuts clean stretches of the reference to sit under the templates in a local demo reel. Each clip is checked for text and for cuts inside it. These clips never go into a delivered or published video, and never ship with a style pack. `done` fails if the pack points at them.
-- Render the demo reel, make its reel sheet and look at it. Then compare stills with `style_pack.py sheet` and a whole sample with `reap_tools.py pair`. Fix the biggest difference. Stop after 2 rounds and list what is still different.
-- `reap_tools.py done` is the last gate: every placeholder rewritten, no TODO, no channel name, no reference media, hard kills on exits, a rendered preview.
+- `analyze.py clips` cuts clean stretches of the reference to sit under the templates in a local demo reel. Each clip is checked for text and for cuts inside it. These clips never go into a delivered or published video, and never ship with a style pack. `done` fails if the pack points at them.
+- Render the demo reel, make its reel sheet and look at it. Then compare stills with `analyze.py pack sheet` and a whole sample with `analyze.py pair`. Fix the biggest difference. Stop after 2 rounds and list what is still different.
+- `analyze.py done` is the last gate: every placeholder rewritten, no TODO, no channel name, no reference media, hard kills on exits, a rendered preview.
 
 ## Pitfalls that cost hours
 

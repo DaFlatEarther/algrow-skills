@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 """Check that everything the skill needs is installed. Prints OK / MISSING lines."""
+import sys as _sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+if __name__ == "__main__":
+    frontdoor.start("doctor.py")
 import importlib
 import os
 import shutil
@@ -24,7 +30,6 @@ for exe, hint in [("ffmpeg", "install ffmpeg and put it on PATH"),
 for mod, pkg, required in [("numpy", "numpy", True), ("cv2", "opencv-python", True),
                            ("PIL", "Pillow", True), ("scipy", "scipy", True),
                            ("scenedetect", "scenedetect[opencv]", True), ("requests", "requests", True),
-                           ("rapidocr_onnxruntime", "rapidocr-onnxruntime", False),
                            ("yt_dlp", "yt-dlp", False), ("torch", "torch", False), ("transformers", "transformers", False),
                            ("sentencepiece", "sentencepiece", False), ("faster_whisper", "faster-whisper", False)]:
     try:
@@ -33,6 +38,18 @@ for mod, pkg, required in [("numpy", "numpy", True), ("cv2", "opencv-python", Tr
     except ImportError:
         line("MISSING" if required else "OPTIONAL", pkg, f"pip install {pkg}"
              + ("" if required else "  (fallback / feature off without it)"))
+
+try:   # OCR: rapidocr-onnxruntime (Python <= 3.12) or rapidocr + onnxruntime (3.13+), same engine
+    importlib.import_module("rapidocr_onnxruntime")
+    line("OK", "rapidocr-onnxruntime")
+except ImportError:
+    try:
+        importlib.import_module("rapidocr")
+        importlib.import_module("onnxruntime")
+        line("OK", "rapidocr + onnxruntime")
+    except ImportError:
+        line("OPTIONAL", "rapidocr", "pip install rapidocr-onnxruntime  (Python 3.13+: pip install rapidocr onnxruntime)"
+             "  (fallback / feature off without it)")
 
 
 print("\nREADY" if ok else "\nNOT READY - install the MISSING items above")

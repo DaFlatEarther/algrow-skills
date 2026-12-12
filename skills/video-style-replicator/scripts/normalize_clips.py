@@ -4,6 +4,10 @@ normalize_clips.py - every footage clip made safe for a frame-exact render, BEFO
 
     python normalize_clips.py CLIP_OR_DIR [...] --out DIR [--fps 30] [--size 1920x1080] [--interp mci|blend]
                               [--speeds speeds.json] [--check-only] [--keep-audio] [--threads 4] [--force]
+                              [--recursive] [--jobs N] [--skip-crop _rf]
+    python normalize_clips.py PROJECT/assets/footage --in-place --recursive [--jobs 8]
+                              (on the render host, right before a part renders: only the clips that need a fix are
+                              re-encoded, under the same name and length; reframed "_rf" clips get no bar crop)
 
 Per clip, in this order (each step only when needed; the report says which ran):
   1. probe        codec, fps, size, pixel format, colour tags, HDR transfer
@@ -30,12 +34,21 @@ Writes DIR/<clip>.mp4 and DIR/normalize_report.json (per clip: actions, warnings
 --check-only runs steps 1-4 without encoding (a quick candidate filter). Skips a clip whose output is newer than its
 source (--force redoes it). Exit 1 when any clip is dropped.
 
-Safe on a render pod: ffmpeg + numpy, CPU only, at low priority (nice 19 / BELOW_NORMAL). interpolation (mci) is slow
-on the CPU (about 1-3 frames a second at 1080p): run it on the pod, or --interp blend for speed.
+Safe on a bare render host: ffmpeg + numpy, CPU only, at below-normal priority (shared setting, VSR_PRIORITY). interpolation (mci) is slow
+on the CPU (about 1-3 frames a second at 1080p): run it on the render host, or --interp blend for speed.
 
 Download preference (fewer clips to fix here): H.264, <= 1080p, <= 30 fps, SDR. With yt-dlp:
   -f "bv*[vcodec^=avc1][height<=1080][fps<=30]/bv*[height<=1080][fps<=30]/bv*[height<=1080]/b" -S "vcodec:h264,res:1080,fps:30"
 """
+import sys as _sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+try:                              # the script also runs alone on a bare render host (no scripts/lib next to it)
+    import frontdoor  # noqa: E402  (shared CPU priority)
+    if __name__ == "__main__":
+        frontdoor.start("normalize_clips.py")
+except ImportError:
+    frontdoor = None
 import argparse
 import json
 import os
@@ -53,15 +66,21 @@ MIN_REAL_FPS = 15.0               # under this real rate a conform cannot save i
 MOVING = 0.6                      # median 64x36 frame difference under this: too still to judge
 BAR_AREA = 0.94                   # crop bars only when the real picture is under this share of the frame
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
+try:                              # the skill's shared priority helper (scripts/lib); alone on a bare host: nice
+    from priority import apply as lower_self, run as run_low
+except Exception:  # noqa: BLE001
+    run_low = None
 
 
 def _kw():
     if os.name == "nt":
         return {"creationflags": BELOW_NORMAL}
-    return {"preexec_fn": lambda: os.nice(19)}
+    return {"preexec_fn": lambda: os.nice(10)}
 
 
 def sh(cmd, **kw):
+    if run_low is not None:                                    # below normal, efficiency-mode throttling off
+        return run_low(cmd, **kw)
     return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, **_kw(), **kw)
 
 
@@ -293,21 +312,97 @@ def plan_filters(p, prof, bars, fps, W, H, speed, interp, hdr_ok):
     return ",".join(vf), acts, warns, interpolated
 
 
-def collect(paths):
+def collect(paths, recursive=False):
     out = []
     for x in paths:
         q = Path(x)
         if q.is_dir():
-            out += sorted(f for f in q.iterdir() if f.suffix.lower() in VIDEO_EXT)
+            it = q.rglob("*") if recursive else q.iterdir()
+            out += sorted(f for f in it if f.is_file() and f.suffix.lower() in VIDEO_EXT and "__norm" not in f.stem)
         elif q.suffix.lower() in VIDEO_EXT:
             out.append(q)
     return out
 
 
+def process(src, a, W, H, fps, g, out, speeds, hdr_ok, old):
+    """one clip -> (report record, dropped?, printed line)"""
+    t0 = time.time()
+    p = probe(src)
+    rec = {"source": str(src), "probe": p, "actions": [], "warnings": []}
+    if not p["w"]:
+        rec.update(verdict="dropped", reason="no readable video stream")
+        return rec, True, f"DROP  {src.name}: unreadable"
+    prof = dup_profile(frame_diffs(src), p["fps"] or fps)
+    if prof["verdict"] in ("judder", "slowed") and not prof["regular"]:
+        prof = confirm_dups(src, prof)
+    rec["stutter"] = prof
+    if prof["verdict"] == "slowed" and prof["real_fps"] < MIN_REAL_FPS:
+        rec.update(verdict="dropped", reason=f"slowed / low-fps footage: {prof['dup_share']:.0%} duplicate frames, "
+                                             f"real ~{prof['real_fps']:.1f} fps (plays choppy)")
+        return rec, True, f"DROP  {src.name}: {rec['reason']}"
+    skip_crop = any(k and k in src.stem for k in (a.skip_crop or "").split(","))
+    bars = None if skip_crop else detect_bars(src, p)
+    rec["bars"] = bars
+    vf, acts, warns, interp = plan_filters(p, prof, bars, fps, W, H, speeds.get(src.name), a.interp, hdr_ok)
+    rec["actions"], rec["warnings"] = acts, warns
+    if vf is None:
+        rec.update(verdict="dropped", reason=warns[-1])
+        return rec, True, f"DROP  {src.name}: {warns[-1]}"
+    rec["filters"] = vf
+    dest = src.with_name(src.stem + ".__norm.mp4") if a.in_place else out / (src.stem + ".mp4")
+    if a.check_only:
+        rec["verdict"] = "would conform" if acts else "ok"
+    elif a.in_place and not acts:
+        rec["verdict"] = "ok (untouched)"                      # in place: only clips that need a fix are re-encoded
+    elif not a.in_place and dest.exists() and dest.stat().st_mtime >= src.stat().st_mtime and not a.force:
+        rec["verdict"] = old.get(src.name, {}).get("verdict", "ok (up to date)")
+    else:
+        if a.in_place:                                         # same length as before (a conform can lose a frame)
+            vf = vf.replace(",setsar=1,format=yuv420p", ",tpad=stop_mode=clone:stop_duration=0.2,setsar=1,format=yuv420p")
+        cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
+               "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
+               "-colorspace", "bt709", "-color_range", "tv", "-g", str(g), "-keyint_min", str(g), "-sc_threshold", "0",
+               "-x264-params", "open-gop=0", "-threads", str(a.threads), "-movflags", "+faststart"]
+        if a.in_place and p["dur"]:
+            cmd += ["-t", f"{p['dur']:.3f}"]
+        cmd += (["-c:a", "aac", "-b:a", "192k"] if a.keep_audio else ["-an"]) + [str(dest)]
+        r = sh(cmd, text=True, errors="replace")
+        if r.returncode:
+            rec.update(verdict="dropped", reason="ffmpeg failed: " + r.stderr.strip()[-300:])
+            if a.in_place and dest.exists():
+                dest.unlink()
+            return rec, True, f"DROP  {src.name}: ffmpeg failed"
+        if a.in_place:
+            os.replace(dest, src)
+            dest = src
+        rec["output"] = str(dest)
+        rec["verdict"] = "conformed" if acts else "ok"
+        if interp:
+            wd = (src.parent if a.in_place else out) / "_warp"
+            wd.mkdir(exist_ok=True)
+            rec["warp_strip"] = warp_strip(dest, wd / (src.stem + ".jpg"), prof["real_fps"], fps)
+            warns.append("interpolated: look at the warp strip; warping or ghosting = replace the clip")
+        after = dup_profile(frame_diffs(dest), fps)
+        rec["stutter_after"] = after
+        if after["verdict"] in ("judder", "slowed"):
+            warns.append(f"still {after['dup_share']:.0%} duplicate frames after the conform: replace the clip")
+    rec["seconds"] = round(time.time() - t0, 1)
+    st = prof["verdict"] + (f"/{prof['period']}" if prof["period"] else "")
+    line = (f"{rec['verdict']:14s} {src.name}  {p['w']}x{p['h']} {p['fps']:.2f}fps  stutter {st} dup {prof['dup_share']:.0%}"
+            f"  {'; '.join(acts) or '-'}{'  WARN: ' + '; '.join(warns) if warns else ''}")
+    return rec, False, line
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inputs", nargs="+")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", help="output folder (required unless --in-place)")
+    ap.add_argument("--in-place", action="store_true",
+                    help="fix flagged clips where they are (same name, same length); clean clips are left untouched")
+    ap.add_argument("--recursive", action="store_true", help="look for clips in sub-folders too")
+    ap.add_argument("--skip-crop", default="_rf", help="comma list: clips whose name contains one get no bar crop "
+                                                       "(reframed clips have blurred sides by design)")
+    ap.add_argument("--jobs", type=int, default=1, help="clips processed at the same time")
     ap.add_argument("--fps", type=float, default=30.0)
     ap.add_argument("--size", default="1920x1080")
     ap.add_argument("--interp", choices=("mci", "blend"), default="mci")
@@ -318,15 +413,26 @@ def main():
     ap.add_argument("--crf", type=int, default=18)
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
-    if os.name != "nt":
+    if not a.out and not a.in_place:
+        ap.error("give --out DIR, or --in-place")
+    if run_low is not None:
+        lower_self()                                           # shared level (VSR_PRIORITY, default below normal)
+    elif os.name != "nt":
         try:
-            os.nice(19)
+            os.nice(10)
         except OSError:
+            pass
+    else:
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), BELOW_NORMAL)
+        except Exception:  # noqa: BLE001
             pass
     W, H = (int(v) for v in a.size.lower().split("x"))
     fps = a.fps
     g = int(round(fps))
-    out = Path(a.out)
+    srcs = collect(a.inputs, a.recursive)
+    out = Path(a.out) if a.out else (srcs[0].parent if srcs else Path("."))
     out.mkdir(parents=True, exist_ok=True)
     speeds = {}
     if a.speeds:                                                # a JSON file, or the JSON itself
@@ -334,72 +440,22 @@ def main():
     hdr_ok = has_filter("zscale")
     rep_path = out / "normalize_report.json"
     report = json.loads(rep_path.read_text(encoding="utf-8")) if rep_path.exists() else {}
+    old = dict(report)
     dropped = 0
-    for src in collect(a.inputs):
-        t0 = time.time()
-        p = probe(src)
-        rec = {"source": str(src), "probe": p, "actions": [], "warnings": []}
-        if not p["w"]:
-            rec.update(verdict="dropped", reason="no readable video stream")
-            report[src.name] = rec
-            dropped += 1
-            print(f"DROP  {src.name}: unreadable")
-            continue
-        prof = dup_profile(frame_diffs(src), p["fps"] or fps)
-        if prof["verdict"] in ("judder", "slowed") and not prof["regular"]:
-            prof = confirm_dups(src, prof)
-        rec["stutter"] = prof
-        if prof["verdict"] == "slowed" and prof["real_fps"] < MIN_REAL_FPS:
-            rec.update(verdict="dropped", reason=f"slowed / low-fps footage: {prof['dup_share']:.0%} duplicate frames, "
-                                                 f"real ~{prof['real_fps']:.1f} fps (plays choppy)")
-            report[src.name] = rec
-            dropped += 1
-            print(f"DROP  {src.name}: {rec['reason']}")
-            continue
-        bars = detect_bars(src, p)
-        rec["bars"] = bars
-        vf, acts, warns, interp = plan_filters(p, prof, bars, fps, W, H, speeds.get(src.name), a.interp, hdr_ok)
-        rec["actions"], rec["warnings"] = acts, warns
-        if vf is None:
-            rec.update(verdict="dropped", reason=warns[-1])
-            report[src.name] = rec
-            dropped += 1
-            print(f"DROP  {src.name}: {warns[-1]}")
-            continue
-        rec["filters"] = vf
-        dest = out / (src.stem + ".mp4")
-        if a.check_only:
-            rec["verdict"] = "would conform" if acts else "ok"
-        elif dest.exists() and dest.stat().st_mtime >= src.stat().st_mtime and not a.force:
-            rec["verdict"] = report.get(src.name, {}).get("verdict", "ok (up to date)")
-        else:
-            cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
-                   "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
-                   "-colorspace", "bt709", "-color_range", "tv", "-g", str(g), "-keyint_min", str(g), "-sc_threshold", "0",
-                   "-x264-params", "open-gop=0", "-threads", str(a.threads), "-movflags", "+faststart"]
-            cmd += (["-c:a", "aac", "-b:a", "192k"] if a.keep_audio else ["-an"]) + [str(dest)]
-            r = sh(cmd, text=True, errors="replace")
-            if r.returncode:
-                rec.update(verdict="dropped", reason="ffmpeg failed: " + r.stderr.strip()[-300:])
-                dropped += 1
-                print(f"DROP  {src.name}: ffmpeg failed")
-                report[src.name] = rec
-                continue
-            rec["output"] = str(dest)
-            rec["verdict"] = "conformed" if acts else "ok"
-            if interp:
-                (out / "_warp").mkdir(exist_ok=True)
-                rec["warp_strip"] = warp_strip(dest, out / "_warp" / (src.stem + ".jpg"), prof["real_fps"], fps)
-                warns.append("interpolated: look at the warp strip; warping or ghosting = replace the clip")
-            after = dup_profile(frame_diffs(dest), fps)
-            rec["stutter_after"] = after
-            if after["verdict"] in ("judder", "slowed"):
-                warns.append(f"still {after['dup_share']:.0%} duplicate frames after the conform: replace the clip")
-        rec["seconds"] = round(time.time() - t0, 1)
-        report[src.name] = rec
-        st = prof["verdict"] + (f"/{prof['period']}" if prof["period"] else "")
-        print(f"{rec['verdict'][:9]:9s} {src.name}  {p['w']}x{p['h']} {p['fps']:.2f}fps  stutter {st} dup {prof['dup_share']:.0%}"
-              f"  {'; '.join(acts) or '-'}{'  WARN: ' + '; '.join(warns) if warns else ''}", flush=True)
+    if a.jobs > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(a.jobs) as ex:
+            results = list(ex.map(lambda f: (f, process(f, a, W, H, fps, g, out, speeds, hdr_ok, old)), srcs))
+    else:
+        results = []
+        for f in srcs:
+            results.append((f, process(f, a, W, H, fps, g, out, speeds, hdr_ok, old)))
+            print(results[-1][1][2], flush=True)
+    for f, (rec, drop, line) in results:
+        report[f.name] = rec
+        dropped += drop
+        if a.jobs > 1:
+            print(line, flush=True)
     rep_path.write_text(json.dumps(report, indent=1), encoding="utf-8")
     print(f"{len(report)} clips in the report, {dropped} dropped -> {rep_path}")
     sys.exit(1 if dropped else 0)

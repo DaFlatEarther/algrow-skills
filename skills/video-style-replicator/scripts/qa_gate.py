@@ -4,19 +4,23 @@ qa_gate.py - the ONE post-render command of the delivery gate (references/editin
 
     python qa_gate.py FINAL.mp4 --project DIR [--timeline TIMELINE.json] [--out DIR]
                       [--designed designed.json] [--skip frame_scan,audio] [--jobs 4]
-                      [--vignette-free PRE_LOOK.mp4] [--voice VO.wav --music MUSIC_DUCKED.wav]
+                      [--vignette-free PRE_LOOK.mp4] [--voice VO.wav --music MUSIC_DUCKED.wav [--sfx SFX.wav]]
+                      [--priority idle|below|normal]
 
-It runs every automatic check of the RENDERED film, at low priority (BELOW_NORMAL on Windows, nice 10 elsewhere),
+It runs every automatic check of the RENDERED film, at below-normal priority (VSR_PRIORITY; Windows efficiency-mode throttling off),
 CPU only: ffmpeg + numpy, no browser, no GPU. The existing scanners are called as they are, never copied:
 
-  render_scan.py   flash, shape, gpu-filter (source check of --project), frozen > 6 s (warning)       gate 1, 4
-  loop_scan.py     loops / repeats and short freezes inside a shot (skipped when the script is absent)  gate 3
+  qa_gate.py render-scan   flash, shape, gpu-filter (source check of --project), frozen > 6 s (warning)       gate 1, 4
+  qa_gate.py loop-scan     loops / repeats and short freezes inside a shot (skipped when the script is absent)  gate 3
                    (re-checked here: a loop stays a blocker only as a real replay, >= 1 s back in a moving shot,
-                   specific and >= 5 frames long; loops and freezes in timeline cards are design; the rest are
-                   listed as loop_dismissed / freeze_dismissed, look only)
-  frame_scan.py    flashes, flat slabs, freezedetect, grade pops, micro-shots, short freezes, edge bands gate 1-4, 6, 12
+                   specific and >= 5 frames long; a freeze only when moving footage stops dead (not a fade, an
+                   eased settle or a small moving part) and holds to the cut or is replayed after the pause; loops
+                   and freezes in timeline cards are design; the rest are listed as loop_dismissed /
+                   freeze_dismissed, look only)
+  qa_gate.py frame-scan    flashes, flat slabs, freezedetect, grade pops, micro-shots, short freezes, edge bands gate 1-4, 6, 12
+                   (its edge bands block only where the own pass confirms one; the rest: edge_band_unconfirmed, look)
                    (pure Python, the slowest: about 1 s per second of film; it runs in parallel)
-  cut_strips.py    sheets of frames -2..+3 around every cut, for the by-eye pass (a sheet count, not a check)
+  qa_gate.py cut-strips    sheets of frames -2..+3 around every cut, for the by-eye pass (a sheet count, not a check)
   own passes       edge_band  a near-uniform dark band (each row std < 3, luma < 30, >= 9 px at 1080p) at a frame
                               edge that APPEARS mid-shot, widening from the edge (<= 6 px a frame), and holds
                               3 frames (a move drifting off the picture onto the page behind), or letterbox / pillarbox bars (both opposite edges near-black) over
@@ -27,24 +31,41 @@ CPU only: ffmpeg + numpy, no browser, no GPU. The existing scanners are called a
                    black_frame one frame darker than luma 20 between two frames brighter than 35        gate 1
                    voice_level loudness of the voiced parts per section (30 s windows, or the timeline's
                               "chapters"): every section within +-2 LU of the film's median              gate 23
-                   music_level the music-to-voice gap per 10 s block; drift > 3 dB from the film's median.
-                              Exact and blocking with stems (--voice + --music after ducking; the median
-                              must sit -16..-25 dB, target -18..-22); estimated from the mix (the bed in the
-                              voice's pauses) and "look" without them                                   gate 24
+                   music_level measured from stems (--voice + --music after ducking, the mix's --stems): EBU
+                              R128 short-term loudness of the music while the voice speaks, per 10 s block;
+                              blocks when < 15 dB under (target 18-22); music_drift > 3 dB from the median and
+                              music_quiet > 28 dB under are look. sfx_level (--sfx): an effect louder than
+                              the voice >= 0.3 s while it speaks blocks; sfx_near_voice (within 4 dB) look.
+                              Without stems: "NOT MEASURED", plus music_level_est from the mix (look)    gate 24
+  qa_gate.py motion-scan   move_judder: per shot, frame-to-frame zoom / x / y from tracked features: OUR move held in a
+                   regular pattern (on twos) or in steps while the footage plays, and the content frozen
+                   under a camera move before the cut (frozen_end); blocking on footage shots with a
+                   timeline, look without; move_judder_card, move_hitch_minor and speed_step are look.
+                   Holds where the content repeats (the source's 24/25 fps in 30) are the source's cadence:
+                   never a defect, a hidden source_cadence row (JSON only)                          gate 11
+  qa_gate.py halo-scan     halo: a colour cast or key-colour fringe in the ring round an insert on its entrance
+                   frames (timeline devices / inserts, or detected pop-ins); blocking with a timeline        gate 20
                    stutter    per footage shot: a regular duplicate-frame pattern (24/25 fps in 30) or
-                              >= 30 % near-duplicates while moving (normalize_clips.dup_profile)         gate 11
+                              >= 30 % near-duplicates (normalize_clips.dup_profile): the source's cadence,
+                              never a blocker; JSON detail only, not in the table                       gate 11
   --timeline       read_time, card_build, source_window, source_repeat, linger, device_repeat,
                    entrance_variety (only the checks whose fields the timeline carries)              gate 3, 8, 9, 15,
                                                                                                       16, 19, 21
-                   unplanned_cut  a clear shot change (calm frames on both sides) not within 1.5 frames of a
-                              planned cut (shot starts + "cuts"); designed transitions (0.7 s), "fx" times
-                              and shots with "montage": true are excused                                gate 2
+                   unplanned_cut  a clear shot change (calm frames on both sides) inside a footage shot, not
+                              within 1.5 frames of a planned cut (shot starts + "cuts"), that leaves < 0.75 s
+                              of a picture before or after it (segment_s): a stray piece of another source
+                              scene. Designed transitions (0.7 s), "fx" times and "montage": true shots are
+                              excused. Look rows: cut_in_shot (both pieces >= 0.75 s: a split missing from
+                              the timeline or the source's own edit), cut_timing (a planned cut 2 frames off),
+                              cut_in_card (a hard change inside a card / device shot)                    gate 2
                    stray_frame two clear changes < 2.5 frames apart                                     gate 2
-                   lead_in    first 0.6 s of each footage shot flat: an empty frame, a fade, a title (lead_in.py; look)    gate 14
+                   lead_in    first 0.6 s of each footage shot flat: an empty frame, a fade, a title (source.py lead-in; look)    gate 14
                    reframe    the subject off the middle 60 % on a footage shot's first, middle or last
-                              frame (reframe_check.py; look)                                            gate 10
-  Without a timeline, stray frames are covered by micro_shot; unplanned_cut, lead_in and reframe are skipped.
-  After a FAIL with black or frozen hits: render_doctor.py says why, and which parts to render again.
+                              frame (reframe.py; look)                                            gate 10
+  Without --timeline the project's timeline.json (the builder's as-built timeline) is used when it exists. With no
+  timeline at all, unplanned_cut, lead_in and reframe are skipped, short_shot lists every segment < 1 s between two
+  clear cuts (look at each: a stray piece of another shot is a blocker) and the verdict is never a delivery pass.
+  After a FAIL with black or frozen hits: qa_gate.py doctor says why, and which parts to render again.
 
 Prints one table of counts, writes OUT/qa_gate.json (every hit with its time) next to each scanner's own output, and
 exits 1 on any blocker or on a check that crashed, 0 when clean, 2 on bad input. A run with --skip is never a
@@ -70,6 +91,12 @@ and "designed": [film times of designed transitions]:
    "montage": false}           (a deliberate montage beat: its inner cuts are planned)
 Top level also: "cuts": [film times of planned cuts that are not shot starts], "fx": [film times].
 """
+import sys as _sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+if __name__ == "__main__":
+    frontdoor.start("qa_gate.py", frontdoor.QA, "FINAL.mp4 --project DIR --timeline T.json   (the post-render gate)")
 import argparse
 import json
 import os
@@ -83,29 +110,23 @@ from pathlib import Path
 
 import numpy as np
 
+import priority  # noqa: E402  (scripts/lib: the shared CPU priority)
+import sources  # noqa: E402  (scripts/lib: the original video of a clip)
+
 HERE = Path(__file__).resolve().parent
+LIB = HERE / "lib"
 sys.path.insert(0, str(HERE))
-BELOW_NORMAL = 0x00004000
 OVL = 0.067                       # the builder's overlap at hard cuts
 
 
 # ------------------------------------------------------------------------------------------------------- utilities
-def lower_priority():
-    try:
-        if os.name == "nt":
-            import ctypes
-            k = ctypes.windll.kernel32
-            k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL)
-        else:
-            os.nice(10)
-    except Exception:
-        pass
+def lower_priority(level=None):
+    """the shared level (priority.py): below normal by default, efficiency-mode throttling off, children follow"""
+    return priority.apply(level)
 
 
 def run(cmd, **kw):
-    """a child at low priority (children of a BELOW_NORMAL process inherit it on Windows; nice is inherited on POSIX)"""
-    if os.name == "nt":
-        kw.setdefault("creationflags", BELOW_NORMAL)
+    """a child at the shared level (priority.apply patches subprocess for every child, unthrottled)"""
     return subprocess.run(cmd, stdin=subprocess.DEVNULL, **kw)
 
 
@@ -142,7 +163,7 @@ def parse_json_out(text):
 # --------------------------------------------------------------------------------------------- external scanners
 def scan_render(video, out, project):
     d = out / "render_scan"
-    cmd = [sys.executable, str(HERE / "render_scan.py"), str(video), "--out", str(d)]
+    cmd = [sys.executable, str(LIB / "render_scan.py"), str(video), "--out", str(d)]
     if project:
         cmd += ["--project", str(project)]
     p = run(cmd, capture_output=True, text=True)
@@ -162,7 +183,7 @@ def scan_render(video, out, project):
 
 
 def scan_loops(video, out):
-    p = run([sys.executable, str(HERE / "loop_scan.py"), str(video)], capture_output=True, text=True)
+    p = run([sys.executable, str(LIB / "loop_scan.py"), str(video)], capture_output=True, text=True)
     (out / "loop_scan.json").write_text(p.stdout, encoding="utf-8")
     j = parse_json_out(p.stdout)
     return [dict(check="loop", gate="3", source="loop_scan", count=len(j.get("loops", [])), blocker=True,
@@ -179,7 +200,7 @@ FRAME_SCAN_KEYS = {               # key -> (check name, gate row, blocker)
 
 
 def scan_frames(video, out, designed_file):
-    cmd = [sys.executable, str(HERE / "frame_scan.py"), str(video)]
+    cmd = [sys.executable, str(LIB / "frame_scan.py"), str(video)]
     if designed_file:
         cmd += ["--designed", str(designed_file)]
     p = run(cmd, capture_output=True, text=True)
@@ -207,7 +228,7 @@ def scan_frames(video, out, designed_file):
 
 def scan_strips(video, out):
     d = out / "cut_strips"
-    p = run([sys.executable, str(HERE / "cut_strips.py"), str(video), str(d)], capture_output=True, text=True)
+    p = run([sys.executable, str(LIB / "cut_strips.py"), str(video), str(d)], capture_output=True, text=True)
     if p.returncode:
         raise RuntimeError(p.stderr.strip()[-400:])
     m = re.search(r"(\d+) frames (\d+) cuts", p.stdout)
@@ -220,7 +241,7 @@ def scan_strips(video, out):
 def _decode_gray(video, W=640, H=360):
     p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-an", "-vf",
                           f"scale={W}:{H}:flags=area,format=gray", "-f", "rawvideo", "-"],
-                         stdout=subprocess.PIPE, creationflags=BELOW_NORMAL if os.name == "nt" else 0)
+                         stdout=subprocess.PIPE)
     n = W * H
     while True:
         b = p.stdout.read(n)
@@ -374,6 +395,74 @@ def _small_diff(a, b):
     return float(np.abs(a - b).mean())
 
 
+FREEZE_FADE = 0.005        # change left once each frame is normalised (mean 0, std 1), per unit of raw change: a fade
+                           # or a brightness ramp leaves ~0.001, moving footage 0.02-0.04 (test film)
+FREEZE_SETTLE = 0.3        # the last 3 frames before the hold move < 0.3x the 12 before: the motion eased out
+FREEZE_LOCAL = 0.2         # < 20 % of the 64x36 cells changed over the 8 frames before the hold: a counter, a page flip
+
+
+def freeze_why(k, data, fps):
+    """None when a freeze is the defect a viewer sees (footage stopping dead mid-motion, held to the cut, or paused then
+    replayed); else why it is dismissed. Tuned by eye on a test film: 4 of 4 real freezes (a clip that ran out, 0.3-1 s
+    before the cut) kept; 5 of 5 false ones (cards fading in, a calendar page that lands, a number counter that stops)
+    dismissed, and the false calendar hold of another version too."""
+    # (md, smalls: the own pass's 64x36 grey frames; k: the frame loop_scan reported)
+    sm, md, N, cuts = data["smalls"], data["md"], data["N"], set(data["cuts"])
+    j = min(max(2, k), N - 2)
+    while j > 14 and md[j] < 0.25:                         # the last moving frame
+        j -= 1
+    if j <= 14:
+        return None
+    z = lambda x: (x - x.mean()) / (x.std() + 1e-3)
+    raw = float(np.median(md[j - 8:j + 1]))
+    nd = float(np.median([np.abs(z(sm[i]) - z(sm[i - 1])).mean() for i in range(j - 8, j + 1)]))
+    if raw > 0 and nd / raw < FREEZE_FADE:
+        return "a fade / brightness change that stops (design)"
+    last, prev = float(np.median(md[j - 2:j + 1])), float(np.median(md[j - 14:j - 2]))
+    tail = md[j - 3:j + 1]
+    eased = all(tail[i + 1] <= 1.05 * tail[i] for i in range(3)) and tail[3] < 0.4 * tail[0]
+    if (prev > 0 and last < FREEZE_SETTLE * prev) or eased:
+        return "the motion eases out before the hold (a settle, not a clip running out)"
+    if float((np.abs(sm[j] - sm[j - 8]) > 4).mean()) < FREEZE_LOCAL:
+        return "only a small part of the picture moved (a counter, a page, a cursor): design"
+    e = j + 1
+    while e < N - 1 and md[e] < 0.6:                       # the end of the hold
+        e += 1
+    def ncc(x, y):
+        x = x - x.mean(); y = y - y.mean()
+        return float((x * y).sum() / np.sqrt((x * x).sum() * (y * y).sum() + 1e-6))
+    # held to the cut, or to a transition (a cut within 0.7 s, or a dissolve: 0.7 s later the picture is another one)
+    if e >= N - 2 or any(e - 1 <= c <= e + 20 for c in cuts) or ncc(sm[min(N - 1, e + 20)], sm[j + 1]) < 0.5:
+        return None
+    s0 = max([c for c in cuts if c <= j] or [0])
+    for q in range(e, min(N, e + 15)):                    # paused, then the same footage again
+        if any(_small_diff(sm[q], sm[p]) < 2.0 for p in range(s0, max(s0, j - 9))):
+            return None
+    return "the picture pauses, then goes on with new motion (the source's own pause)"
+
+
+def confirm_bands(rows):
+    """frame_scan's edge bands (any dark band at an edge) stay blockers only where the own pass (a band that appears
+    mid-shot and widens from the edge, or letterbox bars) saw one within 0.3 s; the rest go to a look row. On a test
+    film the own pass caught all 5 real bands; frame_scan's unconfirmed bands were dark game UI and dark set edges
+    (6 of 6 false by eye)."""
+    own = [r for r in rows if r["check"] in ("edge_band", "edge_band_static") and r.get("source") == "qa_gate"]
+    ts = [h["t"] if isinstance(h, dict) else h for r in own for h in r["hits"]]
+    out = []
+    for r in rows:
+        if r["check"] == "edge_band" and r.get("source") == "frame_scan" and r["count"]:
+            t_of = lambda h: h["t"] if isinstance(h, dict) else h
+            keep = [h for h in r["hits"] if any(abs(t_of(h) - t) <= 0.3 for t in ts)]
+            rest = [h for h in r["hits"] if h not in keep]
+            out.append(dict(r, count=len(keep), hits=keep))
+            if rest:
+                out.append(dict(check="edge_band_unconfirmed", gate=r["gate"], source="frame_scan", count=len(rest),
+                                blocker=False, hits=rest, note="a dark edge the own band pass did not confirm: look"))
+            continue
+        out.append(r)
+    return out
+
+
 def filter_repeats(rows, data, fps, shots, designed):
     """loop_scan's loops and freezes, checked again with the own pass's frames. On a test film, 18 of 18 loops and
     1 of 1 freeze were false (held cards and stills matching themselves, rain on a window, an idle app screen, a
@@ -398,8 +487,12 @@ def filter_repeats(rows, data, fps, shots, designed):
             k = int(round(t * fps))
             before = md[max(1, k - int(fps)):k]
             moving = len(before) and float(np.median(before)) >= REPLAY_MOTION
-            if r["check"] == "freeze":                  # footage that stops: a blocker (cards were excused above)
-                keep.append(h)
+            if r["check"] == "freeze":
+                why = freeze_why(k, data, fps)
+                if why:
+                    drop.append({"t": t, "why": why})
+                else:
+                    keep.append(h)
                 continue
             m = h.get("matches") if isinstance(h, dict) else None
             why = None
@@ -450,6 +543,13 @@ def fx_times(shots, meta):
     return out
 
 
+SHORT_SHOT = 1.0      # s: without a timeline, segments shorter than this between two cuts are listed (look)
+STRAY_MAX = 0.75      # s: an unplanned cut in a footage shot leaving less than this of a picture is a stray piece
+                      # (8 of 8 by-eye strays measured 0.2-0.67 s; a 0.8 s field shot was borderline, left to look;
+                      # planned splits sit >= 1.4 s from the shot's ends)
+CUT_TIMING = 2.5 / 30  # s: an unplanned cut this close to a planned cut is the planned cut, a frame or two off
+
+
 def cut_plan_checks(data, fps, shots, meta, designed):
     """single black frames (always); with a timeline, every shot change of the render compared with the planned cuts:
     unplanned_cut = a change not within 1.5 frames of a planned cut (a cut inside the source window, a jump);
@@ -458,14 +558,25 @@ def cut_plan_checks(data, fps, shots, meta, designed):
     lum, N = data["lum"], data["N"]
     blk = [round(k / fps, 3) for k in range(1, N - 1) if lum[k] < 20 and lum[k - 1] > 35 and lum[k + 1] > 35]
     rows = [dict(check="black_frame", gate="1", source="qa_gate", count=len(blk), blocker=True, hits=blk)]
+    md, cuts = data["md"], data["cuts"]
+    calm = lambda k, r=0.35: (k >= 4 and k + 5 <= N and float(np.median(md[k - 4:k])) < r * md[k]
+                              and float(np.median(md[k + 1:k + 5])) < r * md[k])
     if not shots:
+        # without a plan every short segment is a candidate: < SHORT_SHOT s between two clear cuts (a source's own
+        # cut taken into the window leaves its first or last fraction of a second on screen). Look only: a fast
+        # montage is legitimate, only the timeline can tell.
+        clear = [k for k in cuts if calm(k, 0.5)]
+        short = [{"t": round(a_ / fps, 3), "to": round(b_ / fps, 3), "segment_s": round((b_ - a_) / fps, 2)}
+                 for a_, b_ in zip(clear, clear[1:]) if 2.5 <= b_ - a_ < SHORT_SHOT * fps
+                 and not any(-0.1 <= a_ / fps - d <= DESIGNED_SPAN for d in designed)]
+        rows.append(dict(check="short_shot", gate="2", source="qa_gate", count=len(short), blocker=False, hits=short,
+                         note="NO TIMELINE: segments < 1 s between two cuts; look at each (a stray piece of another "
+                              "shot blocks); with --timeline an unplanned cut blocks on its own"))
         return rows
     tol = 1.5 / fps
     planned = sorted({s["start"] for s in shots[1:]} | {float(x) for x in meta.get("cuts", [])})
     fx = fx_times(shots, meta)
     montage = [(s["start"], s["end"]) for s in shots if s.get("montage")]
-    md, N = data["md"], data["N"]
-    cuts = data["cuts"]
     # only clear changes count: the frames around a change are calm (an explosion, a flash or fast action that changes
     # every frame is not a cut). A stray pair (c1, c2 <= 2 frames apart) is calm before c1 and after c2.
     # (tuned by eye on a test film: a source's own colour flash under a moving camera measured 0.41-0.45, real cuts
@@ -473,32 +584,67 @@ def cut_plan_checks(data, fps, shots, meta, designed):
     calm_b = lambda k, r=0.35: k >= 4 and float(np.median(md[k - 4:k])) < r * md[k]
     calm_a = lambda k, r=0.35: k + 5 <= N and float(np.median(md[k + 1:k + 5])) < r * md[k]
     times = [k / fps for k in cuts if calm_b(k) and calm_a(k)]
+    # a hard cut between two pictures of similar layout and tone keeps a correlation of 0.5-0.7 (a stray couple
+    # under a white title measured 0.51): with very calm frames on both sides it is a cut too
+    sm = data.get("smalls")
+    if sm is not None:
+        def _ncc(x, y):
+            x = x - x.mean(); y = y - y.mean()
+            return float((x * y).sum() / np.sqrt((x * x).sum() * (y * y).sum() + 1e-6))
+        times = sorted(set(times) | {k / fps for k in range(4, N - 5) if md[k] > 22 and calm_b(k, 0.2) and calm_a(k, 0.2)
+                                     and k not in cuts and _ncc(sm[k], sm[k - 1]) < 0.7})
     pairs = [(a / fps, b / fps) for a, b in zip(cuts, cuts[1:]) if b - a < 2.5 and calm_b(a, 0.5) and calm_a(b, 0.5)]
 
     def excused(t):
         return (any(-0.1 <= t - d <= DESIGNED_SPAN for d in designed) or any(-0.05 <= t - f <= 0.2 for f in fx)
                 or any(a + tol < t < b - tol for a, b in montage))
 
+    def shot_of(t):
+        return next((s for s in shots if s["start"] - 1e-3 <= t < s["end"]), {})
+
     def shot_at(t):
-        return next((s.get("id") for s in shots if s["start"] - 1e-3 <= t < s["end"]), None)
+        return shot_of(t).get("id")
 
     import bisect
-    unpl = []
+    unpl, timing, inshot, incard = [], [], [], []
     for t in times:
         i = bisect.bisect_left(planned, t)
         near = min((abs(t - planned[j]) for j in (i - 1, i) if 0 <= j < len(planned)), default=9e9)
         if near > tol and not excused(t):
-            unpl.append({"t": round(t, 3), "shot": shot_at(t), "nearest_planned_s": round(near, 3)})
+            # the piece it leaves: to the nearest other change (planned or seen), before or after
+            seg = min((abs(x - t) for x in planned + times if abs(x - t) > CUT_TIMING), default=9e9)
+            seg = min(seg, near)
+            h = {"t": round(t, 3), "shot": shot_at(t), "nearest_planned_s": round(near, 3), "segment_s": round(seg, 2)}
+            sh = shot_of(t)
+            if sh and not sh.get("src"):
+                incard.append(h)                       # a card / device animating: its own design
+            elif near <= CUT_TIMING:
+                timing.append(h)                       # the planned cut, 1-2 frames off
+            elif seg < STRAY_MAX:
+                unpl.append(dict(h, what="stray piece of another shot"))
+            else:
+                inshot.append(h)                       # both pieces >= 0.75 s: a split or the source's own edit
     stray = [{"t": round(a, 3), "to": round(b, 3), "frames": int(round((b - a) * fps)), "shot": shot_at(b)}
              for a, b in pairs if not excused(a) and not excused(b)]
     rows.append(dict(check="unplanned_cut", gate="2", source="qa_gate", count=len(unpl), blocker=True, hits=unpl,
-                     note=f"{len(times)} shot changes in the render, {len(planned)} planned cuts"))
+                     note=f"{len(times)} shot changes in the render, {len(planned)} planned cuts; blocks a cut that "
+                          f"leaves < {STRAY_MAX} s of another picture inside a footage shot"))
+    if inshot:
+        rows.append(dict(check="cut_in_shot", gate="2", source="qa_gate", count=len(inshot), blocker=False, hits=inshot,
+                         note="an unplanned cut with >= 0.75 s on both sides (a split missing from the timeline, or "
+                              "the source's own edit): look"))
+    if timing:
+        rows.append(dict(check="cut_timing", gate="2", source="qa_gate", count=len(timing), blocker=False, hits=timing,
+                         note="a planned cut landing 2 frames early / late: look"))
+    if incard:
+        rows.append(dict(check="cut_in_card", gate="2", source="qa_gate", count=len(incard), blocker=False, hits=incard,
+                         note="a hard change inside a card / device shot (its animation): look"))
     rows.append(dict(check="stray_frame", gate="2", source="qa_gate", count=len(stray), blocker=True, hits=stray))
     return rows
 
 
 # --------------------------------------------------------------------------------------- stutter (row 11), lead-ins
-def stutter_check(data, fps, shots):
+def stutter_check(data, fps, shots, video=None):
     """per footage shot (timeline shots with "src"; without a timeline, every stretch between shot changes >= 1.5 s):
     a regular duplicate-frame pattern (24/25 fps footage in the 30 fps film) or >= 30 % near-duplicates while moving.
     Measured relative to the neighbouring frames, so a camera move over a repeated frame still shows as a dip."""
@@ -518,8 +664,24 @@ def stutter_check(data, fps, shots):
         if prof["verdict"] in ("judder", "slowed"):
             hits.append({"t": round(a, 2), "shot": sid, "kind": prof["verdict"], "dup_share": prof["dup_share"],
                          "period": prof["period"]})
-    return [dict(check="stutter", gate="11", source="qa_gate", count=len(hits), blocker=bool(shots), hits=hits,
-                 note=None if shots else "no timeline: every stretch between shot changes, graphics included (look only)")]
+    # repeated source frames (24/25 fps footage in the 30 fps film) are the source's cadence: viewers did not see
+    # them, at any speed. Never a blocker, not in the table: JSON detail only
+    return [dict(check="stutter", gate="11", source="qa_gate", count=len(hits), blocker=False, hidden=True, hits=hits,
+                 note="the source's own frame rate (repeated source frames): not a defect, JSON detail only")]
+
+
+def motion_rows(video, timeline, out):
+    """row 11: smoothness of moves per shot (motion_scan.py: judder / on twos / stepped / hitch, speed steps)"""
+    import motion_scan
+    hits, with_tl = motion_scan.scan(video, timeline, out=out / "motion_scan", sheets=True)
+    return motion_scan.gate_rows(hits, with_tl)
+
+
+def halo_rows(video, timeline, out):
+    """row 20: coloured halo / fringe round inserts on their entrance frames (halo_scan.py)"""
+    import halo_scan
+    hits, n, notes = halo_scan.scan(video, timeline, out=out / "halo_scan")
+    return halo_scan.gate_rows(hits, n, notes, bool(timeline))
 
 
 def lead_in_check(video, shots):
@@ -558,85 +720,161 @@ def _frames_db(x, sr=16000, hop=0.05):
     return 20 * np.log10(r + 1e-9)
 
 
-def music_check(video, voice=None, music=None, chapters=None, block=10.0):
-    """music-to-voice gap over time. With stems (--voice, --music: the music AFTER ducking) it is measured exactly:
-    music level during speech minus voice level, per 10 s block; the film's median must sit -25..-16 dB (target
-    -18..-22) and no block may drift > 3 dB from it. Without stems it is ESTIMATED from the mix: the bed level in the
-    voice's pauses minus the voice level, per block (the bed may rise ~5 dB in pauses, so this reads ~5 dB higher);
-    only the drift is judged (> 3 dB from the film's median), and the row is "look", not blocking."""
-    hop = 0.05
+def loudness_series(path):
+    """EBU R128 momentary (400 ms) and short-term (3 s) loudness every 0.1 s, and the integrated loudness, via
+    ffmpeg's ebur128 filter (K-weighted, gated): (t, M, S, I)"""
+    p = run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "verbose", "-i", str(path), "-map", "a:0", "-af", "ebur128",
+             "-f", "null", "-"], capture_output=True, text=True)
+    # silent stretches print "-inf": keep them (as -120) so every stem has one value per 0.1 s and the series align
+    def _f(x):
+        try:
+            v = float(x)
+        except ValueError:
+            return -120.0
+        return v if np.isfinite(v) else -120.0
+    rows = [(float(m.group(1)), _f(m.group(2)), _f(m.group(3))) for m in
+            re.finditer(r"t:\s*([\d.]+)\s+TARGET:.*?M:\s*(\S+)\s+S:\s*(\S+)", p.stderr)]
+    integ = [float(x) for x in re.findall(r"I:\s*(-?[\d.]+) LUFS", p.stderr)]
+    if not rows:
+        raise RuntimeError(f"no loudness read from {Path(path).name}")
+    a = np.array(rows)
+    return a[:, 0], a[:, 1], a[:, 2], (integ[-1] if integ else float(np.median(a[:, 2])))
+
+
+MUSIC_MAX = -15.0                 # dB: music short-term loudness must sit >= 15 dB under the voice while it speaks
+MUSIC_TARGET = (-22.0, -18.0)     # the aim (editing-qa.md row 24)
+MUSIC_QUIET = -28.0               # below: the bed is barely heard (look)
+SFX_OVER = 0.0                    # dB: an effect louder than the voice while it speaks (blocker)
+SFX_NEAR = -4.0                   # dB: an effect within 4 dB of the voice while it speaks (look)
+
+
+def music_check(video, voice=None, music=None, chapters=None, block=10.0, sfx=None):
+    """music under the voice (row 24) and effects under the voice.
+    With stems (--voice, --music = the music AFTER ducking, optional --sfx), it is MEASURED: EBU R128 short-term
+    loudness (3 s, K-weighted) of the music minus that of the voice at every 0.1 s where the voice speaks (voice
+    momentary and short-term loudness both >= its integrated loudness - 8 LU), median per 10 s block.
+      music_level (blocker): the film's median gap above -15 dB, or a block above -15 dB (music not >= 15 dB under the
+                             voice); the note gives the median against the target -18..-22.
+      music_drift (look):    a block > 3 dB away from the film's median; music_quiet (look): median under -28 dB.
+      sfx_level:             an effect's momentary loudness above the voice's while it speaks (blocker, >= 0.3 s),
+                             or within 4 dB of it (look).
+    Without stems nothing is measured: music_level says NOT MEASURED (look) and music_level_est is an estimate from
+    the mix (the bed in the voice's pauses minus the speech peaks, ~5 dB higher than the real gap; drift only)."""
+    rows = []
     if voice and music:
-        v, m = _frames_db(_pcm(voice), hop=hop), _frames_db(_pcm(music), hop=hop)
-        n = min(len(v), len(m))
-        v, m = v[:n], m[:n]
-        act = v > max(-45.0, float(np.percentile(v[v > -70], 50)) - 12 if (v > -70).any() else -45.0)
-        mode, blocker = "stems", True
-    else:
-        x = _frames_db(_pcm(video), hop=hop)
-        v = m = x
-        act = None
-        mode, blocker = "estimated from the mix", False
+        tv, Mv, Sv, Iv = loudness_series(voice)
+        tm, Mm, Sm, Im = loudness_series(music)
+        n = min(len(tv), len(tm))
+        tv, Mv, Sv, Sm = tv[:n], Mv[:n], Sv[:n], Sm[:n]
+        act = (Mv >= Iv - 8) & (Sv >= Iv - 8)
+        gap = Sm - Sv
+        per = int(round(block / 0.1))
+        bin_ = np.floor(tv / block).astype(int)
+        blocks = []
+        for bi in np.unique(bin_):
+            sel = (bin_ == bi) & act
+            if sel.sum() < 0.25 * per:
+                continue
+            blocks.append((float(bi * block), float(np.median(gap[sel]))))
+        if not blocks:
+            rows.append(dict(check="music_level", gate="24", source="qa_gate", count=0, blocker=True, hits=[],
+                             status="no speech", note="stems: no 10 s block with speech"))
+        else:
+            med = float(np.median([g for _, g in blocks]))
+            loud = [{"t": round(t, 1), "to": round(t + block, 1), "music_minus_voice_db": round(g, 1)}
+                    for t, g in blocks if g > MUSIC_MAX]
+            if med > MUSIC_MAX:
+                loud.insert(0, {"t": None, "kind": f"film median: music {-med:.1f} dB under the voice (need >= 15)"})
+            rows.append(dict(check="music_level", gate="24", source="qa_gate", count=len(loud), blocker=True, hits=loud,
+                             status="measured", note=f"MEASURED from stems: music {-med:.1f} dB under the voice "
+                             f"(median of {len(blocks)} blocks; target {-MUSIC_TARGET[1]:.0f}-{-MUSIC_TARGET[0]:.0f}, "
+                             f">= {-MUSIC_MAX:.0f} required); voice {Iv:.1f} LUFS, music {Im:.1f} LUFS integrated"))
+            drift = [{"t": round(t, 1), "to": round(t + block, 1), "music_minus_voice_db": round(g, 1),
+                      "drift_db": round(g - med, 1)} for t, g in blocks if abs(g - med) > 3.0]
+            rows.append(dict(check="music_drift", gate="24", source="qa_gate", count=len(drift), blocker=False, hits=drift))
+            if med < MUSIC_QUIET:
+                rows.append(dict(check="music_quiet", gate="24", source="qa_gate", count=1, blocker=False,
+                                 hits=[{"t": None, "kind": f"music {-med:.1f} dB under the voice: barely heard"}]))
+        if sfx:
+            ts, Ms, Ss, Is = loudness_series(sfx)
+            k = min(len(ts), len(Mv))
+            d = Ms[:k] - Mv[:k]
+            sp = (Mv[:k] >= Iv - 8)
+            hits_b, hits_l = [], []
+            for lvl, out in ((SFX_OVER, hits_b), (SFX_NEAR, hits_l)):
+                on = sp & (d > lvl) & (Ms[:k] > -60)
+                i = 0
+                while i < k:
+                    if on[i]:
+                        j = i
+                        while j < k and on[j]:
+                            j += 1
+                        if j - i >= 3:                                   # >= 0.3 s
+                            out.append({"t": round(float(ts[i]), 1), "to": round(float(ts[j - 1]), 1),
+                                        "sfx_minus_voice_db": round(float(d[i:j].max()), 1)})
+                        i = j
+                    else:
+                        i += 1
+            near = [h for h in hits_l if not any(b["t"] <= h["t"] <= b["to"] or h["t"] <= b["t"] <= h["to"] for b in hits_b)]
+            rows.append(dict(check="sfx_level", gate="24", source="qa_gate", count=len(hits_b), blocker=True, hits=hits_b,
+                             status="measured", note=f"MEASURED from stems: effects louder than the voice while it speaks "
+                                                     f"(momentary, >= 0.3 s); sfx {Is:.1f} LUFS integrated"))
+            rows.append(dict(check="sfx_near_voice", gate="24", source="qa_gate", count=len(near), blocker=False, hits=near))
+        else:
+            rows.append(dict(check="sfx_level", gate="24", source="qa_gate", count=0, blocker=False, hits=[],
+                             status="not measured", note="NOT MEASURED: pass --sfx (the effects bus alone) to measure it"))
+        return rows
+    # ---- no stems: nothing is measured; an estimate from the mix, look only
+    rows.append(dict(check="music_level", gate="24", source="qa_gate", count=0, blocker=False, hits=[],
+                     status="not measured", note="NOT MEASURED: pass --voice and --music (the music after ducking; "
+                     "--sfx for the effects) to measure the music-to-voice gap. music_level_est is a guess from the mix"))
+    hop = 0.05
+    x = _frames_db(_pcm(video), hop=hop)
     per = int(block / hop)
     rels = []
-    for b0 in range(0, len(v) - per // 2, per):
-        sl = slice(b0, b0 + per)
-        if mode == "stems":
-            a_ = act[sl]
-            if a_.sum() < 0.25 * per:
-                continue
-            vv = 10 * np.log10(np.mean(10 ** (v[sl][a_] / 10)))
-            mm = 10 * np.log10(np.mean(10 ** (m[sl][a_] / 10)))
-            rels.append((b0 * hop, float(mm - vv), None))
-        else:
-            seg = x[sl]
-            live = seg[seg > -70]
-            if len(live) < 0.5 * per:
-                continue
-            speech = float(np.percentile(live, 85))
-            quiet = seg < speech - 12
-            # pauses: runs of >= 4 quiet frames (0.2 s), inner frames only (no decay tails)
-            idx, runs, k = [], 0, 0
-            while k < len(quiet):
-                if quiet[k]:
-                    j = k
-                    while j < len(quiet) and quiet[j]:
-                        j += 1
-                    if j - k >= 4:
-                        idx += list(range(k + 1, j - 1))
-                        runs += 1
-                    k = j
-                else:
-                    k += 1
-            if len(idx) < 8:
-                continue
-            bed = float(np.median(seg[idx]))
-            if bed < -55:
-                rels.append((b0 * hop, None, "no bed in the pauses"))
-                continue
-            rels.append((b0 * hop, bed - speech, None))
-    vals = [r for _, r, _ in rels if r is not None]
+    for b0 in range(0, len(x) - per // 2, per):
+        seg = x[b0:b0 + per]
+        live = seg[seg > -70]
+        if len(live) < 0.5 * per:
+            continue
+        speech = float(np.percentile(live, 85))
+        quiet = seg < speech - 12
+        idx, k = [], 0                         # pauses: runs of >= 4 quiet frames (0.2 s), inner frames only
+        while k < len(quiet):
+            if quiet[k]:
+                j = k
+                while j < len(quiet) and quiet[j]:
+                    j += 1
+                if j - k >= 4:
+                    idx += list(range(k + 1, j - 1))
+                k = j
+            else:
+                k += 1
+        if len(idx) < 8:
+            continue
+        bed = float(np.median(seg[idx]))
+        rels.append((b0 * hop, None if bed < -55 else bed - speech))
+    vals = [r for _, r in rels if r is not None]
     if not vals:
-        return [dict(check="music_level", gate="24", source="qa_gate", count=0, blocker=False, hits=[],
-                     note=f"{mode}: no block with both voice and music")]
+        rows.append(dict(check="music_level_est", gate="24", source="qa_gate", count=0, blocker=False, hits=[],
+                         note="estimated from the mix: no block with both voice and a bed"))
+        return rows
     med = float(np.median(vals))
     hits = []
-    for t, r, why in rels:
+    for t, r in rels:
         if r is not None and abs(r - med) > 3.0:
-            hits.append({"t": round(t, 1), "to": round(t + block, 1), "music_minus_voice_db": round(r, 1),
-                         "film_median_db": round(med, 1), "drift_db": round(r - med, 1)})
-    merged = []
-    for h in hits:                                              # neighbouring blocks with the same sign: one stretch
-        if merged and abs(h["t"] - merged[-1]["to"]) < 1e-6 and (h["drift_db"] > 0) == (merged[-1]["drift_db"] > 0):
-            merged[-1]["to"] = h["to"]
-            merged[-1]["drift_db"] = max(merged[-1]["drift_db"], h["drift_db"], key=abs)
-        else:
-            merged.append(dict(h))
-    if mode == "stems" and not (-25.0 <= med <= -16.0):
-        merged.append({"t": None, "kind": f"music sits {med:.1f} dB under the voice (target -18..-22)"})
-    nob = sum(1 for _, r, w in rels if w)
-    return [dict(check="music_level", gate="24", source="qa_gate", count=len(merged), blocker=blocker, hits=merged,
-                 note=f"{mode}: music minus voice, film median {med:.1f} dB over {len(vals)} blocks of {block:g} s"
-                      + (f"; {nob} block(s) with no bed in the pauses" if nob else ""))]
+            h = {"t": round(t, 1), "to": round(t + block, 1), "est_music_minus_voice_db": round(r, 1),
+                 "drift_db": round(r - med, 1)}
+            if hits and abs(h["t"] - hits[-1]["to"]) < 1e-6 and (h["drift_db"] > 0) == (hits[-1]["drift_db"] > 0):
+                hits[-1]["to"] = h["to"]
+                hits[-1]["drift_db"] = max(hits[-1]["drift_db"], h["drift_db"], key=abs)
+            else:
+                hits.append(h)
+    nob = sum(1 for _, r in rels if r is None)
+    rows.append(dict(check="music_level_est", gate="24", source="qa_gate", count=len(hits), blocker=False, hits=hits,
+                     note=f"ESTIMATE from the mix (not a measurement): bed in the pauses minus speech, median {med:.1f} dB "
+                          f"over {len(vals)} blocks" + (f"; {nob} block(s) with no bed in the pauses" if nob else "")))
+    return rows
 
 
 # ---------------------------------------------------------------------------------------------- own pass: loudness
@@ -735,13 +973,13 @@ def timeline_checks(shots, meta):
         rows.append(dict(check="source_window", gate="3", source="timeline", count=len(hits), blocker=True, hits=hits))
         by = {}
         for s in shots:
-            if s.get("src"):
-                by.setdefault(s["src"], []).append(s)
+            if s.get("src"):                                    # the ORIGINAL video (renamed / derived files: one)
+                by.setdefault(sources.from_value(s["src"]) or s["src"], []).append(s)
         hits = []
         for src, uses in by.items():
-            for i, a in enumerate(uses):                        # the same window twice
+            for i, a in enumerate(uses):                        # the same window twice (same time base only)
                 for b in uses[i + 1:]:
-                    if "src_in" in a and "src_in" in b:
+                    if "src_in" in a and "src_in" in b and a.get("src_file") == b.get("src_file"):
                         a1 = float(a.get("src_out", float(a["src_in"]) + a["dur"]))
                         b1 = float(b.get("src_out", float(b["src_in"]) + b["dur"]))
                         if float(a["src_in"]) < b1 and float(b["src_in"]) < a1:
@@ -758,9 +996,13 @@ def timeline_checks(shots, meta):
         rows.append(dict(check="source_repeat", gate="15", source="timeline", count=len(hits), blocker=True, hits=hits))
     if has("line_end"):
         hits = []
+        last_end = max(x["end"] for x in shots)
+        # the film's own ending (fade to black + black, finish_film) is not a linger: the last shot is measured to it
+        outro = last_end - float(meta.get("fade") or 0) - float(meta.get("black") or 0)
         for s in shots:
             if "line_end" in s and not s.get("same_topic_next"):
-                over = s["end"] - float(s["line_end"])
+                end = min(s["end"], outro) if s["end"] >= last_end - 1e-3 else s["end"]
+                over = end - float(s["line_end"])
                 if over > 1.0:
                     hits.append({"t": round(s["start"], 2), "shot": s.get("id"), "lingers_s": round(over, 2)})
         rows.append(dict(check="linger", gate="16", source="timeline", count=len(hits), blocker=True, hits=hits))
@@ -800,12 +1042,16 @@ def main():
     ap.add_argument("--out", help="output folder (default: <video dir>/qa_gate)")
     ap.add_argument("--designed", help="JSON list of film times of designed transitions (whips, flashes)")
     ap.add_argument("--skip", default="", help="comma list: render_scan, loop_scan, frame_scan, cut_strips, own, audio, "
-                                               "plan, stutter, lead_in, reframe, music")
+                                               "plan, stutter, lead_in, reframe, music, motion, halo")
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--priority", choices=("idle", "below", "normal"), help="CPU class of every scan (default below "
+                    "normal, or $VSR_PRIORITY); efficiency-mode throttling is always off, so below normal keeps the "
+                    "PC usable and still progresses")
     ap.add_argument("--vignette-free", help="the same film rendered before the post vignette / grain: edge bands are "
                                              "read from it (a vignette darkens the edges)")
     ap.add_argument("--voice", help="voice stem (the film's voice-over alone) for the exact music-to-voice check")
     ap.add_argument("--music", help="music stem AFTER ducking, same timing as the film")
+    ap.add_argument("--sfx", help="sound-effects bus alone, same timing as the film (effects under the voice)")
     a = ap.parse_args()
 
     video, project = Path(a.video), Path(a.project)
@@ -814,13 +1060,16 @@ def main():
     if not project.is_dir():
         print(f"no such project folder: {project}", file=sys.stderr)
         sys.exit(2)
-    lower_priority()
+    lower_priority(a.priority)
     out = Path(a.out) if a.out else video.parent / "qa_gate"
     out.mkdir(parents=True, exist_ok=True)
     skip = {x.strip() for x in a.skip.split(",") if x.strip()}
     fps, dur, w, h, has_audio = probe(video)
     t_start = time.time()
 
+    if not a.timeline and (project / "timeline.json").is_file():   # the builder's as-built timeline
+        a.timeline = str(project / "timeline.json")
+        print(f"qa_gate: no --timeline given, using the project's {a.timeline}", flush=True)
     shots, meta = load_timeline(a.timeline) if a.timeline else ([], {})
     designed = [float(x) for x in json.loads(Path(a.designed).read_text())] if a.designed else []
     designed += [float(x) for x in meta.get("designed", [])]
@@ -833,7 +1082,7 @@ def main():
     tasks = {}
     if "render_scan" not in skip:
         tasks["render_scan"] = lambda: scan_render(video, out, project)
-    if "loop_scan" not in skip and (HERE / "loop_scan.py").exists():
+    if "loop_scan" not in skip and (LIB / "loop_scan.py").exists():
         tasks["loop_scan"] = lambda: scan_loops(video, out)
     elif "loop_scan" not in skip:
         skip.add("loop_scan (script absent)")
@@ -848,9 +1097,13 @@ def main():
             skip.add("audio (no audio track)")
     if "music" not in skip:
         if has_audio:
-            tasks["music"] = lambda: music_check(video, a.voice, a.music, meta.get("chapters"))
+            tasks["music"] = lambda: music_check(video, a.voice, a.music, meta.get("chapters"), sfx=a.sfx)
         else:
             skip.add("music (no audio track)")
+    if "motion" not in skip:
+        tasks["motion"] = lambda: motion_rows(video, a.timeline, out)
+    if "halo" not in skip:
+        tasks["halo"] = lambda: halo_rows(video, a.timeline, out)
     if "lead_in" not in skip:
         if any(s.get("src") for s in shots):
             tasks["lead_in"] = lambda: lead_in_check(video, shots)
@@ -862,7 +1115,7 @@ def main():
         else:
             skip.add("reframe (needs a timeline with footage shots)")
     if not shots and "plan" not in skip:
-        skip.add("unplanned_cut / stray_frame (need --timeline; micro_shot covers stray frames without it)")
+        skip.add("unplanned_cut / stray_frame (need --timeline; short_shot lists the candidates without it)")
     if a.vignette_free and not Path(a.vignette_free).is_file():
         sys.exit(f"no such file: {a.vignette_free}")
 
@@ -879,7 +1132,7 @@ def main():
                 if "plan" not in skip:
                     rows += cut_plan_checks(data, fps, shots, meta, designed)
                 if "stutter" not in skip:
-                    rows += stutter_check(data, fps, shots)
+                    rows += stutter_check(data, fps, shots, video)
             except Exception as e:                                  # noqa: BLE001
                 errors["own"] = repr(e)
                 data = None
@@ -888,6 +1141,8 @@ def main():
                 rows += f.result()
             except Exception as e:                                  # noqa: BLE001
                 errors[name] = repr(e)
+    if "own" not in skip and "own" not in errors:
+        rows = confirm_bands(rows)
     if data is not None:
         rows = filter_repeats(rows, data, fps, shots, designed)
         del data
@@ -898,15 +1153,23 @@ def main():
     for name, e in errors.items():
         rows.append(dict(check="CRASHED", gate="", source=name, count=1, blocker=True, hits=[], note=e))
     verdict = "FAIL" if blockers or errors else ("PASS" if not skip else "PASS (incomplete)")
+    if not shots and not blockers and not errors:
+        verdict = "NOT A DELIVERY PASS (no timeline)"   # cuts inside shots unchecked: a stray piece of another shot passes
 
     print(f"\n{'check':18s} {'gate':6s} {'source':12s} {'count':>6s}  status")
     print("-" * 56)
     for r in rows:
+        if r.get("hidden"):
+            continue
         st = ("BLOCK" if r["count"] else "ok") if r["blocker"] else ("look" if r["count"] else "-")
+        if r.get("status") in ("not measured", "no speech"):
+            st = r["status"].upper()
         print(f"{r['check']:18s} {r['gate']:6s} {r['source']:12s} {r['count']:6d}  {st}")
     print("-" * 56)
     for r in rows:
-        if r["blocker"] and r["count"] and r["hits"]:
+        if r.get("hidden"):
+            continue
+        if (r["blocker"] or r["check"] == "short_shot") and r["count"] and r["hits"]:
             ts = [fmt_t(x) if isinstance(x, (int, float)) else
                   (fmt_t(x["t"]) if isinstance(x, dict) and isinstance(x.get("t"), (int, float)) else
                    (f"{x.get('type', '')} {x.get('kind', '')}".strip() if isinstance(x, dict) else str(x)))
@@ -924,7 +1187,8 @@ def main():
     (out / "qa_gate.json").write_text(json.dumps({
         "video": str(video), "fps": fps, "duration": dur, "verdict": verdict, "complete": not skip and not errors,
         "blockers": blockers, "skipped": sorted(skip), "errors": errors, "own_pass_cuts": own_cuts,
-        "timeline": a.timeline, "checks": rows}, indent=1, default=str), encoding="utf-8")
+        "timeline": a.timeline,
+        "not_measured": [r["check"] for r in rows if r.get("status") == "not measured"], "checks": rows}, indent=1, default=str), encoding="utf-8")
     sys.exit(1 if blockers or errors else 0)
 
 

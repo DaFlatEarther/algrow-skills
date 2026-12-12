@@ -21,7 +21,7 @@ Goal: a viewer cannot tell it from a Blender render.
 Render 6 frames, look at them at 100% (not a contact sheet), and tick every point above before moving on. Compare side by side with the reference frame.
 
 ## Camera and motion (measured recipe)
-Measured on 20 shots of two reference 3D vehicle explainers (frame strips + `scripts/camera_path.py` + `scripts/motion_curve.py`).
+Measured on 20 shots of two reference 3D vehicle explainers (frame strips + `scripts/analyze.py path` + `scripts/analyze.py motion`).
 
 **Edit rhythm.** Shots last 3.4-4.4 s median (p10 about 2 s, p90 about 7.7 s); fire shots 1.8-2 s, reaction / hit shots 2.3-5.3 s. More than half the shots are already moving on their first frame: start every ease window 0.3-0.6 s before the cut and end it after the next cut, so no shot starts or ends at rest.
 
@@ -40,7 +40,7 @@ Measured on 20 shots of two reference 3D vehicle explainers (frame strips + `scr
 
 **Mixing documentary graphics with the 3D.** Draw them on a 2D canvas over the WebGL canvas inside the same frame function (one clock, no drift); give them the same grain and vignette as the 3D grade. Map beat: a satellite plate (NASA GIBS, no account) with a slow eased zoom that is already moving at the cut, region fill as a `color` blend so the terrain shows through, a route that draws on with a badge riding its head, then a zoom-through on the destination that dissolves (0.5 s) into the 3D shot already running underneath. Split screen: translate the WebGL canvas with CSS and wipe a paper panel in on the other side (0.6 s power2.inOut), the archive print slides in 0.3 s later. Labels fade out before they reach the frame edge instead of being cut.
 
-**How to measure a reference.** `camera_path.py VIDEO --analysis analysis.json --out DIR` gives per-shot pan / zoom / roll curves and the fitted ease; it measures the image, not the 3D camera, so read orbit deg/s from the vehicle yaw on frame strips. `motion_curve.py VIDEO --from a --to b --box x,y,w,h` gives a label's opacity / scale curve and its ease. Handheld amplitude and frequency = the camera curve minus its smooth move. Then check ours the same way: frame strips (every second frame) across each cut and each action, looking for a speed step at the cut, jitter, or a pop.
+**How to measure a reference.** `analyze.py path VIDEO --analysis analysis.json --out DIR` gives per-shot pan / zoom / roll curves and the fitted ease; it measures the image, not the 3D camera, so read orbit deg/s from the vehicle yaw on frame strips. `analyze.py motion VIDEO --from a --to b --box x,y,w,h` gives a label's opacity / scale curve and its ease. Handheld amplitude and frequency = the camera curve minus its smooth move. Then check ours the same way: frame strips (every second frame) across each cut and each action, looking for a speed step at the cut, jitter, or a pop.
 
 ## Ocean and ships (measured recipe)
 - **Sea surface:**
