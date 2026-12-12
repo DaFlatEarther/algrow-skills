@@ -1,0 +1,19 @@
+numpy>=1.24
+opencv-python>=4.8
+Pillow>=10.0                # contact sheets, cut strips, cards
+scipy>=1.10                 # character_measure (line widths), render_scan (faster blob labelling)
+scenedetect>=0.6.3
+requests>=2.31
+rapidocr-onnxruntime>=1.3   # text / logo detection in b-roll (offline, CPU)
+# optional, for transcripts / words per minute:
+# faster-whisper>=1.0
+yt-dlp>=2026.12.6           # YouTube b-roll (fast path) and reference links; keep it current (YouTube changes often)
+# optional, for yt-dlp's fallback lookup (JS challenges): deno (default) or node on PATH
+# optional, the b-roll subject check (SigLIP, ~800 MB model downloaded once, CPU is fine):
+# torch  transformers  sentencepiece  protobuf      (CPU torch: --index-url https://download.pytorch.org/whl/cpu)
+# optional: idle priority for the heavy steps (reap, look_grade, sound_map)
+# psutil
+# optional: voice / effects separation for sound_map.py --stems (slow on CPU)
+# demucs
+# optional: SVG logos to PNG in real_assets.py (else inkscape / rsvg-convert)
+# cairosvg

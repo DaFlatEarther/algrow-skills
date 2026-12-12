@@ -1,0 +1,45 @@
+# Device catalog: what to look for on the frames
+
+A **device** is a visual element that repeats with a rule. Go through this list on the contact sheets, then study each device you find with a dense strip (`frames.py --fps 12`, or `--fps 24` for fast ones). Count every instance; a device seen once is not a rule.
+
+For each device, write down: **trigger** (what in the script calls it), **count / frequency**, **enter / hold / exit** in frames, **easing** (big jumps early = ease-out, late = ease-in, overshoot = back / elastic), **position** (as % of the frame), **size** (as % of frame height), **colours** (hex sampled from a frame), **font** (closest Google Font, weight, case), **sound** (whoosh, pop, click on entry?).
+
+## Footage treatment
+- **Ken Burns** on stills: zoom direction, % over the shot, linear or eased.
+- **Punch-in**: instant zoom of 10-30 % on a cut, usually on an emphasised word.
+- **Speed ramps / slow motion**, **freeze frame** (often with a white flash and a label).
+- **Framing of mismatched media**: vertical clips on a blurred copy of themselves, letterbox bars, a frame / border / rounded corners, drop shadow, a "card" floating on a background.
+- **Paper / screen / TV mock-ups**: footage placed inside a phone, a TV, a newspaper, a polaroid.
+- **Cut-outs**: a person or object cut from its background over another layer (2.5D parallax when layers move at different speeds).
+- **Grade**: overall look, plus per-section changes (black and white for the past, red for danger).
+- **Overlays**: film grain, dust, light leaks, VHS lines, paper texture, vignette.
+
+## Text
+- **Captions**: words per card, case, font, size, position, outline / box, active-word colour, how a card enters (pop, fade, none), emoji or keyword highlights.
+- **Kinetic titles**: full-screen words timed to the voice, one word at a time, typewriter, slide, scale.
+- **Lower thirds / name tags**: who or where, entrance from which side, duration on screen.
+- **Labels and callouts**: arrows, circles, boxes and underlines drawn over footage, often animated (stroke draw-on).
+- **Numbers**: counters that tick up, big stat cards, dates.
+- **Section cards / chapter titles**: their frequency tells the video's structure.
+- **Quotes / documents / tweets**: highlighted lines on a document, a fake tweet / headline card, a zoom into the text.
+
+## Graphics
+- **Maps**: flat or 3D, route lines that draw, pins, country highlights, zoom from globe to city.
+- **Charts**: bar / line that grows, the colours, the axis style.
+- **Timelines**, **comparisons** (split screen, before / after), **lists** (items that stack), **icons** (style: flat, outline, 3D).
+- **Diagrams / explainers**: drawn shapes, step-by-step builds.
+- **Logos / screenshots of websites and apps**: how they are framed and moved.
+
+## Transitions
+- Hard cut (the default), **J / L cuts** (sound before / after the picture).
+- **Whip pan / swipe** (motion blur in one direction), **zoom transition** (zoom into the frame to the next shot), **match cut**, **flash** (white frames), **dip** (black), **glitch**, **shape / mask wipes**, **light leak dissolve**.
+- Count the frames of each: most are 6-12 frames at 30 fps.
+
+## Sound (listen to 30 s with the strip open)
+- Whoosh on transitions, pop / click on text entries, riser before a reveal, hit / boom on a cut to black, typing sounds for typewriter text, record scratch / freeze sound.
+- The music: one bed or changes per section, ducked under the voice or not, silence for emphasis.
+
+## Structure
+- **Hook** (first 5-15 s): the formula (question, shocking claim, flash-forward, cold open) and its pace.
+- **Pattern interrupts**: something changes every N seconds (a graphic, a zoom, a sound) to hold attention. Measure N.
+- **Recurring segments**: the same intro sting, the same end card, a recurring character or mascot.
