@@ -52,5 +52,28 @@ except ImportError:
              "  (fallback / feature off without it)")
 
 
+# route B (HyperFrames) renders, the browser audits (qa_gate audit, finish_audit) and the stills need node + the
+# HyperFrames CLI + a Chrome on the RENDER HOST. Checked here for information only: a machine that only prepares the
+# build (sourcing, hf_build) does not need them, so a missing one never makes this NOT READY.
+import subprocess  # noqa: E402
+print("\nrender host (needed where the film is rendered, not to prepare the build):")
+node = shutil.which("node")
+if node:
+    try:
+        v = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
+    except Exception:
+        v = "?"
+    major = int(v.lstrip("v").split(".")[0]) if v[1:2].isdigit() else 0
+    print(f"{'OK' if major >= 22 else 'OLD':9} node {v}" + ("" if major >= 22 else "  -> HyperFrames needs node 22+"))
+else:
+    print("ABSENT    node  -> needed on the render host (node 22+)")
+hf = shutil.which("hyperframes")
+print(f"{'OK' if hf else 'ABSENT':9} hyperframes CLI" + ("" if hf else "  -> npm i -g hyperframes on the render host "
+      "(or npx hyperframes ...); hf_build.py only writes the project, it never needs it"))
+chrome = next((p for p in [shutil.which("chrome"), shutil.which("google-chrome"), shutil.which("chromium"),
+               os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe")] if p and os.path.exists(p)), None)
+print(f"{'OK' if chrome else 'ABSENT':9} chrome" + ("" if chrome else "  -> the render host's HyperFrames downloads its own; "
+      "qa_gate audit / finish_audit run there"))
+
 print("\nREADY" if ok else "\nNOT READY - install the MISSING items above")
 sys.exit(0 if ok else 1)

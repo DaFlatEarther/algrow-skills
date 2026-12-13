@@ -29,7 +29,7 @@ for _p in (str(SCRIPTS), str(LIB)):
 # sub-command -> (module in lib/, one-line help[, arguments put before the user's])
 ANALYZE = {
     "channel": ("reap_channel", "a channel link -> picked videos, windows, analysis, devices, CHANNEL_STYLE.md "
-                                "(pick / fetch / analyze / devices / style / all / local)"),
+                                "(pick / fetch / analyze / devices / style / all / local / sweep / inventory / clip)"),
     "sheets": ("reap_tools", "time contact sheets of a reference + cuts.txt", ["sheets"]),
     "seq": ("reap_tools", "4 fps strips of moments (how a device enters, holds, exits)", ["seq"]),
     "zoom": ("reap_tools", "full-size frames at given times", ["zoom"]),
@@ -38,7 +38,7 @@ ANALYZE = {
     "pair": ("reap_tools", "our frames next to the closest reference frames", ["pair"]),
     "done": ("reap_tools", "is the style pack finished and clean? (no placeholder, TODO, channel name, ref media)",
              ["done"]),
-    "pack": ("style_pack", "the measured style -> a HyperFrames style pack (init / sheet)"),
+    "pack": ("style_pack", "the measured style -> a HyperFrames style pack (init / sheet / sync)"),
     "merge": ("merge_analyses", "several analysis.json -> one profile (mean and spread per metric)"),
     "events": ("events", "where things happen: cuts, pops, steps, holds; timeline.png and strips"),
     "frames": ("frames", "dense frame strip around one moment"),

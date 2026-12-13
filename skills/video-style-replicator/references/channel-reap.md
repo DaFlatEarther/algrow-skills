@@ -2,23 +2,31 @@
 
 A style is what repeats across a channel's videos. One video mixes the style with its subject. So study several videos, measure what comes back in most of them, look at every montage, then rebuild one device at a time in HyperFrames.
 
+**Two passes.** The windows (about 19 min at 720p+) measure the pace and give sharp frames to zoom on. They are NOT the extraction: a device used twice a video, a transition that lasts 0.4 s or a screen effect between shots is easily missed in 19 minutes, and the detector steps keep only shot looks seen in 3 of 6 videos. The **sweep** (10 whole videos at 360p, about 2 hours of footage for a channel of 5-15 min videos) and the **inventory** (every shot and every event inside shots, in numbered groups) are the extraction, and `run.py` does not let a job past them until every recurring group (in >= 40 % of the swept videos and >= 10 times) is labelled and every catalogue category answered. Rarer groups stay listed in LABELS.md; the category checklist is what catches a rare device.
+
 ## The chain for a faceless documentary channel
 
 ```bash
 S=<skill_dir>/scripts; R=work/<slug>/reap
 python $S/analyze.py channel pick  "https://www.youtube.com/@channel" --out $R --n 6 [--seed VIDEO_URL]
 python $S/analyze.py channel fetch --out $R --audio            # windows only, byte ranges, no cookies (--no-subs: whisper on the windows instead)
+python $S/analyze.py channel sweep --out $R --plan-only         # the exhaustive pass: videos, minutes, MB, requests, free disk
+python $S/analyze.py channel sweep --out $R                     # 3 most watched + picks + bench, 10 videos WHOLE at 360p + sound + subs
 python $S/analyze.py channel analyze --out $R                  # 1. analyze.py per window -> merged.json (compare.py needs it)
 python $S/analyze.py channel devices --out $R                  # 2. -> $R/style_report.json, REPORT.md (analyze.py pack init needs it)
 python $S/analyze.py channel style --out $R                    # 3. -> $R/style/CHANNEL_STYLE.md, dev_*.jpg, captions.jpg, fixed_*.jpg, palette.png, look.jpg, sheets/
 python $S/analyze.py sound $R/windows/<id>_0.mp4 --out $R/sound/<id> --words $R/subs/<id>.json
+python $S/analyze.py channel inventory --out $R                 # every moment, grouped: inventory/INDEX_*.jpg, groups/, categories/, LABELS.md, CATEGORIES.md
+#   label EVERY group in inventory/LABELS.md, answer EVERY category in inventory/CATEGORIES.md (run.py checks both)
+python $S/analyze.py channel clip --out $R VIDEO_ID@4:12 --dur 8   # 720p+ clip of a moment the windows missed (zoom, font, motion)
 # look, zoom, write the breakdown
 python $S/analyze.py seq  $R v1_w1 title:12.0:3.5 --out $R/style/seq
 python $S/analyze.py zoom $R v1_w1 13.2 --out $R/style/zoom
 python $S/analyze.py motion $R/windows/<id>_0.mp4 --from 12.0 --to 15.5 --out $R/style/motion/title
 python $S/analyze.py text font $R/windows/<id>_0.mp4 --at 13.2 --box ... --text "..." --out $R/style/font/title
 # build, preview, check
-python $S/analyze.py pack init $R --out work/<slug>/style
+python $S/analyze.py pack init $R --out work/<slug>/style       # + camera.json, sfx_map.json, type_roles from the labels
+python $S/analyze.py pack sync work/<slug>/style --reap $R      # devices labelled after init (never rewrites a composition)
 python $S/analyze.py clips $R v2_w2 calm:20:6 --out work/<slug>/preview_clips      # local demo only
 npx hyperframes render work/<slug>/style/pack -o work/<slug>/style/pack/renders/reel.mp4
 python $S/analyze.py reel work/<slug>/style/pack/renders/reel.mp4 --out work/<slug>/style/reel_sheet.jpg
@@ -44,9 +52,29 @@ Order matters: `analyze.py pack init` needs `style_report.json` from `devices`, 
 
 3D-rendered and talking-head channels are measured the same way, but their devices need a 3D or avatar pipeline (T3 in `feasibility.md`).
 
+## The sweep and the inventory (the exhaustive pass)
+
+- **Sweep** (`channel sweep`): the 3 most watched videos (raw views), then the picks (best for their age), then the bench, up to `--sweep-n` (10). Two parts of one series count once. Each video WHOLE (`--cover 1`, at most 40 min a video; below 1, even spans from the first to the last second) as 360p H.264 (`--height`, 480 at most) with its sound and subtitles. Cost: about 7 API requests a video (lookup, subtitles) + 8 MB byte ranges (a 10-min video at 360p is about 25 MB, 3-4 ranges). It runs through yt_fast's pacer and budgets like every other fetch, checks the free disk first (`--min-free-gb`, 1.5) and stops at the first bot check or 429 (`sweep.json` says why; run it again in about an hour: finished videos are kept). Files on disk: `channel sweep --out $R FILE...` (nothing copied).
+- **Inventory** (`channel inventory`, a few minutes per hour of footage at below-normal priority): 10 frames a second at 320x180. Items:
+  - `shot` every shot, with its camera move and whether it carries an RGB split / stripes;
+  - `transition` a change of picture over 2+ frames (dissolve, wipe, tear, whip, slide, glitch cut, through black / white);
+  - `pop` something appears on / leaves the same picture (yellow box on the last frame of the strip);
+  - `tick` one region changing again and again while the rest holds: counters, typing, graphs drawing, progress bars;
+  - `anim` a region animating for a while (slides, builds, highlight sweeps, a UI element moving);
+  - `burst` a short change back to the same picture (flash, glitch, shake, blink);
+  - `fx` a screen effect over 2+ frames: RGB split (red / blue edges shifted in some part of the frame), scanlines across the whole width, static noise;
+  - `move` the camera move of a shot by kind and speed (push / pull slow-medium-fast, pan, tilt / scroll, rotate, shake);
+  - `sound` effects from `analyze.py sound` (booms, whooshes / risers), grouped by kind and by what they land on.
+- **Groups**: shots and events by look (SigLIP, per family), moves by kind and speed, sounds by kind x landing. A group of one goes into a RARE bucket (`R###`) of its family and nearest category: nothing is dropped, each rare item has its own number on the sheet. Frequency (count, videos, per minute) is printed on every line; it is an attribute, never a filter.
+- **Look**: every `INDEX_NN.jpg` (one tile per group), then every `groups/<id>.jpg` (strips of frames, each tile `VIDEO_ID@MM:SS`), then `categories/<key>.jpg` (what a picture model ranks highest per catalogue category: it is a hint, wrong both ways). For any item you need sharp, `channel clip VIDEO_ID@MM:SS`.
+- **Label** every line of `inventory/LABELS.md` after `->`: `device ID` (new or an id the pack has: D03, S01, C01), `preset ID` (camera groups), `sfx ID` (sound groups), `base: why`, `one-off: why`, `same as G012`; a rare bucket may mix: `#3 device bar-chart; #7 one-off: a sponsor's logo; rest base: stock city footage`. Over-split groups are normal: `same as` joins them. Re-running the inventory keeps labels of groups whose members stayed together.
+- **Answer** every category of `inventory/CATEGORIES.md` (the list in `device-catalog.md`): `yes | VIDEO_ID@MM:SS, ... | device ID` (camera: `preset ID`, typography: `role NAME`, sound: `sfx ID`) or `no | what you looked at`. Example times must lie in what the sweep studied; every named output must exist: labelled device with a composition, a preset in `style/camera.json`, a role in `style.json type_roles` with `--font-<role>` in `theme.css`, an sfx id in `style/sfx_map.json` (which also needs its `music_bed`).
+- Then `pack init` (or `pack sync` on an existing pack) templates every labelled device and writes the camera / sfx / type stubs with the measured numbers; their TODOs block `run.py` until filled.
+
 ## What to look at, in order
 
-1. `style/CHANNEL_STYLE.md` first. It is a draft from a detector. Your eyes decide.
+0. The inventory (above): it is the complete list; the steps below explain the measured style.
+1. `style/CHANNEL_STYLE.md`. It is a draft from a detector. Your eyes decide.
 2. Every `style/sheets/vN_wK_NN.jpg`. Each tile shows its time and the events in its slot: `C` cut, `p` pop-in, `d` dim, `m` a change the scene detector missed.
 3. `style/captions.jpg` (the caption band, when there is one) and every `style/fixed_<i>.jpg` (a bug, pill or gauge at one place of the screen).
 4. Every `style/dev_<k>.jpg`. One row per video. A real device looks the same in every row. A pink box marks the text or overlay that was found.
@@ -106,7 +134,8 @@ Order matters: `analyze.py pack init` needs `style_report.json` from `devices`, 
 - A software tutorial or screen recording is not an edited video. Ask for a channel of finished videos.
 - A looks-alike title template ("The History of X") is not a series. Two parts of one series count as one video.
 - The flat channel list has no dates. The outlier score compares a video with the 10 uploads around it, so a growing channel does not favour its recent videos.
-- The YouTube block can show up late: about 1200 requests in 27 min passed once, then the IP was flagged about an hour later. A reap of 6 videos is about 60 to 120 requests. Run one reap at a time. After a bot check, wait about an hour.
+- The YouTube block can show up late: about 1200 requests in 27 min passed once, then the IP was flagged about an hour later. A reap of 6 videos is about 60 to 120 requests; a sweep of 10-12 whole videos about 150 (half of them 8 MB byte ranges, which have their own budget). Run one reap at a time. After a bot check, wait about an hour.
+- Low disk: the sweep refuses to start when it would leave less than `--min-free-gb` free; `--cover 0.5` halves it (spans still spread over each whole video). Delete `sweep/` once the pack is done: the inventory keeps its own frames.
 - `ffmpeg -vf fps=1/N` gives the frame nearest each slot. Read times from the tile labels, not by counting.
 - Never put more than about 70 video clips in one HyperFrames composition: frame extraction fails. Split long edits into parts of about 18 clips (about 40 s each), with clips re-encoded with closed GOPs.
 - Final check of every render: `ffmpeg -i out.mp4 -vf "blackdetect=d=0.05:pix_th=0.06,freezedetect=n=0.003:d=2.5" -an -f null -` must report nothing you did not plan. Source clips often have 0.3 s black flashes at their own cuts.

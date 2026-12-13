@@ -1,0 +1,909 @@
+#!/usr/bin/env python3
+"""run.py - the checklist that drives a job from start to finish and proves every step was done.
+
+The agent does not decide when a step is done: this script checks the files each step must leave behind, every
+time it runs, and a job is finished only when `run.py finish` says FINISHED. A step that is not checked here does not
+count. Nothing is trusted from memory or from a summary: delete a file and its step goes back to open.
+
+    python run.py start --dir work/<slug> --job pack|film --ref URL_OR_FILE [--content ...] [--output 16:9,8min]
+    python run.py status  [--dir work/<slug>]          # every step: DONE / OPEN / BLOCKED, then the next thing to do
+    python run.py check STEP [--dir ...]                # one step in detail: what is missing and the commands to run
+    python run.py confirm STEP --how "..."              # steps that need the user (feasibility): how they were told
+    python run.py waive STEP --user-said "..."          # skip a step ONLY when the user said so (their words, quoted)
+    python run.py finish  [--dir ...]                   # exit 0 and RUN_REPORT.md only when every step is DONE
+
+Jobs
+  pack  a channel or video -> a reusable HyperFrames style pack: every recurring device rebuilt as a composition,
+        a rendered demo reel, two rounds of side-by-side comparison, the `analyze.py done` gate.
+  film  a reference + new content -> a finished video that passed the pre-render audit, the post-render gate and
+        the by-eye review.
+
+Paths (relative to --dir unless absolute; change them with `start --set key=path`): reap, style, build, project,
+audit, out, final, qa, review. `run.py status` prints them.
+
+Evidence files the agent writes by hand (the script checks them, so they cannot be skipped):
+  reap/inventory/LABELS.md      every inventory group labelled: device ID / preset ID / sfx ID / base: why /
+                                one-off: why / same as G012 (lib/inventory_labels.py has the grammar)
+  reap/inventory/CATEGORIES.md  every catalogue category answered: `yes | VID@MM:SS, ... | device ID` or `no | why`
+  style/camera.json     the camera presets ({"presets": [{"id", "kind", "zoom_pct_s", ..., "easing"}]})
+  style/sfx_map.json    the sound design ({"events": {sfx id: {...}}, "music_bed": {...}})
+  style/style.json      `type_roles` ({role: {font, weight, case, size_pct_h, colour, effect}}) + theme.css --font-<role>
+  style/BREAKDOWN.md    one `### <device id>` section per device with its trigger, entrance and exit
+  style/COMPARE.md      `## Round 1` and `## Round 2`, each naming every device id with a verdict (match / close /
+                        different) and what was changed
+  review/DISMISSED.md   one line per automatic flag judged false, with the image that was looked at:
+                        `- halo 16.03: card fade-in, not a glow (look/chk_misc.jpg)` or `- part2 B3: ... (audit/part2/x.jpg)`
+  review/BYEYE.md       the by-eye pass: every cut sheet named, then `## Findings`; a finding marked OPEN blocks
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS / "lib"))
+import inventory_labels as IL  # noqa: E402
+try:
+    import priority
+    priority.apply()
+except Exception:
+    pass
+
+PY = sys.executable
+S = "python $S"   # $S = this scripts folder (printed by status)
+DEFAULT_PATHS = {"reap": "reap", "style": "style", "build": "build", "project": "project", "audit": "project/audit",
+                 "out": "out", "final": "out/final.mp4", "qa": "out/qa_gate/qa_gate.json", "review": "review"}
+PLACEHOLDER = ("rebuild THAT look here", ">Main text<")
+VERDICT_WORDS = ("match", "close", "different")
+
+
+# ----------------------------------------------------------------------------------------------------------- state
+def load(d):
+    p = Path(d) / "RUN.json"
+    if not p.exists():
+        sys.exit(f"no {p}: start the job first -> python run.py start --dir {d} --job pack|film --ref ...")
+    st = json.loads(p.read_text(encoding="utf-8"))
+    st["dir"] = str(Path(d).resolve())      # the folder given now, never a stale or relative one from start
+    return st
+
+
+def save(d, st):
+    (Path(d) / "RUN.json").write_text(json.dumps(st, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def P(st, key):
+    p = Path(st["paths"][key])
+    return p if p.is_absolute() else Path(st["dir"]) / p
+
+
+def mtime(p):
+    return p.stat().st_mtime if p.exists() else 0.0
+
+
+def newest(paths):
+    return max((mtime(p) for p in paths), default=0.0)
+
+
+def read(p):
+    return p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+
+
+def jload(p):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def duration(p):
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)],
+                             capture_output=True, text=True, timeout=60).stdout.strip()
+        return float(out)
+    except Exception:
+        return None
+
+
+def inv_state(st):
+    """the inventory: (inventory.json, labels {gid: text}, entries, errors, outputs {device|preset|sfx: {id: [gids]}})"""
+    inv = P(st, "reap") / "inventory"
+    ij = jload(inv / "inventory.json")
+    if not ij:
+        return None, {}, {}, {}, {"device": {}, "preset": {}, "sfx": {}}
+    labels = IL.parse_labels(read(inv / "LABELS.md"))
+    ents, errs, outs = IL.resolve(labels, {g["id"]: g["n"] for g in ij["groups"]})
+    return ij, labels, ents, errs, outs
+
+
+def devices_of(st):
+    """device ids: the pack's style.json first, else the devices step's style_report.json; plus every device the
+    inventory labels name (a labelled device missing from style.json is still a device to build)"""
+    sj = jload(P(st, "style") / "style.json")
+    if sj and sj.get("devices"):
+        ids, devs = [d["id"] for d in sj["devices"]], list(sj["devices"])
+    else:
+        rep = jload(P(st, "reap") / "style_report.json")
+        ids = [d.get("id") for d in (rep or {}).get("devices", []) if d.get("id")]
+        devs = (rep or {}).get("devices", [])
+    for i, gs in inv_state(st)[4]["device"].items():
+        if i not in ids:
+            ids.append(i)
+            devs.append({"id": i, "groups": gs, "source": "inventory label"})
+    return ids, devs
+
+
+def sections(text, level="###"):
+    """{heading first word: body} for markdown sections of one level"""
+    out, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(rf"^{level}\s+(\S+)", line)
+        if m:
+            cur = m.group(1).strip(":").upper()
+            out[cur] = ""
+        elif re.match(r"^#{1,%d}\s" % len(level), line):
+            cur = None
+        elif cur:
+            out[cur] += line + "\n"
+    return out
+
+
+def dismissed(st):
+    """lines of review/DISMISSED.md -> list of (text, evidence_ok)"""
+    p = P(st, "review") / "DISMISSED.md"
+    rows = []
+    for line in read(p).splitlines():
+        if not line.strip().startswith("-"):
+            continue
+        ev = re.findall(r"\(([^()]+\.(?:jpg|jpeg|png|webp))\)", line, re.I)
+        ok = any((Path(e) if Path(e).is_absolute() else Path(st["dir"]) / e).exists() or
+                 (P(st, "review") / e).exists() for e in ev)
+        rows.append((line, ok))
+    return rows
+
+
+def is_dismissed(rows, check, t=None, tag=None):
+    for line, ok in rows:
+        low = line.lower()
+        if tag and tag.lower() not in low:
+            continue
+        if check and check.lower() not in low:
+            continue
+        if t is not None:
+            nums = [float(x) for x in re.findall(r"(?<![\d.])(\d+\.\d+|\d+)(?![\d.])", line)]
+            if not any(abs(n - t) <= 0.35 for n in nums):
+                continue
+        return ok
+    return None
+
+
+# ----------------------------------------------------------------------------------------------------------- checks
+# every check returns (missing: list[str], todo: list[str]) - missing empty = DONE
+
+def c_setup(st):
+    miss = [f"{t} not on PATH" for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
+    for mod in ("cv2", "numpy"):
+        try:
+            __import__(mod)
+        except Exception:
+            miss.append(f"python package {mod} missing")
+    if st["job"] == "pack" and not shutil.which("npx"):
+        miss.append("npx (Node.js) missing: the style pack is a HyperFrames project and must be checked and rendered")
+    return miss, [f"{S}/doctor.py", f"pip install -r {SCRIPTS}/requirements.txt"]
+
+
+def c_reference(st):
+    reap = P(st, "reap")
+    wins = list((reap / "windows").glob("*.mp4")) if (reap / "windows").exists() else []
+    miss = []
+    if not wins:
+        miss.append(f"no reference windows in {reap / 'windows'}")
+    elif len({w.name.split('_')[0] for w in wins}) < 2 and not st.get("single_ref_ok"):
+        miss.append("only one reference video studied: a style is what repeats - study 2-3 videos "
+                    "(or `run.py waive reference --user-said ...` if the user has only one)")
+    todo = [f'{S}/analyze.py channel pick "{st.get("ref")}" --out {reap} --n 6',
+            f"{S}/analyze.py channel fetch --out {reap} --audio",
+            f"(files on disk) {S}/analyze.py channel local FILE... --out {reap}"]
+    return miss, todo
+
+
+def c_sweep(st):
+    reap = P(st, "reap")
+    sw = jload(reap / "sweep.json")
+    todo = [f"{S}/analyze.py channel sweep --out {reap} --plan-only    (then without --plan-only)",
+            f"(files on disk) {S}/analyze.py channel sweep --out {reap} FILE..."]
+    if not sw:
+        return [f"{reap / 'sweep.json'} missing: the inventory studies whole videos (low resolution), not 75 s windows"], todo
+    vids = sw.get("videos") or []
+    miss = []
+    if sw.get("stopped"):
+        miss.append(f"the sweep stopped: {sw['stopped']}")
+    gone = [s["file"] for v in vids for s in v.get("spans") or [] if not Path(s["file"]).exists()]
+    if gone and not (reap / "inventory" / "inventory.json").exists():      # deleted after the inventory: fine
+        miss.append(f"{len(gone)} sweep file(s) missing, e.g. {gone[0]}")
+    if sw.get("source") == "youtube":
+        want = min(8, sw.get("eligible") or 8)
+        if len(vids) < want:
+            miss.append(f"{len(vids)} videos swept, {want} needed (the 3 most watched + the picks + the bench)")
+        tot, got = sw.get("total_min") or 0, sw.get("studied_min") or 0
+        if got < min(60, 0.9 * tot):
+            miss.append(f"{got} of {tot} min studied: study whole videos (--cover 1), or at least 60 min spread over them")
+    elif not vids:
+        miss.append("sweep.json lists no video")
+    return miss, todo
+
+
+def c_inventory(st):
+    reap = P(st, "reap")
+    inv = reap / "inventory"
+    ij, labels, ents, errs, outs = inv_state(st)
+    todo = [f"{S}/analyze.py channel inventory --out {reap}",
+            f"view {inv}/INDEX_*.jpg and every {inv}/groups/*.jpg, then label every line of {inv / 'LABELS.md'}"]
+    if not ij:
+        return [f"{inv / 'inventory.json'} missing"], todo
+    miss = []
+    if mtime(inv / "inventory.json") < mtime(reap / "sweep.json"):
+        miss.append("inventory.json is older than sweep.json: run the inventory again (labels are kept)")
+    # Labelling is required for the RECURRING groups: seen in >= 40 % of the swept videos (at least 3) and >= 10 times.
+    # Rarer groups stay listed in LABELS.md (label them when they matter); the categories step catches rare devices.
+    nvid = len({v for g in ij["groups"] for v in g.get("videos", [])}) or 1
+    need_v, need_n = max(3, round(0.4 * nvid)), 10
+    req = {g["id"] for g in ij["groups"] if len(g.get("videos", [])) >= need_v and g.get("n", 0) >= need_n}
+    unl = [g for g, e in errs.items() if e == ["unlabelled"] and g in req]
+    if unl:
+        miss.append(f"{len(unl)} of the {len(req)} recurring groups (in >= {need_v} videos, >= {need_n} times) unlabelled: "
+                    f"{', '.join(sorted(unl)[:20])}{' ...' if len(unl) > 20 else ''}")
+    for g, e in sorted(errs.items()):
+        if e != ["unlabelled"]:
+            miss += [f"{g}: {x}" for x in e if x != "unlabelled"]
+    if not unl and not any(outs["device"].values()) and not miss:
+        miss.append("no group is labelled as a device: a style with no device is not a style (look again at the sheets)")
+    return miss, todo
+
+
+def style_outputs(st):
+    """the concrete pack outputs the categories name: camera presets, type roles (+ theme vars), sfx ids"""
+    style = P(st, "style")
+    cj = jload(style / "camera.json") or {}
+    pr = cj.get("presets") if isinstance(cj, dict) else None
+    presets = {p.get("id"): p for p in pr} if isinstance(pr, list) else (pr or {})
+    sj = jload(style / "style.json") or {}
+    roles = sj.get("type_roles") or (jload(style / "type_roles.json") or {})
+    theme = read(style / "pack" / "theme.css")
+    sm = jload(style / "sfx_map.json") or {}
+    return presets, roles, theme, sm
+
+
+def c_categories(st):
+    reap, style = P(st, "reap"), P(st, "style")
+    inv = reap / "inventory"
+    cm = inv / "CATEGORIES.md"
+    todo = [f"answer every `answer:` line of {cm} (yes | VID@MM:SS, ... | device ID / preset ID / role NAME / sfx ID, or no | why)",
+            f"camera presets in {style / 'camera.json'}, font roles in style.json type_roles + theme.css --font-<role>, "
+            f"the SFX map + music bed in {style / 'sfx_map.json'}  (analyze.py pack sync writes stubs)"]
+    if not cm.exists():
+        return [f"{cm} missing (analyze.py channel inventory writes it)"], todo
+    answers = IL.parse_categories(read(cm))
+    sw = jload(reap / "sweep.json") or {}
+    spans = {v["id"]: (float(v.get("duration") or 0), [(float(s["start"]), float(s["len"])) for s in v.get("spans") or []])
+             for v in sw.get("videos") or []}
+    ij, labels, ents, errs, outs = inv_state(st)
+    devs = set(devices_of(st)[0])
+    presets, roles, theme, sm = style_outputs(st)
+    sfx = set((sm.get("events") or {}).keys())
+    miss = []
+    for key, kind, title, look, _ in IL.CATEGORIES:
+        a = IL.parse_answer(answers.get(key))
+        miss += [f"{key}: {e}" for e in a["errors"]]
+        if a["state"] != "yes":
+            continue
+        for vid, t in a["examples"]:
+            if vid not in spans:
+                miss.append(f"{key}: {vid} is not a swept video ({', '.join(list(spans)[:4])} ...)")
+            elif not any(s - 0.5 <= t <= s + l + 0.5 for s, l in spans[vid][1]) or (spans[vid][0] and t > spans[vid][0] + 1):
+                miss.append(f"{key}: {vid}@{int(t // 60)}:{t % 60:04.1f} is outside what the sweep studied")
+        kinds = {k for k, _ in a["outputs"]}
+        need = {"camera": "preset", "type": "role", "sound": "sfx"}.get(kind)
+        if need and need not in kinds:
+            miss.append(f"{key}: name the {need}s that rebuild it (`{need} ID`)")
+        for k, i in a["outputs"]:
+            if k == "device" and i not in devs:
+                miss.append(f"{key}: device {i} is neither labelled in LABELS.md nor in style.json")
+            elif k == "preset" and i not in presets:
+                miss.append(f"{key}: preset {i} is not in {style / 'camera.json'}")
+            elif k == "role":
+                if i not in roles:
+                    miss.append(f"{key}: role {i} is not in style.json type_roles")
+                elif st["job"] == "pack" and f"--font-{i}" not in theme:
+                    miss.append(f"{key}: role {i} has no --font-{i} in pack/theme.css")
+            elif k == "sfx" and i not in sfx:
+                miss.append(f"{key}: sfx {i} is not in {style / 'sfx_map.json'} events")
+        if kind == "sound" and not sm.get("music_bed"):
+            miss.append(f"sound: {style / 'sfx_map.json'} has no music_bed")
+    for i, gs in outs["preset"].items():
+        if i not in presets:
+            miss.append(f"preset {i} (labelled on {', '.join(gs[:4])}) is not in camera.json")
+    for i, gs in outs["sfx"].items():
+        if i not in sfx:
+            miss.append(f"sfx {i} (labelled on {', '.join(gs[:4])}) is not in sfx_map.json")
+    for name, obj in (("camera.json", presets), ("type_roles", roles), ("sfx_map.json", sm)):
+        if obj and "TODO" in json.dumps(obj):
+            miss.append(f"{name} still has TODO")
+    for r, v in (roles or {}).items():
+        if not isinstance(v, dict) or not v.get("font"):
+            miss.append(f"type_roles {r}: no font")
+    return miss, todo
+
+
+def c_measure(st):
+    reap = P(st, "reap")
+    need = [reap / "merged.json", reap / "style_report.json", reap / "style" / "CHANNEL_STYLE.md"]
+    miss = [f"{p} missing" for p in need if not p.exists()]
+    if not miss and mtime(reap / "style_report.json") < newest(list((reap / "windows").glob("*.mp4"))):
+        miss.append("style_report.json is older than the reference windows: re-run the devices step")
+    return miss, [f"{S}/analyze.py channel analyze --out {reap}", f"{S}/analyze.py channel devices --out {reap}",
+                  f"{S}/analyze.py channel style --out {reap}"]
+
+
+def c_look(st):
+    style = P(st, "style")
+    bd = style / "BREAKDOWN.md"
+    ids, _ = devices_of(st)
+    miss = []
+    if not bd.exists():
+        miss.append(f"{bd} missing: write it BY EYE after viewing every sheet, montage and zoomed strip")
+    else:
+        secs = sections(read(bd))
+        for i in ids:
+            body = secs.get(i.upper())
+            if body is None:
+                miss.append(f"BREAKDOWN.md has no `### {i}` section")
+                continue
+            low = body.lower()
+            lack = [w for w in ("trigger", "entrance", "exit") if w not in low]
+            if lack:
+                miss.append(f"BREAKDOWN.md {i}: no {', '.join(lack)}")
+            if len(body.split()) < 25:
+                miss.append(f"BREAKDOWN.md {i}: {len(body.split())} words - describe layout, colours, font, motion in frames")
+        if not ids:
+            miss.append("no device list yet (style.json / style_report.json): finish the measure step first")
+    reap = P(st, "reap")
+    strips = [p for d in ("seq", "zoom", "motion", "font") for p in (reap / "style" / d).rglob("*.jpg")] if (reap / "style").exists() else []
+    if ids and len(strips) < len(ids):
+        miss.append(f"{len(strips)} zoomed strips / frames for {len(ids)} devices: zoom on every device "
+                    f"(analyze.py seq / zoom / motion / text font) before describing it")
+    return miss, [f"{S}/analyze.py seq {reap} v1_w1 NAME:START:DUR --out {reap}/style/seq",
+                  f"{S}/analyze.py zoom {reap} v1_w1 T --out {reap}/style/zoom",
+                  f"then write {bd} (one ### section per device id)"]
+
+
+def c_pack_init(st):
+    style = P(st, "style")
+    sj = jload(style / "style.json")
+    miss = []
+    if not sj:
+        miss.append(f"{style / 'style.json'} missing")
+    if not (style / "pack" / "index.html").exists():
+        miss.append(f"{style / 'pack/index.html'} (the demo reel) missing")
+    if sj:
+        for d in sj.get("devices", []):
+            if not (style / "pack" / d["template"]).exists():
+                miss.append(f"composition {d['template']} for {d['id']} missing")
+        if not sj.get("devices"):
+            miss.append("style.json lists no device: a style pack with no device is not a style pack - add them by hand from the sheets")
+    have = {d["id"] for d in (sj or {}).get("devices", [])}
+    for i, gs in inv_state(st)[4]["device"].items():
+        if i not in have:
+            miss.append(f"labelled device {i} ({', '.join(gs[:4])}) has no composition in style.json: pack init / pack sync")
+    return miss, [f"{S}/analyze.py pack init {P(st, 'reap')} --out {style}",
+                  f"(pack already made) {S}/analyze.py pack sync {style} --reap {P(st, 'reap')}   # adds labelled devices, keeps your work"]
+
+
+def c_spec(st):
+    style = P(st, "style")
+    sm = style / "STYLE.md"
+    t = read(sm)
+    miss = []
+    if not t:
+        miss.append(f"{sm} missing")
+    else:
+        n = t.count("TODO")
+        if n:
+            miss.append(f"STYLE.md still has {n} TODO")
+        if not re.search(r"^#+\s*.*feasibility", t, re.I | re.M):
+            miss.append("STYLE.md has no Feasibility section (references/feasibility.md: tier per device, substitutes)")
+        ids, _ = devices_of(st)
+        for i in ids:
+            if not re.search(rf"^###\s+{re.escape(i)}\b", t, re.M):
+                miss.append(f"STYLE.md has no section for device {i}")
+    sj = read(style / "style.json")
+    if "TODO" in sj:
+        miss.append("style.json still has TODO (fonts, triggers)")
+    if not st.get("confirmed", {}).get("spec"):
+        miss.append("the user has not been told the feasibility: tell them, then `run.py confirm spec --how \"...\"`")
+    return miss, [f"fill {sm} from references/style-spec-template.md + references/feasibility.md",
+                  "tell the user which devices match, which are substitutes, which cannot be made",
+                  f"{S}/run.py confirm spec --how \"told the user in chat: ...\""]
+
+
+def hf_check(pack):
+    if not shutil.which("npx"):
+        return "npx missing: cannot check the pack"
+    try:
+        r = subprocess.run("npx hyperframes check --json", shell=True, cwd=str(pack), capture_output=True, text=True,
+                           timeout=240)
+    except subprocess.TimeoutExpired:
+        return "npx hyperframes check timed out"
+    try:
+        rep = json.loads(r.stdout[r.stdout.index("{"):])
+    except Exception:
+        rep = None
+    if r.returncode != 0 or (rep is not None and not rep.get("ok", False)):
+        errs = []
+        for part in ("lint", "runtime", "layout"):
+            for f in ((rep or {}).get(part) or {}).get("findings", []):
+                if f.get("severity") == "error":
+                    errs.append(f"{part}: {f.get('selector', '')} {f.get('message', '')[:100]}")
+        tail = errs[:5] or (r.stdout + r.stderr).strip().splitlines()[-6:]
+        return "npx hyperframes check failed: " + " | ".join(tail)
+    return None
+
+
+def c_rebuild(st):
+    style = P(st, "style")
+    pack = style / "pack"
+    sj = jload(style / "style.json") or {}
+    miss = []
+    comps = [pack / d["template"] for d in sj.get("devices", [])]
+    have = {d["id"] for d in sj.get("devices", [])}
+    for i in devices_of(st)[0]:
+        if i not in have:
+            miss.append(f"device {i} has no composition yet (labelled in the inventory, not in style.json: pack sync)")
+    if not sj.get("devices") and not miss:
+        miss.append("no device composition at all (style.json lists none)")
+    for f in comps:
+        t = read(f)
+        if not t:
+            miss.append(f"{f.name} missing")
+        elif any(p in t for p in PLACEHOLDER):
+            miss.append(f"{f.name} is still the generated placeholder: rebuild it until it looks like ref/{f.stem.split('_')[0].upper()}.jpg")
+    if comps and not miss:
+        key = hashlib.sha1(b"".join(read(f).encode() for f in comps)).hexdigest()
+        cache = st.setdefault("cache", {})
+        if cache.get("hfcheck") != key:
+            err = hf_check(pack)
+            if err:
+                miss.append(err)
+            else:
+                cache["hfcheck"] = key
+    return miss, [f"rewrite every {pack}/compositions/*.html from its ref/<id>.jpg (layout, colours, font, entrance/hold/exit)",
+                  f"cd {pack} && npx hyperframes check --json"]
+
+
+def c_reel(st):
+    style = P(st, "style")
+    pack = style / "pack"
+    comps = list((pack / "compositions").glob("*.html"))
+    last_edit = newest(comps + [pack / "index.html", pack / "theme.css"])
+    renders = sorted((pack / "renders").glob("*.mp4"), key=mtime) if (pack / "renders").exists() else []
+    snaps = P(st, "style") / "snapshots"
+    snap_imgs = [p for p in snaps.glob("*") if p.suffix.lower() in (".jpg", ".png")] if snaps.exists() else []
+    ids, _ = devices_of(st)
+    miss = []
+    if renders and mtime(renders[-1]) >= last_edit:
+        d = duration(renders[-1])
+        if not d or d < 1:
+            miss.append(f"{renders[-1].name} is not a playable video")
+    elif snap_imgs and len(snap_imgs) >= len(ids) and min(mtime(p) for p in snap_imgs) >= last_edit:
+        pass
+    else:
+        miss.append("no demo reel render newer than the last composition edit "
+                    f"({pack / 'renders'}/reel.mp4, or one snapshot still per device in {snaps})")
+    if not any(style.glob("*reel*.jpg")):
+        miss.append(f"no reel sheet: {S}/analyze.py reel <render> --out {style / 'reel_sheet.jpg'} - then LOOK at it")
+    return miss, [f"npx hyperframes render {pack} -o {pack / 'renders' / 'reel.mp4'}  (on the render host)",
+                  f"{S}/analyze.py reel {pack / 'renders' / 'reel.mp4'} --out {style / 'reel_sheet.jpg'}"]
+
+
+def c_compare(st):
+    style = P(st, "style")
+    ids, _ = devices_of(st)
+    miss = []
+    reel_t = newest(list((style / "pack" / "renders").glob("*.mp4")) if (style / "pack" / "renders").exists() else [])
+    for i in ids:
+        cj = style / "compare" / f"{i}.jpg"
+        if not cj.exists():
+            miss.append(f"compare/{i}.jpg missing (pack sheet)")
+        elif reel_t and mtime(cj) < reel_t - 1:
+            miss.append(f"compare/{i}.jpg is older than the last reel render")
+    cm = style / "COMPARE.md"
+    t = read(cm)
+    if not t:
+        miss.append(f"{cm} missing: two rounds, each device judged on its side-by-side sheet")
+    else:
+        heads = re.findall(r"^##\s+Round\s+(\d+)", t, re.M | re.I)
+        if len(set(heads)) < 2:
+            miss.append("COMPARE.md needs `## Round 1` and `## Round 2` (fix the biggest difference, re-render, compare again)")
+        for n in sorted(set(heads))[:2]:
+            m = re.search(rf"^##\s+Round\s+{n}\b(.*?)(?=^##\s|\Z)", t, re.M | re.S | re.I)
+            body = (m.group(1) if m else "").lower()
+            for i in ids:
+                line = next((l for l in body.splitlines() if re.search(rf"\b{re.escape(i.lower())}\b", l)), None)
+                if not line:
+                    miss.append(f"COMPARE.md round {n}: device {i} not judged")
+                elif not any(w in line for w in VERDICT_WORDS):
+                    miss.append(f"COMPARE.md round {n} {i}: no verdict (match / close / different)")
+    return miss, [f"{S}/analyze.py pack sheet {style} --frames <stills of the reel, one per device>",
+                  f"{S}/analyze.py pair <ref frames> <reel render> --out {style / 'pair.jpg'}",
+                  f"write {cm}: ## Round 1, fix, re-render, ## Round 2"]
+
+
+def c_done_gate(st):
+    style, reap = P(st, "style"), P(st, "reap")
+    args = [PY, str(SCRIPTS / "analyze.py"), "done", str(style), "--reap", str(reap)]
+    snaps = style / "snapshots"
+    if not (style / "pack" / "renders").exists() and snaps.exists():
+        args += ["--snapshots", str(snaps)]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=300)
+    if r.returncode == 0:
+        return [], []
+    lines = [l.strip("- ").strip() for l in (r.stdout + r.stderr).splitlines() if l.strip().startswith("-")]
+    return lines or ["analyze.py done failed: " + (r.stdout + r.stderr).strip()[-300:]], [" ".join(args[1:])]
+
+
+# ---- film
+def c_intake(st):
+    miss = [f"{k} not recorded (start --{k} ...)" for k in ("ref", "content", "output") if not st.get(k)]
+    return miss, [f"{S}/run.py start --dir {st['dir']} --job film --ref ... --content ... --output 16:9,8min"]
+
+
+def c_analyse(st):
+    reap = P(st, "reap")
+    cands = [reap / "merged.json", Path(st["dir"]) / "analysis" / "merged.json"] + list((Path(st["dir"]) / "analysis").glob("*/analysis.json"))
+    if any(p.exists() for p in cands):
+        return [], []
+    return ["no measured analysis (reap/merged.json or analysis/*/analysis.json)"], \
+        [f"{S}/analyze.py channel all URL --out {reap}", f"{S}/analyze.py REF.mp4 --out {st['dir']}/analysis/<id>"]
+
+
+def c_film_spec(st):
+    sm = next((p for p in (Path(st["dir"]) / "STYLE.md", P(st, "style") / "STYLE.md") if p.exists()), None)
+    miss = []
+    if not sm:
+        miss.append("STYLE.md missing")
+    else:
+        t = read(sm)
+        if "TODO" in t:
+            miss.append(f"{sm.name} still has TODO")
+        if not re.search(r"feasibility", t, re.I):
+            miss.append("STYLE.md has no Feasibility table")
+        bd = read(P(st, "style") / "BREAKDOWN.md") + read(Path(st["dir"]) / "BREAKDOWN.md")
+        for i in inv_state(st)[4]["device"]:
+            if not re.search(rf"^###\s+{re.escape(i)}\b", t + "\n" + bd, re.M):
+                miss.append(f"labelled device {i}: no `### {i}` section in STYLE.md / BREAKDOWN.md")
+    if not st.get("confirmed", {}).get("spec"):
+        miss.append("the user has not been told the feasibility: `run.py confirm spec --how ...`")
+    return miss, ["references/style-spec-template.md, references/feasibility.md", f"{S}/run.py confirm spec --how \"...\""]
+
+
+def c_plan(st):
+    b = P(st, "build")
+    miss = []
+    if not any((b / n).exists() for n in ("words.json", "transcript.json")):
+        miss.append(f"no word timings in {b} (words.json / transcript.json)")
+    for n in ("plan.json", "timeline.json"):
+        if not (b / n).exists():
+            miss.append(f"{b / n} missing")
+    return miss, [f"{S}/analyze.py VOICE --transcribe", f"{S}/build_timeline.py ...", f"{S}/analyze.py camera plan ..."]
+
+
+def c_sourcing(st):
+    d, b = Path(st["dir"]), P(st, "build")
+    miss = []
+    cr = d / "CREDITS.md"
+    if not cr.exists() or len(read(cr).strip().splitlines()) < 3:
+        miss.append("CREDITS.md missing or empty")
+    if not any((b / n).exists() for n in ("selection.json", "picks.json")):
+        miss.append(f"no picks ({b}/selection.json)")
+    return miss, [f"{S}/source.py library / cut / verdicts / real / stock / vision / pick"]
+
+
+def c_build(st):
+    pr = P(st, "project")
+    rep = jload(pr / "build_report.json")
+    miss = []
+    if rep is None:
+        miss.append(f"{pr / 'build_report.json'} missing (hf_build.py)")
+    elif rep.get("blocking"):
+        miss.append(f"build_report.json has blockers: {', '.join(list(rep['blocking'])[:6])}")
+    if not (pr / "parts.json").exists() and not (pr / "index.html").exists():
+        miss.append("no built project (parts.json / index.html)")
+    return miss, [f"{S}/hf_build.py ...  (exit 0 = no blocker)"]
+
+
+def parts_of(st):
+    pr = P(st, "project")
+    pj = jload(pr / "parts.json")
+    if pj and pj.get("parts"):
+        return [pr / f"part{i + 1}.html" for i in range(len(pj["parts"]))]
+    return [pr / "index.html"]
+
+
+def c_audit(st):
+    rows = dismissed(st)
+    au = P(st, "audit")
+    miss = []
+    parts = parts_of(st)
+    for i, ph in enumerate(parts, 1):
+        md = next((p for p in (au / f"part{i}" / "FINISH_AUDIT.md", au / "FINISH_AUDIT.md") if p.exists()), None)
+        if not md:
+            miss.append(f"no audit for {ph.name} ({au}/part{i}/FINISH_AUDIT.md)")
+            continue
+        if mtime(md) < mtime(ph):
+            miss.append(f"{ph.name} changed after its audit: audit it again")
+        for line in read(md).splitlines():
+            m = re.match(r"^\|\s*(B\d+)\s*\|\s*([\d:.]+)\s*\|\s*([\w-]+)\s*\|", line)
+            if m:
+                ok = is_dismissed(rows, m.group(3), tag=f"part{i} {m.group(1)}")
+                if ok is None:
+                    miss.append(f"part{i} {m.group(1)} {m.group(3)} at {m.group(2)}: fix it, or dismiss it in review/DISMISSED.md "
+                                f"as `- part{i} {m.group(1)} {m.group(3)}: why (image looked at)`")
+                elif not ok:
+                    miss.append(f"part{i} {m.group(1)}: the dismissal names no existing image - look at the frame and cite it")
+    return miss, [f"{S}/qa_gate.py audit {P(st, 'project')} --out {au} [--part N]  (on the render host)"]
+
+
+def c_render(st):
+    f = P(st, "final")
+    miss = []
+    if not f.exists():
+        return [f"{f} missing"], ["render the parts on the render host, then finish_film.py"]
+    if mtime(f) < newest(parts_of(st)):
+        miss.append("the film is older than the project: re-render")
+    tl = jload(P(st, "project") / "timeline.json") or jload(P(st, "build") / "timeline.json") or {}
+    want = tl.get("duration") or tl.get("total") or (tl.get("meta") or {}).get("duration")
+    got = duration(f)
+    if got is None:
+        miss.append(f"{f.name} is not playable")
+    elif want and abs(float(want) - got) > 0.2:
+        miss.append(f"{f.name} is {got:.2f} s, the timeline is {float(want):.2f} s")
+    return miss, ["finish_film.py ..."]
+
+
+def c_gate(st):
+    q, f = P(st, "qa"), P(st, "final")
+    j = jload(q)
+    if not j:
+        return [f"{q} missing"], [f"{S}/qa_gate.py {f} --project {P(st, 'project')} --timeline ... --voice ... --music ..."]
+    miss = []
+    if mtime(q) < mtime(f):
+        miss.append("qa_gate.json is older than the film: run the gate again")
+    if not j.get("complete", True) or j.get("errors"):
+        miss.append(f"the gate did not complete: {j.get('errors')}")
+    rows = dismissed(st)
+    for c in j.get("checks", []):
+        if not c.get("blocker") or not c.get("count"):
+            continue
+        for h in c.get("hits", []):
+            t = h.get("t") if isinstance(h, dict) else h
+            ok = is_dismissed(rows, c["check"], t=float(t) if t is not None else None)
+            if ok is None:
+                miss.append(f"{c['check']} at {float(t):.2f} s: fix it in the builder, or dismiss it in review/DISMISSED.md "
+                            f"as `- {c['check']} {float(t):.2f}: why (image looked at)`")
+            elif not ok:
+                miss.append(f"{c['check']} at {float(t):.2f}: the dismissal names no existing image")
+    return miss, ["look at every hit (frames around it), fix the real ones in the builder, dismiss the false ones with evidence"]
+
+
+def c_byeye(st):
+    rv, q = P(st, "review"), P(st, "qa")
+    by = rv / "BYEYE.md"
+    t = read(by)
+    miss = []
+    if not t:
+        return [f"{by} missing: the by-eye pass of references/editing-qa.md"], ["view every cut sheet, the shot sheet, part starts; listen"]
+    if mtime(by) < mtime(P(st, "final")):
+        miss.append("BYEYE.md is older than the film")
+    sheets = sorted((q.parent / "cut_strips").glob("*.jpg")) if (q.parent / "cut_strips").exists() else []
+    for s in sheets:
+        if s.name not in t and s.stem not in t:
+            miss.append(f"BYEYE.md does not mention {s.name}: view it")
+    if not re.search(r"^##\s*Findings", t, re.M | re.I):
+        miss.append("BYEYE.md has no `## Findings` section")
+    for line in t.splitlines():
+        if re.search(r"\bOPEN\b", line):
+            miss.append(f"open finding: {line.strip()[:120]}")
+    return miss, [f"write {by}"]
+
+
+def c_deliver(st):
+    d = Path(st["dir"])
+    need = [P(st, "final"), d / "CREDITS.md"]
+    miss = [f"{p} missing" for p in need if not p.exists()]
+    if not any(p.exists() for p in (d / "STYLE.md", P(st, "style") / "STYLE.md")):
+        miss.append("STYLE.md missing")
+    return miss, []
+
+
+STEPS = {
+    "pack": [("setup", "Setup: tools present", c_setup),
+             ("reference", "Reference: 2-3 videos fetched (windows)", c_reference),
+             ("sweep", "Sweep: 8+ whole videos at low resolution (most watched + picks)", c_sweep),
+             ("measure", "Measure: analysis, devices, CHANNEL_STYLE.md", c_measure),
+             ("inventory", "Inventory: every group of moments labelled (LABELS.md)", c_inventory),
+             ("pack-init", "Style pack generated (style.json, reel, one composition per device)", c_pack_init),
+             ("look", "Look: every device zoomed and described in BREAKDOWN.md", c_look),
+             ("categories", "Categories: every catalogue category answered, camera / type / sound as pack outputs", c_categories),
+             ("spec", "Spec: STYLE.md complete + feasibility told to the user", c_spec),
+             ("rebuild", "Rebuild: every device composition rewritten, hyperframes check passes", c_rebuild),
+             ("reel", "Demo reel rendered after the last edit + reel sheet", c_reel),
+             ("compare", "Compare: side-by-side per device, two rounds in COMPARE.md", c_compare),
+             ("done-gate", "Final gate: analyze.py done passes", c_done_gate)],
+    "film": [("setup", "Setup: tools present", c_setup),
+             ("intake", "Intake: reference, content, output recorded", c_intake),
+             ("analyse", "Analyse the reference (measured)", c_analyse),
+             ("sweep", "Sweep: the reference videos whole at low resolution", c_sweep),
+             ("inventory", "Inventory: every group of moments labelled (LABELS.md)", c_inventory),
+             ("categories", "Categories: every catalogue category answered, camera / type / sound as concrete outputs", c_categories),
+             ("spec", "Spec: STYLE.md + feasibility told to the user", c_film_spec),
+             ("plan", "Script, voice-over word timings, plan, timeline", c_plan),
+             ("sourcing", "Sourcing: picks + CREDITS.md", c_sourcing),
+             ("build", "Build: hf_build with no blocker", c_build),
+             ("audit", "Pre-render audit: every part, every blocker fixed or dismissed with evidence", c_audit),
+             ("render", "Render: final film, newer than the project, right length", c_render),
+             ("gate", "Post-render gate: every blocker fixed or dismissed with evidence", c_gate),
+             ("byeye", "By-eye review: every cut sheet viewed, no open finding", c_byeye),
+             ("deliver", "Deliver: film, STYLE.md, CREDITS.md", c_deliver)],
+}
+
+
+# ----------------------------------------------------------------------------------------------------------- commands
+def evaluate(st):
+    res, blocked = [], False
+    for key, title, fn in STEPS[st["job"]]:
+        w = st.get("waived", {}).get(key)
+        try:
+            miss, todo = fn(st)
+        except Exception as e:      # a check that crashes is an open step, never a pass
+            miss, todo = [f"check crashed: {type(e).__name__}: {e}"], []
+        state = "DONE" if not miss else ("WAIVED" if w else "OPEN")
+        if state == "DONE" and blocked:
+            state = "DONE*"
+        if state == "OPEN":
+            blocked = True
+        res.append((key, title, state, miss, todo, w))
+    return res
+
+
+def show(st, res, verbose_key=None):
+    print(f"job: {st['job']}  dir: {st['dir']}  ref: {st.get('ref')}")
+    print(f"S={SCRIPTS.as_posix()}")
+    mark = {"DONE": "[x]", "DONE*": "[x]", "OPEN": "[ ]", "WAIVED": "[~]"}
+    first_open = next((r for r in res if r[2] == "OPEN"), None)
+    for i, (key, title, state, miss, todo, w) in enumerate(res, 1):
+        tail = "  (passes, but an earlier step is open)" if state == "DONE*" else ""
+        tail += f"  (waived - user said: \"{w}\")" if state == "WAIVED" else ""
+        print(f"{mark[state]} {i:2d}. {key:<10} {title}{tail}")
+    print()
+    target = next((r for r in res if r[0] == verbose_key), None) if verbose_key else first_open
+    if target:
+        key, title, state, miss, todo, _ = target
+        print(f"{'NEXT' if target is first_open else 'STEP'}: {key} - {title}  [{state}]")
+        for m in miss[:60]:
+            print(f"  missing: {m}")
+        if len(miss) > 60:
+            print(f"  ... and {len(miss) - 60} more (run.py check {key})")
+        for t in todo:
+            print(f"  run: {t}")
+        print("\nDo this step, then run `run.py status` again. You are not done until `run.py finish` prints FINISHED.")
+    else:
+        print("Every step is DONE. Run `run.py finish`.")
+
+
+def cmd_start(a):
+    d = Path(a.dir)
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "RUN.json"
+    st = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    if st and a.job and st.get("job") != a.job:
+        sys.exit(f"{p} is a {st['job']} job; use another --dir for a {a.job} job")
+    st.setdefault("created", dt.datetime.now().isoformat(timespec="seconds"))
+    st.update({"dir": str(d.resolve()), "job": a.job or st.get("job") or "film"})
+    st.setdefault("paths", dict(DEFAULT_PATHS))
+    for k in ("ref", "content", "output"):
+        if getattr(a, k):
+            st[k] = getattr(a, k)
+    for kv in a.set or []:
+        k, _, v = kv.partition("=")
+        if k not in DEFAULT_PATHS:
+            sys.exit(f"unknown path {k}: one of {', '.join(DEFAULT_PATHS)}")
+        st["paths"][k] = v
+    save(d, st)
+    print(f"{p} written. Paths: " + ", ".join(f"{k}={v}" for k, v in st["paths"].items()))
+    show(st, evaluate(st))
+
+
+def cmd_status(a):
+    st = load(a.dir)
+    res = evaluate(st)
+    save(a.dir, st)
+    show(st, res, getattr(a, "step", None))
+
+
+def cmd_confirm(a):
+    st = load(a.dir)
+    st.setdefault("confirmed", {})[a.step] = {"how": a.how, "at": dt.datetime.now().isoformat(timespec="seconds")}
+    save(a.dir, st)
+    print(f"confirmed {a.step}: {a.how}")
+
+
+def cmd_waive(a):
+    st = load(a.dir)
+    keys = [k for k, _, _ in STEPS[st["job"]]]
+    if a.step not in keys:
+        sys.exit(f"unknown step {a.step}: {', '.join(keys)}")
+    if a.step in ("setup", "done-gate", "gate", "audit", "render"):
+        sys.exit(f"{a.step} cannot be waived: it is what proves the result works")
+    if len(a.user_said.split()) < 3:
+        sys.exit("quote the user's own words (what they said that allows skipping this step)")
+    st.setdefault("waived", {})[a.step] = a.user_said
+    save(a.dir, st)
+    print(f"waived {a.step}. It shows as [~] in every status and in RUN_REPORT.md, with the user's words.")
+
+
+def cmd_finish(a):
+    st = load(a.dir)
+    res = evaluate(st)
+    save(a.dir, st)
+    open_ = [r for r in res if r[2] == "OPEN"]
+    lines = [f"# Run report: {st['job']} job", "", f"- folder: `{st['dir']}`", f"- reference: {st.get('ref')}",
+             f"- checked: {dt.datetime.now().isoformat(timespec='seconds')}", "", "| # | step | state |", "|---|---|---|"]
+    for i, (key, title, state, miss, _, w) in enumerate(res, 1):
+        lines.append(f"| {i} | {title} | {state.rstrip('*')}{' - user said: ' + w if w else ''} |")
+    if open_:
+        lines += ["", "## Not finished", ""] + [f"- **{k}**: " + "; ".join(m[:3]) for k, _, _, m, _, _ in open_]
+    (Path(a.dir) / "RUN_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    show(st, res)
+    if open_:
+        print(f"\nNOT FINISHED: {len(open_)} step(s) open. Do not tell the user the job is done. "
+              "If you must stop, paste this status to the user and say what is left.")
+        sys.exit(1)
+    print(f"\nFINISHED. RUN_REPORT.md written. Paste the checklist above in your reply to the user.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("start")
+    s.add_argument("--dir", required=True)
+    s.add_argument("--job", choices=["pack", "film"])
+    s.add_argument("--ref")
+    s.add_argument("--content")
+    s.add_argument("--output")
+    s.add_argument("--set", action="append", metavar="KEY=PATH")
+    for name in ("status", "finish"):
+        x = sub.add_parser(name)
+        x.add_argument("--dir", default=".")
+    c = sub.add_parser("check")
+    c.add_argument("step")
+    c.add_argument("--dir", default=".")
+    f = sub.add_parser("confirm")
+    f.add_argument("step")
+    f.add_argument("--how", required=True)
+    f.add_argument("--dir", default=".")
+    w = sub.add_parser("waive")
+    w.add_argument("step")
+    w.add_argument("--user-said", required=True)
+    w.add_argument("--dir", default=".")
+    a = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+    {"start": cmd_start, "status": cmd_status, "check": cmd_status, "finish": cmd_finish,
+     "confirm": cmd_confirm, "waive": cmd_waive}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

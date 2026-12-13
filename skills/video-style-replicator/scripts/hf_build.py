@@ -25,7 +25,9 @@ TIMELINE.json  build_timeline.py's output (shots with start / end / line / line_
   template     a style-pack device: "template": "D03.html" (in --templates), "vars": {...} (its data-var-* values),
                "texts": [{"text", "start", "end", "kind"}] for the read-time check
   any shot     "move": a word (zoom_in, pan_left, hold) or a analyze.py camera record; "device" + "look" (the repeat rule
-               counts them); "sfx": false (no cue); "same_topic_next"
+               counts them; the look is written as classes on the shot and its background layer - "date-paper" ->
+               .look-date-paper .look-date .look-paper - so give every look a real rule in --css: another ground,
+               colour or layout, never a label alone); "sfx": false (no cue); "same_topic_next"
 SELECTION     {"<shot id>": {"a": CLIP, "b": CLIP (a second clip of the same subject, for the split cut), "bg": CLIP}}
   CLIP        {"file": "clips/x.mp4" (relative to SEL.json), "kind": "video" | "photo", "in": 0.3 (preferred in-point),
                "source": "the ORIGINAL video's id or URL" (repeats are counted on it), "source_in": s of the original at
@@ -159,6 +161,12 @@ GUARD_CSS = """/* hf_build guard: text boxes never clip letters (gate row 7) */
 
 
 # ------------------------------------------------------------------------------------------------------ utilities
+def look_cls(look):
+    """a shot's "look" as CSS classes: "date-paper" -> "look-date-paper look-date look-paper" (style each part)"""
+    parts = [p for p in re.split(r"[^a-z0-9]+", str(look).lower()) if p]
+    return " ".join(["look-" + "-".join(parts)] + ["look-" + p for p in parts if len(parts) > 1])
+
+
 def low_priority():
     lower_self()
 
@@ -388,7 +396,9 @@ class Builder:
                 if not p or not p.get("file"):
                     return None
                 f = (broll / p["file"]).resolve()
-                if clips is not None and (clips / (f.stem + ".mp4")).exists():
+                if clips is not None and (clips / f"{f.parent.name}_{f.stem}.mp4").exists():
+                    f = clips / f"{f.parent.name}_{f.stem}.mp4"         # normalize_clips.py: a stem shared by 2 folders
+                elif clips is not None and (clips / (f.stem + ".mp4")).exists():
                     f = clips / (f.stem + ".mp4")
                 if not f.exists():
                     return None
@@ -934,6 +944,8 @@ class Builder:
     def shot_div(self, s, inner, cls="shot", a=None, b=None, track=1):
         a = s["start"] if a is None else a
         b = s["end"] if b is None else b
+        if s.get("look"):                                   # the look is a CSS variant: .look-<name> in --css
+            cls += " " + look_cls(s["look"])
         self.html.append(f'<div id="{s["id"]}x{len(self.html)}" class="clip {cls}" data-start="{self.T_(a)}" '
                          f'data-duration="{round(b - a + self.OVL, 3)}" data-track-index="{track}" style="z-index:{self.nz()}">'
                          f'{inner}</div>')
@@ -1023,6 +1035,8 @@ class Builder:
         if not pc:
             return None
         vid = f"{s['id']}g"
+        if s.get("look"):
+            cls += " " + look_cls(s["look"])
         med = self.media(pc, vid, cls)
         self.camera(s, [(f"#{vid}w", ["main", "shake"], None)], pc["a"], pc["b"], media=med, sid=vid, piece=pc)
         return vid
@@ -1358,6 +1372,10 @@ class Builder:
                 if pc.get("clip"):
                     offi[pc["clip"].get("source")] = offi.get(pc["clip"].get("source")) or bool(pc["clip"].get("official"))
         for src, us in self.used.items():
+            if str(src).startswith("own:"):
+                # our own designed ground (a starfield behind every polaroid), not footage: the device repeat rule
+                # below governs it, the footage rules (one window, 3 uses, 90 s) do not (real-test 2026-12-13)
+                continue
             us = sorted(us, key=lambda u: u[2])
             for x in range(len(us)):
                 for y in range(x + 1, len(us)):

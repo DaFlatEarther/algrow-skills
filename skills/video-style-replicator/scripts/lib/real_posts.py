@@ -354,10 +354,15 @@ def main():
                                                            "likes", "replies", "url", "video", "video_title", "official")}})
         (out / sid / "posts.json").write_text(json.dumps({"posts": posts, "notes": notes}, indent=1, ensure_ascii=False),
                                               encoding="utf-8")
-        m = manifest.setdefault(sid, {"line": s.get("line"), "queries": [], "candidates": [], "rejected": []})
-        m["candidates"] = [c for c in m.get("candidates", []) if c.get("kind") != "post"] + entries
-        m["posts_notes"] = notes
-        mpath.write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
+        def upd(prev):
+            m = {"line": s.get("line"), "queries": [], "candidates": [], "rejected": [], **prev}
+            m["candidates"] = [c for c in m.get("candidates", []) if c.get("kind") != "post"] + entries
+            m["posts_notes"] = notes
+            return m
+        import manifest_io  # noqa: E402  (scripts/lib)
+        fresh = manifest_io.update(mpath, sid, upd)            # re-read + locked: other runs write this file too
+        manifest.clear()
+        manifest.update(fresh)
         print(f"  {sid}: {len(entries)} cards ({', '.join(sorted({e['provider'] for e in entries}))})"
               + (f"  notes: {'; '.join(notes)}" if notes else ""))
 

@@ -1,6 +1,40 @@
 # Device catalog: what to look for on the frames
 
-A **device** is a visual element that repeats with a rule. Go through this list on the contact sheets, then study each device you find with a dense strip (`analyze.py frames --fps 12`, or `--fps 24` for fast ones). Count every instance; a device seen once is not a rule.
+A **device** is a visual element that repeats with a rule. Go through this list on the inventory sheets (`reap/inventory/`), then study each device you find with a dense strip (`analyze.py frames --fps 12`, or `--fps 24` for fast ones) on a sharp clip (`analyze.py channel clip VIDEO_ID@MM:SS`). Count every instance. A device seen once in the sweep is still listed: label it `one-off: why` only when it is clearly content (a logo of the video's subject), not when it is just rare.
+
+## The category checklist (`inventory/CATEGORIES.md`, checked by run.py)
+
+Every key below gets an `answer:` line: `yes | VIDEO_ID@MM:SS, ... | device ID` or `no | what you looked at`. Camera answers name `preset ID` (style/camera.json), typography `role NAME` (style.json type_roles + theme.css `--font-NAME`), sound `sfx ID` (style/sfx_map.json + its music_bed). The list lives in `scripts/lib/inventory_labels.py`.
+
+| key | what | where it shows in the inventory |
+|---|---|---|
+| counters | subscriber / view / like / money / date numbers that tick or roll | `tick` groups, categories/counters.jpg |
+| charts | bar / line / pie charts that grow, stat cards, rankings, tables | categories/charts.jpg, `anim` groups |
+| platform_ui | YouTube page / player / channel / comments, X, Reddit, Discord, TikTok, app and site screens, notifications | categories/platform_ui.jpg |
+| comments | comments, messages, reviews as cards (stacked, popping, torn) | `pop` groups, categories/comments.jpg |
+| search | a search bar typed into, results appearing, a cursor clicking | `tick` groups, categories/search.jpg |
+| documents | articles, PDFs, terms, chat logs scrolled, zoomed or highlighted | `move` tilt/scroll groups, categories/documents.jpg |
+| highlights | highlighter sweeps, underlines, progressive word highlight | `anim` groups, categories/highlights.jpg |
+| arrows_boxes | arrows, boxes, circles, scribbles drawn or popped over pictures | `pop` / `anim` groups |
+| diagrams | nodes and lines, connection maps, family trees, flow charts, timelines | categories/diagrams.jpg |
+| maps | flat / 3D maps, pins, routes, zoom to a place | categories/maps.jpg |
+| screenshots_3d | floating screenshots / cards / photos in 3D: tilted, rotating, stacked, with shadow | `move` rotate groups, categories/screenshots_3d.jpg |
+| comparisons | split screen, side by side, before / after, versus | categories/comparisons.jpg |
+| titles | chapter cards, date titles, place / name titles, glitch titles | `fx` rgb split groups, categories/titles.jpg |
+| kinetic_text | words with the voice, quotes, lower thirds, labels, name tags | `pop` groups, categories/kinetic_text.jpg |
+| people | face-cam, interview / call frames, avatars, profile pictures, cut-outs | categories/people.jpg |
+| framing | TV / phone / monitor mock-ups, borders, rounded cards, blurred-copy fill, picture-in-picture | categories/framing.jpg |
+| game_footage | game or screen-recording footage and its treatment | categories/game_footage.jpg |
+| transitions_paper | torn / ripped paper, page turns, paper textures, stickers | `transition` groups, categories/transitions_paper.jpg |
+| transitions_other | whip, zoom-through, slide, push, wipe, shape mask, flash, dip, dissolve, glitch cut | `transition` + `burst` groups |
+| screen_fx | CRT / old TV, VHS, glitch, RGB split, static, scanlines, film burn, shake, blur, colour flash | `fx` + `burst` groups, categories/screen_fx.jpg |
+| overlays | grain, dust, paper / film texture, light leaks, vignette, edge blur | shot groups, `analyze.py look` |
+| segments | intro sting, subscribe / like reminder, sponsor read, end card, outro | categories/segments.jpg, first / last minutes |
+| camera | push, pull, pan, tilt / scroll, rotate / 3D orbit, shake, whip, punch-in (on footage AND graphics) | `move` groups -> `preset` labels |
+| typography | per role: titles, chapter cards, captions, labels, quotes, numbers, UI text | 720p clips (`channel clip`), `analyze.py text font` |
+| sound | SFX kinds (whoosh, pop, click, boom, riser, typing, glitch, paper) and what they land on; the music bed | `sound` groups -> `sfx` labels, `analyze.py sound` |
+
+The sections below say what to measure on each.
 
 For each device, write down: **trigger** (what in the script calls it), **count / frequency**, **enter / hold / exit** in frames, **easing** (big jumps early = ease-out, late = ease-in, overshoot = back / elastic), **position** (as % of the frame), **size** (as % of frame height), **colours** (hex sampled from a frame), **font** (closest Google Font, weight, case), **sound** (whoosh, pop, click on entry?).
 

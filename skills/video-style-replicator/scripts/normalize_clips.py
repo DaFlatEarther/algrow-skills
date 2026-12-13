@@ -66,6 +66,14 @@ MIN_REAL_FPS = 15.0               # under this real rate a conform cannot save i
 MOVING = 0.6                      # median 64x36 frame difference under this: too still to judge
 BAR_AREA = 0.94                   # crop bars only when the real picture is under this share of the frame
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
+# stems shared by two inputs (source.py stock names its files <provider>_<n>.mp4 in EVERY line's folder): those clips
+# are written as <folder>_<stem>.mp4, so s005/mixkit_1.mp4 and s006/mixkit_1.mp4 no longer overwrite each other.
+# hf_build.py --clips looks for <folder>_<stem>.mp4 first.
+DUP_STEMS = set()
+
+
+def out_stem(src):
+    return f"{src.parent.name}_{src.stem}" if src.stem in DUP_STEMS else src.stem
 try:                              # the skill's shared priority helper (scripts/lib); alone on a bare host: nice
     from priority import apply as lower_self, run as run_low
 except Exception:  # noqa: BLE001
@@ -192,9 +200,14 @@ def confirm_dups(path, prof, secs=6.0):
 
 
 # ---------------------------------------------------------------------------------------------------- 4. bars
-def _bands(g):
-    """rows / columns of flat dark band at each edge of a grey frame (h x w): (top, bottom, left, right)"""
-    flat = lambda a: a.mean() < 20 and a.std() < 4
+def _bands(g, loose=False):
+    """rows / columns of flat dark band at each edge of a grey frame (h x w): (top, bottom, left, right).
+    loose: a row >= 70 % near-black also counts - a trailer's letterbox often carries a channel bug or a hashtag in
+    white text ("Roku Original ... #FREERAYSHAWN"); detect_bars only trusts it when the band is static (below)"""
+    if loose:
+        flat = lambda a: (a < 24).mean() >= 0.7 and np.median(a) < 20
+    else:
+        flat = lambda a: a.mean() < 20 and a.std() < 4
     def run(lines):
         n = 0
         for r in lines:
@@ -211,6 +224,8 @@ def detect_bars(path, p, samples=7):
     W, H = 192, 108
     d = p["dur"] or 1.0
     votes_tb = votes_lr = 0
+    seen = []                                                   # (top, bot, left, right) of the frames that voted
+    loose = []                                                  # text-tolerant bands (top, bot) per frame
     for k in range(samples):
         t = d * (k + 0.5) / samples
         raw = sh(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1", "-vf",
@@ -219,20 +234,46 @@ def detect_bars(path, p, samples=7):
             continue
         g = np.frombuffer(raw[: W * H], np.uint8).reshape(H, W).astype(np.float32)
         top, bot, left, right = _bands(g)
+        seen.append((top, bot, left, right))
+        lt, lb, _, _ = _bands(g, loose=True)
+        loose.append((lt, lb, top, bot))
         if top >= 3 and bot >= 3 and abs(top - bot) <= 0.5 * max(top, bot) and top + bot < 0.8 * H:
             votes_tb += 1
         if left >= 4 and right >= 4 and abs(left - right) <= 0.5 * max(left, right) and left + right < 0.8 * W:
             votes_lr += 1
     if max(votes_tb, votes_lr) < 4:
+        # letterbox with text in it: the SAME text-tolerant band height on every sampled frame (bars do not move,
+        # a dark scene does), symmetric, >= 6 % of the height, and a strictly flat edge (>= 3 rows) at both ends
+        if (len(loose) == samples and len({(a, b) for a, b, _, _ in loose}) == 1 and loose[0][0] >= 6
+                and abs(loose[0][0] - loose[0][1]) <= 2 and all(st >= 3 and sb >= 3 for _, _, st, sb in loose)):
+            sy = p["h"] / float(H)
+            y0 = int(np.ceil(loose[0][0] * sy)) + 2
+            y1 = p["h"] - int(np.ceil(loose[0][1] * sy)) - 2
+            share = (y1 - y0) / float(p["h"])
+            if 0.5 <= share < BAR_AREA:
+                return {"w": p["w"] - p["w"] % 2, "h": (y1 - y0) - (y1 - y0) % 2, "x": 0, "y": y0,
+                        "share": round(share, 3), "text_in_bars": True}
         return None
     o = sh(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-an", "-vf", "fps=2,cropdetect=limit=24:round=2:reset=0",
             "-f", "null", "-"], text=True, errors="replace").stderr
     m = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", o)
-    if not m:
-        return None
-    w, h, x, y = map(int, m[-1])
+    w, h, x, y = map(int, m[-1]) if m else (p["w"], p["h"], 0, 0)
     share = (w * h) / float(p["w"] * p["h"] or 1)
+    if share >= BAR_AREA and seen:
+        # cropdetect counts text in the bars as picture: crop to the bands measured above instead (+ 2 px)
+        md = [float(np.median([s[i] for s in seen])) for i in range(4)]
+        sy, sx = p["h"] / float(H), p["w"] / float(W)
+        y0 = int(np.ceil(md[0] * sy)) + 2 if votes_tb >= 4 else 0
+        y1 = p["h"] - (int(np.ceil(md[1] * sy)) + 2 if votes_tb >= 4 else 0)
+        x0 = int(np.ceil(md[2] * sx)) + 2 if votes_lr >= 4 else 0
+        x1 = p["w"] - (int(np.ceil(md[3] * sx)) + 2 if votes_lr >= 4 else 0)
+        w, h, x, y = x1 - x0, y1 - y0, x0, y0
+        share = (w * h) / float(p["w"] * p["h"] or 1)
     if share >= BAR_AREA or w < 0.3 * p["w"] or h < 0.3 * p["h"]:
+        return None
+    if votes_tb >= 4 and votes_lr >= 4 and share < 0.5:
+        # dark on all four sides and under half the frame: a title or logo on black (a "punk'd" title card was cut
+        # to 738x380 and blown up 2.6x), not a letterbox / pillarbox
         return None
     if votes_tb < 4:                                            # only crop the axis the band test confirmed
         h, y = p["h"], 0
@@ -349,7 +390,7 @@ def process(src, a, W, H, fps, g, out, speeds, hdr_ok, old):
         rec.update(verdict="dropped", reason=warns[-1])
         return rec, True, f"DROP  {src.name}: {warns[-1]}"
     rec["filters"] = vf
-    dest = src.with_name(src.stem + ".__norm.mp4") if a.in_place else out / (src.stem + ".mp4")
+    dest = src.with_name(src.stem + ".__norm.mp4") if a.in_place else out / (out_stem(src) + ".mp4")
     if a.check_only:
         rec["verdict"] = "would conform" if acts else "ok"
     elif a.in_place and not acts:
@@ -432,6 +473,9 @@ def main():
     fps = a.fps
     g = int(round(fps))
     srcs = collect(a.inputs, a.recursive)
+    if not a.in_place:
+        from collections import Counter
+        DUP_STEMS.update(k for k, n in Counter(f.stem for f in srcs).items() if n > 1)
     out = Path(a.out) if a.out else (srcs[0].parent if srcs else Path("."))
     out.mkdir(parents=True, exist_ok=True)
     speeds = {}
@@ -452,7 +496,7 @@ def main():
             results.append((f, process(f, a, W, H, fps, g, out, speeds, hdr_ok, old)))
             print(results[-1][1][2], flush=True)
     for f, (rec, drop, line) in results:
-        report[f.name] = rec
+        report[out_stem(f) + f.suffix if not a.in_place else f.name] = rec
         dropped += drop
         if a.jobs > 1:
             print(line, flush=True)

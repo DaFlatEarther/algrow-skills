@@ -1,6 +1,17 @@
 # scripts/
 
-There are twelve entry points: run them as `python scripts/<entry>.py ...`.
+There are thirteen entry points: run them as `python scripts/<entry>.py ...`.
+
+**`run.py` drives every job.** It holds the checklist of a `pack` job (a style pack) or a `film` job and checks the
+files each step must leave behind. `run.py start`, then `run.py status` after every step. The job is finished only when
+`run.py finish` prints FINISHED. Its docstring (`run.py -h`) lists the evidence files it reads: inventory/LABELS.md,
+inventory/CATEGORIES.md, style/camera.json, style/sfx_map.json, style.json type_roles, BREAKDOWN.md, COMPARE.md,
+review/DISMISSED.md and review/BYEYE.md.
+
+Pack job steps: setup, reference, **sweep**, measure, **inventory** (every group labelled), pack-init (every labelled
+device has a composition), look (every device in BREAKDOWN.md), **categories** (every catalogue category answered;
+camera presets, font roles, SFX map), spec, rebuild, reel, compare, done-gate. The film job runs sweep, inventory and
+categories right after its analysis.
 
 **Priority.** Each entry point lowers its own CPU priority and that of every program it starts: below normal, with
 Windows efficiency-mode throttling off. Set `VSR_PRIORITY=idle|below|normal` to change it.
@@ -48,9 +59,9 @@ The step numbers are those of the SKILL.md pipeline:
 
 | Sub-command | What it does |
 |---|---|
-| `channel` | a channel link → picked videos, fetched windows, analysis, devices, `CHANNEL_STYLE.md` (`pick`, `fetch`, `analyze`, `devices`, `style`, `all`, `local`) |
+| `channel` | a channel link → picked videos, fetched windows, analysis, devices, `CHANNEL_STYLE.md` (`pick`, `fetch`, `analyze`, `devices`, `style`, `all`, `local`); the exhaustive pass: `sweep` (10 whole videos at 360p: 3 most watched + picks + bench), `inventory` (every shot and event, grouped → `LABELS.md`, `CATEGORIES.md`), `clip` (a 720p+ clip of any moment) |
 | `sheets` `seq` `zoom` `clips` `reel` `pair` `done` | study and finish tools for a style rebuild; `done` checks that no placeholder or reference media is left |
-| `pack` | the measured style → a HyperFrames style pack (`style.json`, `STYLE.md`, templates) |
+| `pack` | the measured style → a HyperFrames style pack (`style.json`, `STYLE.md`, templates, `camera.json`, `sfx_map.json`); `sync` adds devices labelled later |
 | `merge` | several `analysis.json` → one profile (mean and spread per metric) |
 | `events` | where things happen: cuts, pops, steps and holds as boxed regions, `timeline.png` |
 | `frames` | a dense frame strip around one moment |
@@ -128,6 +139,8 @@ A source's own frame rate (24/25 fps footage in a 30 fps film) is never a defect
 | `priority.py` | the shared CPU priority; `python scripts/lib/priority.py CMD ...` runs any command at it |
 | `sources.py` | the original-source key used by every repeat rule: `yt:<id>`, the page, or the file name without derived suffixes |
 | `channel_style.py`, `style_devices.py` | run by `analyze.py channel style` / `devices` |
+| `inventory.py` | run by `analyze.py channel inventory`: items, groups, sheets, LABELS.md, CATEGORIES.md |
+| `inventory_labels.py` | the category checklist and the label / answer grammar, shared by `inventory.py` and `run.py` |
 | `fastscan.py` | cached moment search in long videos |
 | `finish_probe.mjs` / `.js` | the browser side of `qa_gate.py audit` |
 

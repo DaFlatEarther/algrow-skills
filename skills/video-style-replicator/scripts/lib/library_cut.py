@@ -29,6 +29,9 @@ Clean takes only (gate rows 2 and 14):
     building; dark / still are reported with it): marked "IN?" on the
     review sheet and "lead_in" in the manifest, for the reviewer.
 LIBCUT_NO_CLEAN=1 skips the full-frame-rate scan (never for a delivery).
+Fast-cut sources (trailers, ads: takes of 1-3 s): a window is the shot's length + LIBCUT_PAD (default 1.0 s), times
+LIBCUT_SLOW (default 1.0). hf_build slows a short clean take down to 0.8x by itself, so LIBCUT_SLOW=0.8 LIBCUT_PAD=0.2
+asks for the shortest take the builder can still use (a 3 s line then needs a 2.6 s take instead of 4 s).
 
 Fast index (default; LIBCUT_FAST_INDEX=0 = the old fastscan.grid path, three decodes per video):
   ONE ffmpeg decode per video gives the SigLIP frames (224 x 224, straight to the model, no PIL), the 8 fps grey frames
@@ -86,7 +89,8 @@ def load_shots():
 def load_project():
     """the library, the shot list and the tag map (not needed by --index)"""
     global lib, shots, TAGS, ONLY, AVOID
-    ONLY = set(json.loads(Path(os.environ["LIBCUT_ONLY"]).read_text(encoding="utf-8"))) if os.environ.get("LIBCUT_ONLY") else None
+    only = os.environ.get("LIBCUT_ONLY", "").strip()           # the doc says "<json list of ids>": inline JSON or a file
+    ONLY = set(json.loads(only if only.startswith("[") else Path(only).read_text(encoding="utf-8"))) if only else None
     AVOID = json.loads(Path(os.environ["LIBCUT_AVOID"]).read_text(encoding="utf-8")) if os.environ.get("LIBCUT_AVOID") else {}
     lib = json.loads((LIB / "library.json").read_text(encoding="utf-8"))
     # the same video twice (an official post's video is the reveal trailer): keep one copy, or one moment shows up twice
@@ -259,7 +263,7 @@ def main():
     foot = [s for s in shots if s["dev"] == "foot" and s.get("src") in TAGS and (ONLY is None or s["id"] in ONLY)]
     opts = {}
     for s in foot:
-        need = round(s["dur"] + 1.0, 2)
+        need = round(s["dur"] * float(os.environ.get("LIBCUT_SLOW", "1.0")) + float(os.environ.get("LIBCUT_PAD", "1.0")), 2)
         vids = [v for v, m in lib.items() if v in IDX and set(m["tags"]) & set(TAGS[s["src"]])]
         cand = []
         for v in vids:
@@ -295,6 +299,9 @@ def main():
     pool = sorted(((sc, sid, v, st) for sid, (need, cs) in opts.items() for sc, v, st in cs), key=lambda r: -r[0])
     shot_of = {s["id"]: s for s in foot}
     montage, stats, leads = set(), {"cut": 0, "montage": 0, "moved": 0, "dirty_after_encode": 0, "lead_in": 0}, {}
+    # a fast-cut source (a trailer, an ad) gives a montage verdict on many windows but still holds clean takes: a video
+    # leaves a shot only after LIBCUT_MONTAGE_TRIES montage windows (default 8; 1 = the old rule, the first one)
+    mtries, mcount = int(os.environ.get("LIBCUT_MONTAGE_TRIES", "8")), {}
     check = not sheets_only and os.environ.get("LIBCUT_NO_CLEAN") != "1"
 
     def cut_clip(src, dest, st, need):
@@ -318,7 +325,9 @@ def main():
                 if verdict in ("cut", "montage"):
                     stats[verdict] += 1
                     if verdict == "montage":
-                        montage.add((sid, v))
+                        mcount[(sid, v)] = mcount.get((sid, v), 0) + 1
+                        if mcount[(sid, v)] >= mtries:
+                            montage.add((sid, v))
                     continue
                 if verdict == "moved":
                     stats["moved"] += 1
@@ -379,6 +388,9 @@ def main():
     (OUT / "plan_lib.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
     n0 = sum(1 for v in man.values() if not v["candidates"])
     print(f"{len(man)} footage lines, {sum(len(v['candidates']) for v in man.values())} candidates, {n0} with none")
+    if stats["montage"] > 3 * max(1, stats["cut"]) and os.environ.get("LIBCUT_SLOW") is None:
+        print(f"  {stats['montage']} windows were montages (fast-cut sources): run again with LIBCUT_SLOW=0.8 LIBCUT_PAD=0.2 "
+              f"(the shortest take hf_build can slow to 0.8x), split long lines, or give them another source")
     review_sheets(man, foot)
 
 

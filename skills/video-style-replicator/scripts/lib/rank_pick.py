@@ -230,7 +230,7 @@ def score(c, shot, verdict, prev_source, used_assets=()):
         if f_ in soft and not (f_ == "scene_text" and tier == "official"):
             s -= pen
             why.append(f"{f_} -{pen}")
-    if "talking_head" in soft and tier not in ("official",):
+    if "talking_head" in soft and tier not in ("official",) and not shot.get("people_ok"):
         s -= 1
         why.append("talking head -1")
     src = source_key(c)
@@ -244,8 +244,11 @@ def score(c, shot, verdict, prev_source, used_assets=()):
 
 
 def asset_key(c):
-    """one picture or clip: copies of it under different lines share the provider's file name"""
-    return f"{c.get('provider')}:{Path(c.get('file') or '').name}"
+    """one picture or clip: copies of it under different lines share the provider's page / url. The stock run names
+    its files <provider>_<n>.mp4 in every line's folder, so the file name alone made every 'mixkit_1.mp4' the
+    "same asset" as the first one picked (-3 on the best clip of most later lines; real-test 2026-12-13)."""
+    key = c.get("page") or c.get("url") or c.get("source_id")
+    return f"{c.get('provider')}:{key}" if key else f"{c.get('provider')}:{Path(c.get('file') or '').name}"
 
 
 def source_key(c):

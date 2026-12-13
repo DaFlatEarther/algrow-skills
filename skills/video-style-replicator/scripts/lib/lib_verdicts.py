@@ -2,7 +2,7 @@
 usage: python source.py verdicts VERDICTS.json [--dir broll_lib2 --merge]
 verdicts file: {"k0s03": "AB", "k1s18": "", ...}  letters = candidates kept, in order of preference (first = pick);
 "" = none fits (the line falls back to a sample clip or a graphic). --dir: the candidates' folder (a later round);
---merge: add to the existing picks.json instead of replacing it. --final: the last round; any line left without a
+--merge: add to the existing picks.json instead of replacing it (automatic with --dir; --replace starts over). --final: the last round; any line left without a
 true visual makes the run FAIL with the list (never shipped silently)."""
 import json, sys
 from pathlib import Path
@@ -16,7 +16,12 @@ d = sys.argv[sys.argv.index("--dir") + 1] if "--dir" in sys.argv else "broll_lib
 man = json.loads((FULL / d / "manifest.json").read_text(encoding="utf-8"))
 V = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 pp = FULL / "broll_lib" / "picks.json"
-picks = json.loads(pp.read_text(encoding="utf-8")) if "--merge" in sys.argv and pp.exists() else {}
+# a later round (--dir broll_lib2) always ADDS to broll_lib/picks.json: without --merge it used to replace the file,
+# silently dropping every earlier round's picks (real-test 2026-12-13: 17 picked lines lost). --replace starts over.
+merge = ("--merge" in sys.argv or d != "broll_lib") and "--replace" not in sys.argv
+picks = json.loads(pp.read_text(encoding="utf-8")) if merge and pp.exists() else {}
+if merge and picks:
+    print(f"adding to {pp} ({len(picks)} lines already picked)")
 none = []
 for sid, letters in V.items():
     c = man.get(sid, {}).get("candidates", [])

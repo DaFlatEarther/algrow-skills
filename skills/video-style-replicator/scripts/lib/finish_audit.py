@@ -30,7 +30,8 @@ flashes at cuts, flat ellipses / boxes from GPU filter bugs, frozen stretches.
 Writes DIR/FINISH_AUDIT.md, DIR/findings.json, DIR/finish_audit_sheet.jpg (one crop per finding with its time and
 element) and DIR/entrances.json (for qa_gate.py review). Exit code: 1 if there is any blocker, 0 otherwise.
 Loading and seeking the page is a render: run it on the render host, not on a machine that must stay responsive.
-The defaults are 30 fps and every frame; --step 2 halves the time (pop-in detection gets coarser).
+The defaults are 30 fps and every frame; --fps 15 halves the time (pop-in detection gets coarser). (There is no
+--step option: an earlier version of this text named one.)
 
 --allow FILE: a JSON list of {"rule": "...", "match": "text or element name", "why": "justification"}; matching
 findings stay in the report as ACCEPTED with the reason, and do not block.

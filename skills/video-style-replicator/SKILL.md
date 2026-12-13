@@ -18,16 +18,53 @@ Main rule: **measure first, look second, build third, compare last, and ship onl
 - Every claim in STYLE.md comes from a number in `analysis.json` or from a frame you actually viewed.
 - Nothing reaches the user until `references/editing-qa.md` passes on the rendered film.
 
+## Run every job through `run.py` (not optional)
+
+A job is a checklist, and `scripts/run.py` holds it. It checks the files each step must leave behind, every time it runs.
+It never trusts a summary or your memory of what you did. **The job is finished only when `run.py finish` prints
+FINISHED.** Until then, do not tell the user it is done.
+
+```bash
+python <skill_dir>/scripts/run.py start --dir work/<slug> --job pack|film --ref URL_OR_FILE [--content ...] [--output 16:9,8min]
+python <skill_dir>/scripts/run.py status --dir work/<slug>        # after EVERY step: [x] done, [ ] open, then NEXT + the commands
+python <skill_dir>/scripts/run.py check STEP --dir work/<slug>    # one step in detail
+python <skill_dir>/scripts/run.py finish --dir work/<slug>        # exit 0 + RUN_REPORT.md only when every step is done
+```
+
+- **Pick the job at intake.**
+  - `pack`: the user wants the *style itself*, for example "replicate this channel's style" with no new content yet.
+    The deliverable is a working HyperFrames style pack, not a document. Its steps are: the references fetched and
+    measured, the **sweep** (8+ whole videos at low resolution) and the **inventory** with every recurring group labelled, the pack
+    generated, every device zoomed and described (`BREAKDOWN.md`), every **catalogue category** answered with camera
+    presets, font roles and an SFX map as pack outputs, `STYLE.md` complete with the
+    feasibility told to the user, **every device composition rebuilt** to look like its reference and passing
+    `npx hyperframes check`, the demo reel rendered, **two rounds of side-by-side comparison** (`COMPARE.md`), and the
+    `analyze.py done` gate.
+  - `film`: a new video in the style. Its steps are: analysis, sweep + inventory + categories (as in `pack`), spec,
+    plan, sourcing, build, pre-render audit, render, post-render gate, by-eye review and delivery.
+- **Work in order.** `status` always names the next open step and the commands for it. Do that step, then run `status`
+  again. A later step that passes while an earlier one is open still counts as open work.
+- **Automatic flags.** Each blocker from the audit or the gate is either fixed in the builder, or dismissed in
+  `review/DISMISSED.md` with the reason and the image you looked at:
+  `- halo 16.03: card fade-in, not a glow (look/chk.jpg)`.
+  A dismissal that cites no existing image does not count.
+- **Steps that need the user.** For the feasibility, tell the user, then run `run.py confirm spec --how "..."`. A step
+  can be skipped only with the user's own words: `run.py waive STEP --user-said "..."`. Setup, the audit, the render,
+  the gate and the done gate can never be waived.
+- **When you must stop early** (budget, a missing tool, a decision only the user can make), paste the `run.py status`
+  output to the user and say what is left. Never present a partial job as finished.
+- **When it is finished**, paste the `run.py finish` checklist in your reply.
+
 ## The pipeline
 
-There are twelve entry points in `scripts/`. Five of them group sub-commands: `analyze.py`, `source.py`, `compare.py`,
+There are thirteen entry points in `scripts/`: the twelve tools below, plus `run.py`, which drives them. Five of them group sub-commands: `analyze.py`, `source.py`, `compare.py`,
 `reframe.py` and `qa_gate.py`. Running one with no argument lists its sub-commands, and `-h` works on every one.
 `scripts/README.md` maps every command to its step.
 
 | # | Step | Run | Output | Blocks when |
 |---|---|---|---|---|
-| 0 | Setup | `doctor.py` | OK / MISSING lines | ffmpeg / ffprobe missing |
-| 1 | Intake | (ask) | reference, content, output, tools | - |
+| 0 | Setup | `doctor.py`, then `run.py start` | OK / MISSING lines, `RUN.json` | ffmpeg / ffprobe missing |
+| 1 | Intake | (ask), pick the job: `pack` or `film` | reference, content, output, tools | - |
 | 2 | Analyse | `analyze.py channel` (a channel) or `analyze.py` (a video), then the look tools | `analysis.json` / `merged.json`, sheets, `CHANNEL_STYLE.md`, device strips | - |
 | 3 | Spec | `references/style-spec-template.md`, `feasibility.md` | `STYLE.md` + feasibility table | the user has not seen the feasibility |
 | 4 | Script, VO, plan | `analyze.py VOICE --transcribe`, `mix_audio.py voice`, `build_timeline.py`, `analyze.py camera plan` | `transcript.json`, `voice.wav`, `plan.json`, `timeline.json` | a line with no literal subject; a plan anchor not found in the words |
@@ -82,25 +119,39 @@ Work in a project folder, `work/<slug>/`, with `ref/`, `analysis/`, `broll/`, `b
 
 ### 2a. A channel (a link -> the style as code)
 
-Study what REPEATS across its videos:
+Study what REPEATS across its videos, and miss NOTHING it does:
 ```bash
-python <skill_dir>/scripts/analyze.py channel pick  "https://www.youtube.com/@channel" --out work/<slug>/reap [--n 6] [--seed VIDEO_URL] [--kind short]
-python <skill_dir>/scripts/analyze.py channel fetch --out work/<slug>/reap --audio [--no-subs]
-python <skill_dir>/scripts/analyze.py channel analyze --out work/<slug>/reap        # 1st: analyze.py per window -> merged.json
-python <skill_dir>/scripts/analyze.py channel devices --out work/<slug>/reap        # 2nd: style_report.json, REPORT.md, devices/Dxx.jpg
-python <skill_dir>/scripts/analyze.py channel style --out work/<slug>/reap          # 3rd: style/CHANNEL_STYLE.md
-python <skill_dir>/scripts/analyze.py pack init work/<slug>/reap --out work/<slug>/style   # last: style.json, STYLE.md, pack/
+R=work/<slug>/reap
+python <skill_dir>/scripts/analyze.py channel pick  "https://www.youtube.com/@channel" --out $R [--n 6] [--seed VIDEO_URL] [--kind short]
+python <skill_dir>/scripts/analyze.py channel fetch --out $R --audio [--no-subs]   # 720p+ windows: measuring + zoom
+python <skill_dir>/scripts/analyze.py channel sweep --out $R --plan-only           # then without --plan-only: 10 WHOLE videos, 360p
+python <skill_dir>/scripts/analyze.py channel analyze --out $R        # analyze.py per window -> merged.json
+python <skill_dir>/scripts/analyze.py channel devices --out $R        # style_report.json, REPORT.md, devices/Dxx.jpg
+python <skill_dir>/scripts/analyze.py channel style --out $R          # style/CHANNEL_STYLE.md
+python <skill_dir>/scripts/analyze.py channel inventory --out $R      # EVERY moment of the sweep, grouped -> inventory/LABELS.md
+#   view inventory/INDEX_*.jpg + groups/*.jpg, label every recurring group, answer inventory/CATEGORIES.md
+python <skill_dir>/scripts/analyze.py channel clip --out $R VIDEO_ID@MM:SS   # a 720p+ clip of any moment (fonts, motion)
+python <skill_dir>/scripts/analyze.py pack init $R --out work/<slug>/style   # style.json, STYLE.md, pack/, camera.json, sfx_map.json
+python <skill_dir>/scripts/analyze.py pack sync work/<slug>/style --reap $R  # devices labelled later (keeps your compositions)
 ```
-- `analyze.py channel all URL --out ...` runs every step. For files on disk, use
-  `analyze.py channel local FILE... --out ...`.
+- **The inventory is the extraction.** The detector steps (`devices`, `style`) keep only what repeats in 3 of 6
+  videos and only see shots. The sweep studies the 3 most watched videos + the picks + the bench, each WHOLE, and the
+  inventory lists every shot AND every event inside shots (transitions, pop-ins, ticking counters, screen-wide effects,
+  scrolls, camera moves, sound hits) in numbered groups, rare ones included. `run.py` blocks until **every recurring group** (in >= 40 % of the swept videos and >= 10 times; rarer groups are listed and optional, the categories catch rare devices) is
+  labelled (`device ID`, `preset ID`, `sfx ID`, `base: why`, `one-off: why`, `same as G012`) and **every catalogue
+  category** (`references/device-catalog.md`) is answered with example times and the pack output that rebuilds it.
+  A labelled device without a composition and a BREAKDOWN section keeps the job open.
+- `analyze.py channel all URL --out ...` runs pick to style. For files on disk, use
+  `analyze.py channel local FILE... --out ...` and `analyze.py channel sweep --out ... FILE...`.
 - Then look before you trust:
   1. View every sheet and montage, and zoomed strips of each device (`analyze.py seq`, `analyze.py zoom`), plus
      `analyze.py sound`.
   2. Write `style/BREAKDOWN.md` by eye.
   3. Rewrite every device placeholder of the pack until it looks like its reference frame.
-  4. Render the demo reel and compare it (two rounds).
+  4. Render the demo reel and compare it (two rounds, written in `style/COMPARE.md`).
   5. Pass `analyze.py done`: no placeholder, TODO, channel name or reference media left.
-- What each step does, how to read `CHANNEL_STYLE.md`, and the pitfalls: `references/channel-reap.md`.
+- A style-pack job is not done after `STYLE.md`. `run.py status --dir work/<slug>` lists every step that is left.
+- What each step does, how to read `CHANNEL_STYLE.md` and the inventory, and the pitfalls: `references/channel-reap.md`.
 
 **YouTube limits.** YouTube blocks an IP after roughly a thousand requests in a short time. The block can show up
 later and lasts about an hour. `source.py yt`:
@@ -122,6 +173,9 @@ python <skill_dir>/scripts/analyze.py merge work/<slug>/analysis/*/analysis.json
 - Outputs: `analysis.json` (a summary plus one record per shot), `shots.csv`, `sheets/sheet_XX.jpg` and
   `transcript.json`.
 - A metric that is stable across videos is the style. One that varies belongs to the content.
+- Then the inventory, as for a channel: `analyze.py channel sweep --out work/<slug>/reap REF.mp4 [...]` (points at the
+  files, copies nothing), `analyze.py channel inventory --out work/<slug>/reap`, label every recurring group and answer
+  `CATEGORIES.md` (the film job's `sweep`, `inventory` and `categories` steps).
 - The yt-dlp command, every output field, and `analyze.py text` (captions, fonts, text boxes):
   `references/measure-and-look.md`. Reading the numbers: `references/reading-the-numbers.md`.
 
@@ -193,6 +247,9 @@ Rules for the plan:
   random city skyline. Abstract lines get a concrete stand-in, or a graphic device picked the way the reference does it.
 - Use the **reference's mix** of shot types (30 % graphics there means about 30 % here) and its **trigger rules** for
   devices (if numbers always get a counter, do the same).
+- **Ids are keys, never positions.** Every sourcing folder (`broll*/`, `_vision/verdicts.json`, `picks.json`) is keyed
+  by shot id. When you split, merge, insert or drop a shot after sourcing started, keep the old ids and give the new
+  shot a new one (`s061b`); a plan rebuilt with fresh numbers silently attaches every candidate to the wrong line.
 - Cut where the reference cuts: on sentence starts, on stressed words, or on the beat (`cut_alignment` in
   analysis.json). The shot changes with its phrase (gate: lingering shots).
 
@@ -462,6 +519,8 @@ Only show the video when every automatic count is 0 and the by-eye pass found no
 
 ## Hard rules
 
+- A job is done only when `run.py finish` prints FINISHED. Never report a job as done on your own judgement, and never
+  stop after the spec of a style pack.
 - Analysis copies are never part of the output. Copy no footage, voice, music, logo, watermark or channel branding
   from the reference.
 - Every number in STYLE.md comes from the analysis. Every device comes from frames you viewed.

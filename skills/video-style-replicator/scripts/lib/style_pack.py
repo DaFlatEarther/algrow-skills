@@ -3,6 +3,8 @@
 
     python analyze.py pack init REAP_DIR --out work/<slug>/style [--name "My style"] [--style-dir REAP_DIR/style]
     python analyze.py pack sheet work/<slug>/style --frames DIR   # reference vs pack, side by side, per device
+    python analyze.py pack sync work/<slug>/style --reap REAP_DIR # add the devices labelled in the inventory since init
+                                                                  # (never touches a composition that exists)
 
 init needs the devices step (style_report.json) and, when it exists, lib/channel_style.py's style/channel_style.json. Missing
 style_report.json: init runs `analyze.py channel analyze` (only if analysis/ is empty) and `analyze.py channel devices` itself.
@@ -20,6 +22,13 @@ init writes (nothing in it is final: it is the frame you fill after looking at t
                         palette as CSS variables, a placeholder layout and a GSAP timeline to replace with the real one
   pack/theme.css        palette + fonts as CSS variables (one place to change a colour)
   ref/<id>.jpg          the reference montage of each device (what the template must look like)
+  camera.json           camera presets: one per `preset ID` label of the inventory (measured speeds; easing TODO)
+  sfx_map.json          the sound design: one entry per `sfx ID` label (kind, what it lands on, rate), + music_bed
+  style.json type_roles font roles (title, body, ... : font, weight, case, size, colour, effect), each with a
+                        --font-<role> variable in pack/theme.css
+
+Devices also come from the inventory (analyze.py channel inventory): every `device ID` label of
+REAP_DIR/inventory/LABELS.md that no detector device carries gets a composition, its group sheets as ref/<id>.jpg.
 
 sheet: after rendering stills of the demo reel (one per device, named <id>.png or .jpg in --frames), builds
 compare/<id>.jpg = the reference montage on top, the render below. Judge them by eye: no number says "same look".
@@ -41,6 +50,7 @@ def slug(s):
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 
 
 def ensure_report(reap):
@@ -101,7 +111,113 @@ def collect_devices(reap, rep, cs):
         out.append(({"id": f"F{i:02d}", "looks_like": s.get("label"), "duration_s": 4.0, "per_min": None, "videos": len(s.get("videos") or []),
                      "source": "channel_style screen-fixed", "kind": "screen_fixed", "box": s.get("box")},
                     sdir / s["montage"] if s.get("montage") else None))
+    have = {d["id"] for d, _ in out}
+    for d, src in inventory_devices(reap):
+        if d["id"] not in have:
+            out.append((d, src))
     return out
+
+
+def inventory_state(reap):
+    """(inventory.json, outputs {device|preset|sfx: {id: [group ids]}}) or (None, {})"""
+    import inventory_labels as IL
+    inv = Path(reap) / "inventory"
+    try:
+        ij = json.loads((inv / "inventory.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None, {"device": {}, "preset": {}, "sfx": {}}
+    lab = IL.parse_labels((inv / "LABELS.md").read_text(encoding="utf-8")) if (inv / "LABELS.md").exists() else {}
+    _, _, outs = IL.resolve(lab, {g["id"]: g["n"] for g in ij["groups"]})
+    return ij, outs
+
+
+def _members(ij, gids, item_nums=None):
+    gs = {g["id"]: g for g in ij["groups"]}
+    return [ij["items"][i] for g in gids for i in gs[g]["members"]]
+
+
+def inventory_devices(reap):
+    """[(device dict, ref image)] for every `device ID` label of the inventory; the ref image stacks the group sheets"""
+    ij, outs = inventory_state(reap)
+    res = []
+    if not ij:
+        return res
+    gs = {g["id"]: g for g in ij["groups"]}
+    tmp = Path(reap) / "inventory" / "_refs"
+    tmp.mkdir(exist_ok=True)
+    for did, gids in outs["device"].items():
+        mem = _members(ij, gids)
+        durs = sorted(float(m.get("dur") or 0) for m in mem if m.get("dur"))
+        fams = sorted({gs[g]["fam"] for g in gids})
+        tags = [t for g in gids for t in gs[g].get("tags") or []]
+        ims = [cv2.imread(str(Path(reap) / "inventory" / gs[g]["sheet"])) for g in gids[:3]]
+        ims = [i for i in ims if i is not None]
+        ref = None
+        if ims:
+            w = max(i.shape[1] for i in ims)
+            ref = tmp / f"{did}.jpg"
+            cv2.imwrite(str(ref), np.vstack([cv2.copyMakeBorder(i, 0, 0, 0, w - i.shape[1], cv2.BORDER_CONSTANT) for i in ims]))
+        res.append(({"id": did, "looks_like": f"{'/'.join(fams)} {tags[0] if tags else ''}".strip(),
+                     "duration_s": durs[len(durs) // 2] if durs else 3.0, "per_min": round(sum(gs[g]["per_min"] for g in gids), 2),
+                     "videos": len({v for g in gids for v in gs[g]["videos"]}), "source": "inventory " + ", ".join(gids),
+                     "kind": fams[0] if fams else "graphic",
+                     "examples": [f"{m['vid']}@{int(m['t'] // 60)}:{m['t'] % 60:04.1f}" for m in mem[:8]]}, ref))
+    return res
+
+
+def camera_stub(reap, merged):
+    """camera.json: one preset per `preset ID` label, with the measured medians of its shots; else the measured mix"""
+    ij, outs = inventory_state(reap)
+    pres = []
+    for pid, gids in (outs.get("preset") or {}).items():
+        mem = [m for m in _members(ij, gids) if m.get("cam")]
+        med = lambda k: round(float(np.median([m["cam"].get(k) or 0 for m in mem])), 3) if mem else None
+        kinds = sorted({m["cam"]["kind"] for m in mem})
+        pres.append({"id": pid, "kind": "/".join(kinds), "zoom_pct_s": med("zoom_pct_s"), "pan_x_s": med("pan_x_s"),
+                     "pan_y_s": med("pan_y_s"), "rot_deg_s": med("rot_deg_s"),
+                     "shot_s": round(float(np.median([m.get("dur") or 0 for m in mem])), 2) if mem else None,
+                     "share_of_shots": None, "examples": [f"{m['vid']}@{int(m['t'] // 60)}:{m['t'] % 60:04.1f}" for m in mem[:6]],
+                     "easing": "TODO: measure 2-3 examples (analyze.py path / motion on a channel clip)"})
+    return {"presets": pres, "measured": (merged or {}).get("camera_path"),
+            "note": "rebuild each preset in the compositions / hf_build camera; units: zoom %/s, pan in frame widths/s"}
+
+
+def sfx_stub(reap):
+    ij, outs = inventory_state(reap)
+    ev = {}
+    for sid, gids in (outs.get("sfx") or {}).items():
+        mem = _members(ij, gids)
+        ev[sid] = {"kind": sorted({m.get("how") for m in mem if m.get("how")}), "lands_on": sorted({m.get("on") for m in mem if m.get("on")}),
+                   "count": len(mem), "examples": [f"{m['vid']}@{int(m['t'] // 60)}:{m['t'] % 60:04.1f}" for m in mem[:6]],
+                   "file": "TODO: a licensed recording of this kind (CC0), never the reference's sound"}
+    mus = list(((ij or {}).get("music") or {}).values())
+    bed = {"measured": mus[:3], "kind": "TODO: drone / pad / music / none, from analyze.py sound", "db_under_voice": None} if mus else None
+    return {"events": ev, "music_bed": bed}
+
+
+TYPE_ROLE = {"font": "TODO", "weight": "TODO", "case": "TODO", "size_pct_h": "TODO", "colour": "TODO", "effect": "TODO"}
+
+
+def write_extras(out, reap, merged, st):
+    """camera.json, sfx_map.json, type_roles: written once, then the agent's (never overwritten)"""
+    if not (out / "camera.json").exists():
+        (out / "camera.json").write_text(json.dumps(camera_stub(reap, merged), indent=1), encoding="utf-8")
+    else:                                   # new preset labels since: add them, keep the rest
+        cj = json.loads((out / "camera.json").read_text(encoding="utf-8"))
+        have = {p.get("id") for p in cj.get("presets") or []}
+        cj.setdefault("presets", []).extend(p for p in camera_stub(reap, merged)["presets"] if p["id"] not in have)
+        (out / "camera.json").write_text(json.dumps(cj, indent=1), encoding="utf-8")
+    new = sfx_stub(reap)
+    if not (out / "sfx_map.json").exists():
+        (out / "sfx_map.json").write_text(json.dumps(new, indent=1), encoding="utf-8")
+    else:
+        sm = json.loads((out / "sfx_map.json").read_text(encoding="utf-8"))
+        for k, v in new["events"].items():
+            sm.setdefault("events", {}).setdefault(k, v)
+        if not sm.get("music_bed") and new.get("music_bed"):
+            sm["music_bed"] = new["music_bed"]
+        (out / "sfx_map.json").write_text(json.dumps(sm, indent=1), encoding="utf-8")
+    st.setdefault("type_roles", {"title": dict(TYPE_ROLE), "body": dict(TYPE_ROLE)})
 
 
 def init(a):
@@ -144,6 +260,8 @@ def init(a):
              "fonts": {"title": "Inter", "body": "Inter", "note": "TODO: closest free font, matched on a zoomed frame"},
              "devices": devices}
     (out / "style.json").write_text(json.dumps(style, indent=1, ensure_ascii=False), encoding="utf-8")
+    write_extras(out, reap, merged, style)
+    (out / "style.json").write_text(json.dumps(style, indent=1, ensure_ascii=False), encoding="utf-8")
     write_theme(out, style)
     for d in devices:
         write_template(out, d)
@@ -157,7 +275,10 @@ def write_theme(out, st):
     p = st["palette"]
     lines = [":root {", f"  --bg: {p['backgrounds'][0]};", f"  --text: {p['text']};"]
     lines += [f"  --accent{i + 1}: {c};" for i, c in enumerate(p["accents"][:6])]
-    lines += [f"  --font-title: '{st['fonts']['title']}', sans-serif;", f"  --font-body: '{st['fonts']['body']}', sans-serif;", "}"]
+    lines += [f"  --font-title: '{st['fonts']['title']}', sans-serif;", f"  --font-body: '{st['fonts']['body']}', sans-serif;"]
+    lines += [f"  --font-{r}: '{(v.get('font') if isinstance(v, dict) and v.get('font') not in (None, 'TODO') else st['fonts']['body'])}', sans-serif;"
+              for r, v in (st.get("type_roles") or {}).items() if r not in ("title", "body")]
+    lines += ["}"]
     (out / "pack" / "theme.css").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -284,6 +405,64 @@ def sheet(a):
         print(f"  compare/{did}.jpg")
 
 
+def sync(a):
+    """add every device labelled in the inventory that style.json lacks: style.json entry, placeholder composition,
+    ref/<id>.jpg, a demo-reel host, a STYLE.md stub section; camera.json / sfx_map.json gain new presets / sfx ids.
+    Nothing that exists is rewritten."""
+    out, reap = Path(a.style), Path(a.reap)
+    st = json.loads((out / "style.json").read_text(encoding="utf-8"))
+    have = {d["id"] for d in st.get("devices", [])}
+    added = []
+    for d, src in inventory_devices(reap):
+        if d["id"] in have:
+            continue
+        name = f"{d['id'].lower()}_{slug(d['looks_like'])}"
+        if src and Path(src).exists():
+            shutil.copy(src, out / "ref" / f"{d['id']}.jpg")
+        d = dict(d, name=name, template=f"compositions/{name}.html",
+                 trigger="TODO: what in the script calls this device (read the subs around the examples)",
+                 variables=[{"id": "title", "type": "string", "label": "Main text", "default": "Main text"},
+                            {"id": "label", "type": "string", "label": "Small label", "default": "Label"},
+                            {"id": "image", "type": "string", "label": "Background image (assets/...)", "default": ""}])
+        st.setdefault("devices", []).append(d)
+        if not (out / "pack" / d["template"]).exists():
+            write_template(out, d)
+        added.append(d)
+    merged = json.loads((reap / "merged.json").read_text(encoding="utf-8")).get("summary", {}) if (reap / "merged.json").exists() else {}
+    write_extras(out, reap, merged, st)
+    (out / "style.json").write_text(json.dumps(st, indent=1, ensure_ascii=False), encoding="utf-8")
+    if added:
+        idx = out / "pack" / "index.html"
+        t = idx.read_text(encoding="utf-8") if idx.exists() else ""
+        m = re.search(r'data-composition-id="main" data-start="0" data-duration="([\d.]+)"', t)
+        end = float(m.group(1)) if m else 0.0
+        hosts = []
+        for d in added:
+            dur = round(min(max(float(d["duration_s"] or 3), 1.5), 12), 2)
+            vals = json.dumps({"title": d["looks_like"][:40], "label": d["id"]}).replace("'", "&#39;")
+            hosts.append(f'      <div id="{d["name"]}" data-composition-id="{d["name"]}" data-composition-src="{d["template"]}"\n'
+                         f'           data-start="{round(end, 2)}" data-duration="{dur}" data-track-index="1" data-track-kind="graphics"\n'
+                         f"           data-width=\"1920\" data-height=\"1080\" data-variable-values='{vals}'></div>")
+            end += dur
+        if m and "\n    </div>\n    <script>" in t:
+            t = t.replace(m.group(0), m.group(0).replace(m.group(1), str(round(end, 2))))
+            t = t.replace("\n    </div>\n    <script>", "\n" + "\n".join(hosts) + "\n    </div>\n    <script>", 1)
+            idx.write_text(t, encoding="utf-8")
+        else:
+            write_demo(out, st)
+        sm = out / "STYLE.md"
+        if sm.exists():
+            L = []
+            for d in added:
+                L += ["", f"### {d['id']} {d['name']}", f"- measured: {d['looks_like']}, median {d['duration_s']} s, {d['per_min']}/min, "
+                      f"in {d['videos']} videos ({d['source']}) - reference `ref/{d['id']}.jpg`, template `pack/{d['template']}`",
+                      "- looks: TODO", "- motion: TODO (strip: entrance, hold, exit)", "- trigger: TODO"]
+            sm.write_text(sm.read_text(encoding="utf-8").rstrip() + "\n" + "\n".join(L) + "\n", encoding="utf-8")
+    write_theme(out, st)
+    print(f"pack sync: {len(added)} device(s) added ({', '.join(d['id'] for d in added) or 'none'}); "
+          f"{len(st['devices'])} in style.json. camera.json / sfx_map.json / type_roles updated where new labels appeared.")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -295,9 +474,12 @@ def main():
     s = sub.add_parser("sheet")
     s.add_argument("style")
     s.add_argument("--frames", required=True)
+    y = sub.add_parser("sync")
+    y.add_argument("style")
+    y.add_argument("--reap", required=True)
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    init(a) if a.cmd == "init" else sheet(a)
+    {"init": init, "sheet": sheet, "sync": sync}[a.cmd](a)
 
 
 if __name__ == "__main__":

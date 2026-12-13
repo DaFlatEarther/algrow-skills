@@ -10,6 +10,10 @@
     python analyze.py channel analyze --out DIR                                # analyze.py on every window (-> merged.json)
     python analyze.py channel devices --out DIR                                # lib/style_devices.py: shot kinds, OCR text, looks
     python analyze.py channel style --out DIR                                  # lib/channel_style.py: style/CHANNEL_STYLE.md
+    python analyze.py channel sweep --out DIR [--sweep-n 10] [--top 3] [--cover 1] [--height 360] [--plan-only]   # whole videos, low res
+    python analyze.py channel sweep --out DIR FILE [FILE ...]                  # the same from files on disk (nothing copied)
+    python analyze.py channel inventory --out DIR                              # lib/inventory.py: every moment, grouped -> LABELS.md
+    python analyze.py channel clip --out DIR VIDEO_ID@MM:SS [...] [--dur 8]    # a 720p+ clip of one moment (fonts, motion)
 
 A style is what REPEATS across a channel's videos, so the skill studies several videos, not one:
   pick     lists the channel's uploads (one flat request, no page per video) and keeps the N that did best for their age:
@@ -43,7 +47,18 @@ A style is what REPEATS across a channel's videos, so the skill studies several 
            overlays and the channel bug, device classes (style / label only / occasional / one-off / base layer),
            palette, grade, structure -> style/CHANNEL_STYLE.md + dev_<k>.jpg + palette.png + look.jpg + sheets/.
 
-Output folder: picks.json, windows/<id>_<k>.mp4, windows.json, subs/, meta/, analysis/, devices/, style/.
+  sweep    the EXHAUSTIVE pass: the 3 most watched videos + the picks + the bench, up to --sweep-n (10), each WHOLE (or
+           --cover of it, spread from start to end; 40 min a video at most) at low resolution (360p H.264, ~0.05 MB/s)
+           with its sound and subtitles. ~7 API requests a video + 8 MB byte ranges; the first bot check / 429 stops it.
+           Checks the free disk first (--min-free-gb). -> sweep/<id>_<k>.mp4, sweep.json (videos, minutes, requests).
+  inventory  lib/inventory.py on the sweep: every shot AND every event inside shots (transitions, pop-ins, ticking
+           regions = counters / typing / graphs drawing, screen-wide effects = RGB split / scanlines / noise / flashes,
+           scrolls, camera moves, sound hits), grouped by look. Nothing is dropped for being rare: frequency is an
+           attribute. -> inventory/inventory.json, INDEX_*.jpg, groups/G*.jpg, categories/*.jpg, LABELS.md, CATEGORIES.md.
+  clip     a 720p+ clip around any moment of the sweep (the inventory shows VIDEO_ID@MM:SS on every tile), for zoom /
+           font / motion work on a device the hi-res windows did not catch.
+
+Output folder: picks.json, windows/<id>_<k>.mp4, windows.json, subs/, meta/, analysis/, devices/, style/, sweep/, inventory/, hd/.
 Then read style/CHANNEL_STYLE.md and REPORT.md, view every montage and sheet, zoom on each device (analyze.py seq /
 zoom), write style/BREAKDOWN.md by eye, and build the HyperFrames style pack (SKILL.md step 2a, references/channel-reap.md).
 
@@ -222,8 +237,11 @@ def pick(a):
                  + (f" (the next ones: {', '.join('x' + str(v['outlier']) for v in low[:4])})" if low else ""))
     warn = [f"{v['id']} \"{v['title'][:60]}\" looks like a software tutorial, not an edited video: ask for a channel of finished videos"
             for v in chosen if (v.get("duration") or 0) > 3600 and TUTORIAL.search(v.get("title") or "")]
+    by_views = [{k: v.get(k) for k in ("id", "title", "duration", "views", "outlier", "pos")}
+                for v in sorted(ok, key=lambda v: -(v["views"] or 0))[:15]]       # for the sweep: the most watched videos too
     res = {"channel": name, "url": a.url, "kind": a.kind, "listed": len(vids), "eligible": len(ok), "n": a.n, "picked": chosen,
-           "bench": bench, "skipped": skipped[:30], "fewer": fewer, "warnings": warn, "dead": (_j(out / "picks.json") or {}).get("dead", {})}
+           "bench": bench, "by_views": by_views, "skipped": skipped[:30], "fewer": fewer, "warnings": warn,
+           "dead": (_j(out / "picks.json") or {}).get("dead", {})}
     (out / "picks.json").write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"{name}: {len(vids)} {'Shorts' if a.kind == 'short' else 'videos'} listed, {len(ok)} eligible, picked {len(chosen)}")
     for v in chosen:
@@ -568,6 +586,233 @@ def fetch(a):
                   f"`reap_channel.py words --out {out}` later")
 
 
+# ---------------------------------------------------------------- sweep: whole videos at low resolution (the inventory)
+SWEEP_N, SWEEP_TOP, SWEEP_H = 10, 3, 360
+SWEEP_MAX_MIN = 40               # minutes studied per video at most (a 3-hour video is spread over 40 min)
+SWEEP_MIN_FREE_GB = 1.5          # the sweep never fills the disk past this
+
+
+def sweep_videos(out, pj, n, top, url=None):
+    """the videos the sweep studies: the `top` most watched, then the picks (best for their age), then the bench, then the
+    next most watched, up to n; two parts of one series count once (the more watched / better one stays)"""
+    by_views = pj.get("by_views")
+    if by_views is None and (url or pj.get("url")):
+        _, vids = list_channel(url or pj["url"], 120, pj.get("kind", "long"))
+        durs = [v["duration"] for v in vids if v["duration"]]
+        med = statistics.median(durs) if durs else None
+        by_views = sorted([v for v in vids if v["id"] and not skip_reason(v, pj.get("kind", "long"), med)], key=lambda v: -v["views"])
+    by_views = by_views or []
+    dead = set(pj.get("dead") or {})
+    chosen = []
+
+    def add(v, why):
+        if len(chosen) >= n or not v.get("id") or v["id"] in dead or any(c["id"] == v["id"] for c in chosen):
+            return
+        if any(same_series(c.get("title"), v.get("title")) for c in chosen):
+            return
+        chosen.append(dict({k: v.get(k) for k in ("id", "title", "duration", "views", "outlier")}, why=why))
+    for v in by_views[:top]:
+        add(v, f"top {top} most watched")
+    for v in pj.get("picked") or []:
+        add(v, "pick (best for its age)")
+    for v in pj.get("bench") or []:
+        add(v, "bench (next best for its age)")
+    for v in by_views[top:]:
+        add(v, "most watched")
+    return chosen
+
+
+def sweep_spans(dur, cover, max_min=SWEEP_MAX_MIN):
+    """[(start, length)] spread over the whole video: cover 1 = the whole video (up to max_min minutes); below 1, k spans
+    of equal length spread evenly from the first to the last second (a video is never studied in one place only)"""
+    dur = float(dur or 0)
+    if dur <= 0:
+        return [(0.0, 600.0)]
+    want = min(dur * min(1.0, cover), max_min * 60.0)
+    if want >= dur - 1:
+        return [(0.0, dur)]
+    k = max(4, math.ceil(want / 150.0))
+    l = want / k
+    step = (dur - l) / (k - 1)
+    return [(round(i * step, 1), round(l, 1)) for i in range(k)]
+
+
+def _low_video(info, height):
+    """the H.264 video-only DASH stream closest to `height` (never above 480p): small, decodes fast, enough to SEE every
+    device; fonts and fine detail are read later on 720p+ clips (`channel clip`)"""
+    fm = [f for f in info.get("formats") or [] if f.get("ext") == "mp4" and str(f.get("vcodec") or "").startswith("avc1")
+          and f.get("acodec") in (None, "none") and f.get("protocol") in ("https", "http") and f.get("url") and f.get("height")]
+    fm = [f for f in fm if 140 <= f["height"] <= 480] or fm
+    if not fm:
+        return None
+    f = min(fm, key=lambda f: (abs(f["height"] - height), -(f.get("fps") or 0)))
+    return dict(f, id=info.get("id"), http_headers=f.get("http_headers") or info.get("http_headers"))
+
+
+def _est_mb(fmt, secs):
+    tbr = fmt.get("tbr") or (8 * fmt["filesize"] / 1000 / max(1, fmt.get("_dur") or 1) if fmt.get("filesize") else 400)
+    return (tbr * 1000 / 8) * secs / 1e6
+
+
+def _free_gb(path):
+    import shutil
+    return shutil.disk_usage(str(path)).free / 1e9
+
+
+def sweep(a):
+    """whole videos (or `cover` of each, spread from start to end) at low resolution, + their sound: what the inventory
+    looks at. Every request goes through yt_fast's pacer and budget; the first bot check / 429 stops the sweep."""
+    import yt_fast
+    out = _out(a)
+    sdir = out / "sweep"
+    for d in ("sweep", "subs", "meta"):
+        (out / d).mkdir(exist_ok=True)
+    old = _j(out / "sweep.json") or {}
+    if a.files:                                          # files on disk: nothing to download, the sweep points at them
+        vids = []
+        for f in map(Path, a.files):
+            if not f.exists():
+                sys.exit(f"no such file: {f}")
+            dur, _ = _probe(f)
+            vid = re.sub(r"[^A-Za-z0-9_-]+", "_", f.stem)[:40]
+            vids.append({"id": vid, "title": f.stem, "duration": round(dur, 1), "why": "file on disk",
+                         "spans": [{"file": str(f.resolve()), "start": 0.0, "len": round(dur, 1)}], "height": None})
+        res = {"source": "local", "videos": vids, "requests": {}, "stopped": None,
+               "studied_min": round(sum(v["duration"] for v in vids) / 60, 1)}
+        (out / "sweep.json").write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(f"sweep: {len(vids)} file(s), {res['studied_min']} min -> {out / 'sweep.json'}")
+        return
+    pj = _j(out / "picks.json")
+    if not pj:
+        sys.exit("no picks.json: run `analyze.py channel pick URL --out DIR` first (the sweep adds the most watched videos to its picks)")
+    chosen = sweep_videos(out, pj, a.sweep_n, a.top)
+    plan_secs = sum(sum(l for _, l in sweep_spans(v.get("duration") or 900, a.cover)) for v in chosen)
+    mb = plan_secs * (0.06 if a.height <= 360 else 0.11) + plan_secs * 0.016 * (0 if a.no_audio else 1)
+    print(f"[sweep plan] {len(chosen)} videos, ~{plan_secs / 60:.0f} min at ~{a.height}p, ~{mb:.0f} MB, "
+          f"~{len(chosen) * 7 + int(mb / 8) + 2 * len(chosen)} YouTube requests (API ~{len(chosen) * 7}); "
+          f"disk free {_free_gb(out):.1f} GB")
+    for v in chosen:
+        print(f"  {v['id']}  {(v.get('views') or 0):>11,} views  {(v.get('duration') or 0) / 60:5.1f} min  {v['why']:<26} {(v.get('title') or '')[:60]}")
+    if a.plan_only:
+        return
+    if _free_gb(out) - mb / 1000 < a.min_free_gb:
+        sys.exit(f"not enough disk: ~{mb / 1000:.1f} GB needed and {a.min_free_gb} GB must stay free ({_free_gb(out):.1f} GB free). "
+                 f"Lower --cover / --sweep-n, or free space.")
+    t_start = time.time()
+    pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=1)
+    done = {v["id"]: v for v in old.get("videos") or []}
+    stopped = None
+    for v in chosen:
+        have = done.get(v["id"])
+        if have and all(Path(s["file"]).exists() for s in have.get("spans") or []) and have.get("spans"):
+            continue
+        if _free_gb(out) < a.min_free_gb:
+            stopped = f"disk: under {a.min_free_gb} GB free"
+            break
+        lane = pool.take()
+        if lane is None:
+            stopped = "YouTube refused every connection (resting after a bot check): run the sweep again in about an hour"
+            break
+        try:
+            info = yt_fast.lookup(v["id"], lane, full=True)
+            dur = float(v.get("duration") or info.get("duration") or 0)
+            save_meta(info, out / "meta" / f"{v['id']}.json")
+            fmt = _low_video(info, a.height)
+            if not fmt:
+                print(f"  {v['id']}: no H.264 video-only stream: skipped")
+                pool.give(lane)
+                continue
+            if not a.no_subs and not (out / "subs" / f"{v['id']}.json").exists() and not subs_resting():
+                try:
+                    subtitles(info, lane, out / "subs" / f"{v['id']}.json")
+                except yt_fast.Blocked as e:
+                    if "hourly budget" in str(e):
+                        raise
+                    subs_rest(str(e))
+                except Exception as e:
+                    print(f"  {v['id']}: no subtitles ({str(e)[:60]})")
+            spans = []
+            for k, (s, l) in enumerate(sweep_spans(dur, a.cover)):
+                dest = sdir / f"{v['id']}_{k}.mp4"
+                if not (dest.exists() and dest.stat().st_size > 10000):
+                    t0 = time.time()
+                    raw = dest.with_suffix(".part.mp4")
+                    got = yt_fast.window(fmt, lane, s, l, raw)
+                    remux(raw, dest)
+                    if not a.no_audio and not add_audio(info, lane, got, l, dest):
+                        print(f"  {dest.name}: no audio stream found (video only)")
+                    s = got
+                    print(f"  {dest.name}: {s:7.1f}s +{l:.0f}s  {dest.stat().st_size / 1e6:.1f} MB  ({time.time() - t0:.1f} s)")
+                spans.append({"file": str(dest), "start": round(s, 2), "len": round(l, 1)})
+            done[v["id"]] = dict(v, duration=dur, spans=spans, height=fmt.get("height"), fps=fmt.get("fps"))
+        except yt_fast.Blocked as e:
+            lane.rest(str(e))
+            stopped = f"YouTube: {str(e)[:120]} - stopped at the first sign; run the sweep again in about an hour (finished videos are kept)"
+            pool.give(lane)
+            break
+        except Exception as e:
+            print(f"  {v['id']}: skipped ({str(e)[:100]})")
+        pool.give(lane)
+    vids = [done[v["id"]] for v in chosen if v["id"] in done] + [w for k, w in done.items() if k not in {c["id"] for c in chosen}]
+    used = {ln: c for ln, c in yt_fast.log_summary(since=time.time() - t_start + 5).items()}
+    prev = old.get("requests") or {}
+    reqs = {ln: {k: c.get(k, 0) + (prev.get(ln) or {}).get(k, 0) for k in set(c) | set(prev.get(ln) or {})} for ln, c in used.items()}
+    res = {"source": "youtube", "channel": pj.get("channel"), "eligible": pj.get("eligible"), "height": a.height, "cover": a.cover,
+           "videos": vids, "requests": reqs or prev, "stopped": stopped,
+           "studied_min": round(sum(s["len"] for v in vids for s in v.get("spans") or []) / 60, 1),
+           "total_min": round(sum(v.get("duration") or 0 for v in vids) / 60, 1)}
+    (out / "sweep.json").write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"sweep: {len(vids)} videos, {res['studied_min']} of {res['total_min']} min studied; requests this run: "
+          + (", ".join(f"{ln} {sum(c.values())} ({', '.join(f'{k} {n}' for k, n in sorted(c.items()))})" for ln, c in used.items()) or "none"))
+    if stopped:
+        print(f"STOPPED: {stopped}")
+
+
+def clip(a):
+    """a short 720-1080p clip around one moment of any video of the channel (an inventory item seen at low resolution):
+    for fonts, colours and exact motion. hd/<id>_<t>.mp4, video only."""
+    import yt_fast
+    out = _out(a)
+    (out / "hd").mkdir(exist_ok=True)
+    pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=1)
+    for spec in a.files:
+        m = re.fullmatch(r"([A-Za-z0-9_-]{11})[@ ](\d+(?::\d+)*(?:\.\d+)?)", spec.strip())
+        if not m:
+            sys.exit(f"{spec}: give VIDEO_ID@MM:SS (or @seconds), e.g. abcdefghijk@4:12")
+        vid, t = m.group(1), _tsec(m.group(2))
+        dest = out / "hd" / f"{vid}_{int(t)}.mp4"
+        if dest.exists():
+            print(f"  {dest} (already there)")
+            continue
+        lane = pool.take()
+        if lane is None:
+            sys.exit("YouTube is resting on every connection: try again in about an hour")
+        try:
+            info = yt_fast.lookup(vid, lane)
+            raw = dest.with_suffix(".part.mp4")
+            got = yt_fast.window(info, lane, max(0.0, t - a.dur / 2), a.dur, raw)
+            remux(raw, dest)
+            print(f"  {dest}: starts at {got:.1f} s of the video ({info.get('height')}p)")
+        except yt_fast.Blocked as e:
+            lane.rest(str(e))
+            sys.exit(f"YouTube: {str(e)[:100]} - stopped")
+        finally:
+            pool.give(lane)
+
+
+def _tsec(s):
+    """'4:12' / '1:02:03' / '252.5' -> seconds"""
+    v = 0.0
+    for p in str(s).split(":"):
+        v = v * 60 + float(p)
+    return v
+
+
+def inventory(a):
+    import inventory as inv
+    inv.run(_out(a), every=a.inv_fps, force=a.force)
+
+
 def write_windows(out, log):
     old = {}
     if (out / "windows.json").exists():
@@ -664,7 +909,8 @@ def style(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["all", "pick", "plan", "fetch", "local", "analyze", "devices", "style", "words"])
+    ap.add_argument("step", choices=["all", "pick", "plan", "fetch", "local", "analyze", "devices", "style", "words",
+                                     "sweep", "inventory", "clip"])
     ap.add_argument("url", nargs="?", help="the channel link (pick / all)")
     ap.add_argument("files", nargs="*", help="video files (local)")
     ap.add_argument("--out", required=True)
@@ -681,11 +927,21 @@ def main():
     ap.add_argument("--no-whisper", action="store_true", help="fetch: no whisper fallback when subtitles are missing")
     ap.add_argument("--force-words", action="store_true", help="words: transcribe again even where subs/<id>.json exists")
     ap.add_argument("--whisper-model", default="small", help="words: faster-whisper model (default small)")
+    ap.add_argument("--sweep-n", type=int, default=SWEEP_N, help=f"sweep: videos to study whole (default {SWEEP_N})")
+    ap.add_argument("--top", type=int, default=SWEEP_TOP, help=f"sweep: most watched videos always included (default {SWEEP_TOP})")
+    ap.add_argument("--height", type=int, default=SWEEP_H, help=f"sweep: video height (default {SWEEP_H}p; 480 at most)")
+    ap.add_argument("--cover", type=float, default=1.0, help="sweep: share of each video studied, spread start to end (default 1 = whole)")
+    ap.add_argument("--no-audio", action="store_true", help="sweep: no sound (the inventory then has no sound groups)")
+    ap.add_argument("--plan-only", action="store_true", help="sweep: print the plan (videos, minutes, MB, requests) and stop")
+    ap.add_argument("--min-free-gb", type=float, default=SWEEP_MIN_FREE_GB, help="sweep: disk space that must stay free")
+    ap.add_argument("--dur", type=float, default=8.0, help="clip: seconds around the moment (default 8)")
+    ap.add_argument("--inv-fps", type=float, default=10.0, help="inventory: frames a second read (default 10)")
+    ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept)")
     a = ap.parse_args()
-    if a.step == "local":
+    if a.step in ("local", "sweep", "clip"):
         a.files = ([a.url] if a.url else []) + a.files
-        if not a.files:
-            sys.exit("give the video files")
+        if not a.files and a.step != "sweep":
+            sys.exit("give the video files" if a.step == "local" else "give VIDEO_ID@MM:SS")
     sys.stdout.reconfigure(encoding="utf-8")
     import priority                       # heavy work: keep the computer usable (children follow the level)
     priority.apply()                      # the shared level: below normal, efficiency-mode throttling off
@@ -715,6 +971,12 @@ def main():
         words(a)
     if a.step in ("all", "style"):
         style(a)
+    if a.step == "sweep":
+        sweep(a)
+    if a.step == "clip":
+        clip(a)
+    if a.step == "inventory":
+        inventory(a)
 
 
 if __name__ == "__main__":

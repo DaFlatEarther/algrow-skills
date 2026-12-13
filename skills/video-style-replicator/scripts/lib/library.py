@@ -11,6 +11,8 @@ topics file: {"topics": [{"id": "trailers", "q": "<game> official trailer", "cc"
   "subject": "rows of servers", "n": 1}, {"id": "have", "tags": ["game"], "official": true,
   "have": {"<id>": "<path relative to --out>"}}],
   "exclude_channels": ["<the cloned channel's name>"]}   (stock videos: 120 s, official: 600 s, unless "span";
+  "cc" (Creative Commons search filter) defaults to true for stock topics and FALSE for "official": true topics - a
+  rights holder's trailer is never CC, and the filter returned only re-uploads / junk for them in a test;
   "windows": [[a, b], ...] on a topic downloads only those seconds of its videos, picked by eye from a contact sheet)
 Requests are logged by yt_fast (BROLL_YT_LOG); thumbnails (i.ytimg.com, not the YouTube API) are logged here as "thumb".
 
@@ -105,6 +107,16 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     lib_path = out / "library.json"
     lib = json.loads(lib_path.read_text(encoding="utf-8")) if lib_path.exists() else {}
+    fail_path = out / "failed.json"                         # videos that would not download: a rerun skips them and
+    failed = json.loads(fail_path.read_text(encoding="utf-8")) if fail_path.exists() else {}   # takes the next ranked one
+    new_fail = []
+
+    def mark_failed(tp, vid, e):
+        failed[vid] = {"topic": tp["id"], "error": str(e)[:200], "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        new_fail.append((tp["id"], vid))
+        for p in out.glob(f"{vid}*.part"):
+            p.unlink(missing_ok=True)
+        fail_path.write_text(json.dumps(failed, indent=1), encoding="utf-8")
     lane = yt_fast.load_lanes()[0]
     chosen = []
 
@@ -120,7 +132,7 @@ def main():
         if len({k.split("@")[0] for k, v in lib.items() if v.get("topic") == tp["id"]}) >= tp.get("n", 1):
             continue                                          # this topic is already in the library (a rerun)
         try:
-            raw = budgeted(yt_fast.search_raw, tp["q"], lane, cc=tp.get("cc", True))     # one request, cached 14 days
+            raw = budgeted(yt_fast.search_raw, tp["q"], lane, cc=tp.get("cc", not tp.get("official")))   # 1 request, cached 14 d
             hits = [dict(h, good=len(yt_fast.GOOD.findall(h.get("title") or "")) + (1 if "4K" in (h.get("badges") or []) else 0))
                     for h in raw if not h.get("shorts") and not h.get("live")
                     and tp.get("min_dur", 20) <= (h.get("duration") or 0) <= tp.get("max_dur", 3600)
@@ -135,7 +147,7 @@ def main():
         if tp.get("channels") and not tp.get("pick"):
             allow = [c.lower() for c in tp["channels"]]
             hits = [h for h in hits if (h.get("channel") or "").lower() in allow]
-        hits = [h for h in hits if not in_lib(h["id"])
+        hits = [h for h in hits if not in_lib(h["id"]) and h["id"] not in failed
                 and not any(x in (h.get("channel") or "").lower() for x in excluded)]   # never the cloned channel
         ts = thumb_scores(hits[:8], tp["subject"], lane) if hits else {}
         def rank(h):
@@ -182,7 +194,7 @@ def main():
             t0 = time.time()
             meta = {"topic": tp["id"], "tags": tp["tags"], "title": h["title"], "channel": h.get("channel"),
                     "channel_id": h.get("channel_id"), "duration": dur, "official": tp.get("official", False),
-                    "cc": tp.get("cc", True), "page": f"https://www.youtube.com/watch?v={vid}",
+                    "cc": tp.get("cc", not tp.get("official")), "page": f"https://www.youtube.com/watch?v={vid}",
                     "width": info.get("width"), "height": info.get("height"), "views": h.get("views")}
             if tp.get("windows"):                                # seconds pinned by hand
                 parts, how = [(float(x), float(y)) for x, y in tp["windows"]], "pinned windows"
@@ -222,6 +234,8 @@ def main():
             stop.set()
         except Exception as e:
             print(f"  {vid} failed: {str(e)[:120]}")
+            with wl:
+                mark_failed(tp, vid, e)
 
     with ThreadPoolExecutor(1) as ex:        # one download in flight (--streams ranges) while the next video is looked up
         jobs = []
@@ -239,6 +253,7 @@ def main():
                 break
             except Exception as e:
                 print(f"  {vid} failed: {str(e)[:120]}")
+                mark_failed(tp, vid, e)
                 continue
             dur = info.get("duration") or h.get("duration") or 600
             span = tp.get("span", 600 if tp.get("official") else (240 if OLD else 120))   # stock: 2 min serves its <= 3 uses
@@ -255,6 +270,9 @@ def main():
     save()
     (out / ".done").write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
     print(f"library: {len(lib)} videos -> {lib_path} ({time.time() - t_run:.0f} s for lookups + downloads)")
+    for tid, vid in new_fail:
+        print(f"  topic {tid}: {vid} failed (listed in {fail_path.name}). Run the same command again: the topic takes its "
+              f"next ranked video from the cached search (no new search request); a topic with \"pick\" needs another id.")
     if idx:
         print("waiting for the indexer ...", flush=True)
         idx.wait()

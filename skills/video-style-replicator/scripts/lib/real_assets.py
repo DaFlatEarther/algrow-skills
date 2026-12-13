@@ -1510,14 +1510,18 @@ def main():
         if res is None:
             print(f"  {sid}: generic line (real: false), left to broll_search.py")
             continue
-        prev = manifest.get(sid, {})
-        keep = [c for c in prev.get("candidates", []) if c.get("tier") not in ("official", "real")]
         sources.tag(res.get("candidates"))                    # the original video of every clip (repeat rule)
-        manifest[sid] = {"line": s.get("line"), "queries": s.get("queries") or prev.get("queries") or [],
-                         "subject": s.get("subject"), "real": {k: v for k, v in res.items() if k not in ("candidates", "rejected")},
-                         "candidates": res.get("candidates", []) + keep,
-                         "rejected": prev.get("rejected", []) + res.get("rejected", [])}
-        mpath.write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
+
+        def upd(prev):
+            keep = [c for c in prev.get("candidates", []) if c.get("tier") not in ("official", "real")]
+            return {**prev, "line": s.get("line"), "queries": s.get("queries") or prev.get("queries") or [],
+                    "subject": s.get("subject"), "real": {k: v for k, v in res.items() if k not in ("candidates", "rejected")},
+                    "candidates": res.get("candidates", []) + keep,
+                    "rejected": prev.get("rejected", []) + res.get("rejected", [])}
+        import manifest_io  # noqa: E402  (scripts/lib)
+        fresh = manifest_io.update(mpath, sid, upd)            # re-read + locked: the stock run writes this file too
+        manifest.clear()
+        manifest.update(fresh)
         got = res.get("candidates", [])
         print(f"  {sid}: {len(got)} real ({', '.join(sorted({c['provider'] for c in got})) or res.get('note', '-')}), "
               f"{len(res.get('rejected', []))} rejected  [{', '.join(res.get('entities', []))}]")

@@ -10,6 +10,9 @@ Find and download licensed b-roll for every shot of a plan.
 PLAN.json: a list (or {"shots": [...]}) of shots. Shots that need b-roll have a "query":
     {"id": "s014", "query": "container ship port aerial", "dur": 2.3, "kind": "video"}
 "kind" (optional) = video | photo. Shots with "type" graphic / text / talking_head are skipped.
+"people_ok": true (a line about people at close range: a teen filming herself, a user on a phone) keeps clips the
+subject check reads as a talking head, as a soft note for the review; "loose_subject": true uses the loose subject
+threshold. A first run of a phone-heavy film (2026-12-13) lost 99 candidates to "talking_head" and 262 to "off_subject".
 You can give "queries": ["first try", "fallback"] instead of "query".
 
 Prints: a style that shows archive photos as framed prints on a background (not full frame) can use portrait and
@@ -665,6 +668,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     mpath = out / "manifest.json"
     manifest = json.loads(mpath.read_text(encoding="utf-8")) if mpath.exists() else {}
+    import manifest_io  # noqa: E402  (scripts/lib)
     provs = [p.strip() for p in a.providers.split(",") if p.strip() in PROVIDERS]
     for bad in [p.strip() for p in a.providers.split(",") if p.strip() in ("pexels", "pixabay", "dailymotion")]:
         print(f"note: {bad} is a blocked source - skipped")
@@ -715,7 +719,10 @@ def main():
         # a framed-print shot searches named archive works by title ("Satire on Tulip Mania Brueghel"): the work
         # found is the point, its "subject" text is only a description, so it is held to the loose threshold
         loose = s.get("loose_subject") or (shot_wants_prints(s) and path.suffix.lower() in clean_check.IMAGE)
-        sub, sub_soft, _ = subject_check.check_full(path, s.get("subject") or q, strict=not loose)
+        # "people_ok": true on a line whose subject IS people at close range (someone filming herself, a user on a
+        # phone): the presenter / talking-head look becomes a soft note for the sheet review instead of a reject
+        sub, sub_soft, _ = subject_check.check_full(path, s.get("subject") or q, strict=not loose,
+                                                    people_ok=bool(s.get("people_ok")))
         if sub:                                   # off subject / watermark / render: no need to run the OCR
             return sub, {}
         r = clean_check.check(path)
@@ -794,15 +801,17 @@ def main():
                 entries.append(dict(c, file=str(dest.relative_to(out)).replace("\\", "/"), source_id=sources.source_id(c)))
         entries = [dict(c, tier="generic") for c in entries]
         with lock:
-            prev = manifest.get(sid) or {}
             mine = set(provs) | ({"youtube"} if use_yt else set())      # this run replaces only its own providers
-            other = [c for c in prev.get("candidates", []) if c.get("tier") in ("official", "real")
-                     or c.get("kind") == "post" or c.get("provider") not in mine]
-            manifest[sid] = {**prev, "line": s.get("line"), "queries": queries, "subject": s.get("subject"),
-                             "candidates": other + entries,
-                             "rejected": [r for r in prev.get("rejected", []) if r.get("provider") not in mine]
-                             + rejected}
-            mpath.write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
+
+            def upd(prev):
+                other = [c for c in prev.get("candidates", []) if c.get("tier") in ("official", "real")
+                         or c.get("kind") == "post" or c.get("provider") not in mine]
+                return {**prev, "line": s.get("line"), "queries": queries, "subject": s.get("subject"),
+                        "candidates": other + entries,
+                        "rejected": [r for r in prev.get("rejected", []) if r.get("provider") not in mine] + rejected}
+            fresh = manifest_io.update(mpath, sid, upd)         # re-read + locked: other runs write this file too
+            manifest.clear()
+            manifest.update(fresh)
             print(f"  {sid}: {len(entries)} candidates, {len(rejected)} rejected by the checks  ({queries[0]})")
 
     t0 = time.time()
@@ -815,6 +824,21 @@ def main():
     if empty:
         print(f"no candidates for {len(empty)} shots: {', '.join(empty[:20])} - rewrite their queries "
               f"(more literal / more generic) or plan a graphic there")
+        # say WHY they are empty: a run where the picture check threw most clips out needs a broader "subject"
+        # (the 'must show' text), not new queries - a narrative subject ("a finger holding an app icon") rejects
+        # every plain stock clip the query found ("hands texting on a smartphone")
+        flags = {}
+        for k in empty:
+            for r in manifest[k].get("rejected", []):
+                for f in r.get("flags", []):
+                    flags[f] = flags.get(f, 0) + 1
+        if flags:
+            top = sorted(flags.items(), key=lambda x: -x[1])
+            print("  why they are empty: " + ", ".join(f"{f} x{n}" for f, n in top[:5]))
+            if top[0][0] == "off_subject":
+                print("  mostly off_subject: the clips were found but did not show the line's 'subject'. Make the "
+                      "subject the plain thing a stock clip can show ('a smartphone in a hand', 'a courtroom'), "
+                      "or set \"loose_subject\": true on the line, then run again")
 
 
 if __name__ == "__main__":
