@@ -530,6 +530,8 @@ def c_proof(st):
         if len(row) != 1 or not re.match(r"(match|close)\b", row[0].strip(), re.I) or len(row[0].split("|")) < 3:
             miss.append(f"{i}: PROOF.md needs one line `- {i}: match|close | what matches (content, layout, motion) | "
                         f"what still differs` written after watching side_by_side.mp4 and worst.jpg")
+    if sj.get("devices"):
+        miss.extend(asset_rows(style / "ASSETS.md"))
     return miss, [f"{S}/compare.py device {style / 'pack'} --scene compositions/<id>.html --out {style / 'proof' / '<ID>' / 'ours'}",
                   f"{S}/compare.py diff <reference video> --ref-from S --ref-to S <ours>/clip.mp4 --mode device --box x,y,w,h "
                   f"--out {style / 'proof' / '<ID>'}",
@@ -722,7 +724,38 @@ def c_sourcing(st):
         miss.append("CREDITS.md missing or empty")
     if not any((b / n).exists() for n in ("selection.json", "picks.json")):
         miss.append(f"no picks ({b}/selection.json)")
-    return miss, [f"{S}/source.py library / cut / verdicts / real / stock / vision / pick"]
+    miss.extend(asset_rows(d / "ASSETS.md"))
+    return miss, [f"{S}/source.py capture yt|page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
+                  "ASSETS.md: one line per visual, `- SHOT: real|capture|alt|rebuilt|procedural | URL or file | what it "
+                  "shows` (rebuilt / procedural: add `searched: what you tried`), references/real-assets.md"]
+
+
+ASSET_KINDS = ("real", "capture", "alt", "rebuilt", "procedural")
+
+
+def asset_rows(path):
+    """the asset manifest: where every visual comes from, and why a drawn one could not be the real thing"""
+    t = read(path)
+    if not t.strip():
+        return [f"{path.name} missing: list every visual with its source (real / capture / alt / rebuilt / procedural)"]
+    miss, n = [], 0
+    for line in t.splitlines():
+        m = re.match(r"^\s*[-*]\s*([^:|]+):\s*([A-Za-z-]+)\s*\|(.*)$", line)
+        if not m:
+            continue
+        n += 1
+        shot, kind, rest = m.group(1).strip(), m.group(2).lower(), m.group(3)
+        if kind not in ASSET_KINDS:
+            miss.append(f"ASSETS.md {shot}: '{kind}' is not one of {', '.join(ASSET_KINDS)}")
+        elif kind in ("real", "capture", "alt") and not re.search(r"https?://|[\w-]+\.(png|jpe?g|webp|mp4|mov|webm|pdf|svg)\b", rest, re.I):
+            miss.append(f"ASSETS.md {shot}: {kind} without a source URL or file")
+        elif kind in ("rebuilt", "procedural") and not re.search(r"searched\s*:\s*(\S+\s+){3,}", rest, re.I) \
+                and not re.search(r"\b(motion graphic|transition|diagram|explanation|environment|title|caption|text)", rest, re.I):
+            miss.append(f"ASSETS.md {shot}: {kind} picture of something real: add `searched: <what you tried and why it failed>` "
+                        f"or source the real one (source.py capture / real / posts)")
+    if n < 3:
+        miss.append(f"ASSETS.md has {n} asset lines: one per visual (`- SHOT: kind | source | what it shows`)")
+    return miss
 
 
 def c_build(st):

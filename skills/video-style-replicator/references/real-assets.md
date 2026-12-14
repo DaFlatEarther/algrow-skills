@@ -6,6 +6,14 @@ account, no cookies, no proxies and no paid API, and how it uses it fairly.
 
 ## Order of work
 
+**Priority for every visual (a professional editor's order).** 1. the authentic asset from its source (the real
+thumbnail, trailer, post, logo, document); 2. an authentic screenshot captured automatically (`source.py capture`);
+3. verified alternative footage or imagery of the same subject; 4. a faithful reconstruction, only when nothing real
+exists (say what was searched in ASSETS.md); 5. procedural / generated pictures, for what they are good at
+(motion graphics, transitions, explanations, environments). Never draw a fake version of something that exists
+online because it is easier. The reference video is never a source: only its editing is copied.
+
+0. `source.py capture yt|page|pdf ... --out BROLL/<shot>` : the screens a line names (see "Screens" below).
 1. `source.py real PLAN.json --out BROLL` : real pictures and clips of each line's subject.
 2. `source.py posts PLAN.json --out BROLL [--style card_style.json]` : real posts and comments as cards.
 3. `source.py stock PLAN.json --out BROLL` : stock, only for lines with nothing real (and lines marked `"real": false`).
@@ -126,6 +134,30 @@ Rules for every card:
 
 Card look: copy the reference's card (font, radius, colours, a torn edge) into `card_style.json`. The cards are 2x
 PNGs with a transparent background, ready to stack and pop in like the reference's.
+
+## Screens of the subject (`source.py capture`)
+
+When a line names a video, a channel, a website, an app, an article or a document, show the real one:
+- `capture yt ID|URL ...` : the real thumbnail (max resolution, from the image CDN) + title + channel (oEmbed, one
+  request each). A YouTube UI device (watch page, grid, channel row, search results) is rebuilt in HTML AROUND these
+  real thumbnails and titles; find the video ids with `source.py yt` search or the user's links.
+- `capture page URL [--full] [--selector CSS] [--scroll PX] [--dark]` : a real screenshot of a public page (consent
+  banners and pop-ups closed). `--full` for scrolling devices, `--selector` to isolate one article, post or table.
+- `capture pdf URL --page N --find "phrase"` : a real document page, with the boxes of the phrases to highlight.
+Login walls and bot checks are reported, never worked around; then use an archived copy (web.archive.org/web/URL),
+the official press kit, or the user's own screenshots. LOOK at every capture before using it.
+A captured page is raw material, never shown whole: frame it the way the reference frames documents (zoom on the
+passage that the voice reads so it fills most of the width, the rest dimmed or blurred, the highlight / box / underline
+of the reference on the exact words from `--find`), read at playback size before keeping it.
+
+**ASSETS.md** (in the job folder, checked by `run.py`): one line per visual of the film or demo.
+```
+- s03: capture | yt_DPMluEVUqS0.jpg (https://www.youtube.com/watch?v=DPMluEVUqS0) | the real thumbnail in the YouTube grid device
+- s05: real | https://commons.wikimedia.org/wiki/File:... | the venue in 2019
+- s07: procedural | - | animated counter, a motion graphic
+- s09: rebuilt | - | the 2014 launcher screen; searched: Wayback 2014-2016, press kit, Commons, Reddit (no capture exists)
+```
+A `rebuilt` or `procedural` picture of something real needs `searched:` with what was tried.
 
 ## 5. Quality bar (every clip)
 

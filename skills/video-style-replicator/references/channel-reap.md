@@ -116,7 +116,7 @@ Order matters: `analyze.py pack init` needs `style_report.json` from `devices`, 
 - Every exit to opacity 0 gets a hard kill right after it: `tl.set(sel, {opacity: 0}, end)`. A renderer that seeks out of order can otherwise land on a half-faded element.
 - Keep each timeline a pure function of time: no `Math.random`, no `Date`, no `requestAnimationFrame`.
 - Palette and fonts live in `theme.css` as variables. Change a colour in one place.
-- Never copy the channel's name, logo, watermark, intro, music, footage, characters or script. The style's name is the user's own.
+- Never copy the reference channel's name, logo, watermark, intro, music, footage, characters or script: the finished EDIT is the style, not material. This rule is about the reference video, not about the new video's subject: the subject's own real thumbnails, pages, posts, documents and footage are sourced and credited (step 5). The style's name is the user's own.
 
 ## Preview and finish
 

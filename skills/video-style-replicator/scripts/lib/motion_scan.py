@@ -24,6 +24,8 @@ pan goes on). Flags:
               over 6 frames, a frozen picture does not), after >= 0.5 s where it did not (residual >= 3, and the
               tail <= 0.45x of it). A clip that ran out under a push: the pixel freeze checks cannot see it.
               Blocker on footage shots with a timeline.
+  creep_jitter a SLOW push or pan (0.01-0.15 %/frame, 0.05-0.8 px/frame) held >= 1 s that steps unevenly: viewers
+              see it stop and go. Blocker with a timeline.
   speed_step  the speed of a channel jumps >= 2.5x (and >= 1.2 px/frame) between two steady stretches of >= 8
               frames each, mid-shot (two tweens joined without easing). Look only: a game camera can do it.
 
@@ -225,6 +227,38 @@ def frozen_end(fr, res, lo, hi, fps, gap=6):
              "moving_before": round(mb, 2), "frozen_resid": round(mt, 2)}]
 
 
+JIT = 0.15   # median distance to its 7-frame median curve / median step: the stutter viewers saw 0.18, clean moves 0.00-0.11
+
+
+def creep(z, x, y, lo, fps):
+    """creep_jitter: a SLOW push / pan (zoom 0.01-0.15 %/frame, shift 0.05-0.8 px/frame) that runs >= 1 s in one
+    direction but steps unevenly frame to frame (text and thin lines snapping to the pixel grid, a sub-pixel transform):
+    on screen it stops and goes. Measured on a stutter viewers saw: zoom 0.02-0.10 %/frame jumping x2 from frame to
+    frame (distance to its own 7-frame median curve: 0.25-0.35 of the step); a clean push stays under 0.06."""
+    out = []
+    for name, v, a, b in (("zoom", z, 0.0001, 0.0015), ("x", x, 0.05, 0.8), ("y", y, 0.05, 0.8)):
+        v = np.asarray(v, float)
+        ok = np.isfinite(v)
+        if ok.sum() < fps:
+            continue
+        w = v[ok]
+        sgn = np.sign(np.median(w))
+        mag = np.abs(w)
+        run = (np.sign(w) == sgn) & (mag >= a) & (mag <= b)
+        if sgn == 0 or run.mean() < 0.7 or len(w) < fps:
+            continue
+        med = float(np.median(mag))
+        smooth = np.array([np.median(w[max(0, i - 3):i + 4]) for i in range(len(w))])   # the intended curve
+        jit = float(np.median(np.abs(w - smooth))) / max(med, 1e-9)
+        if med < a or med > b or jit < JIT:
+            continue
+        idx = np.where(ok)[0]
+        out.append({"kind": "creep_jitter", "channel": name, "frame": int(idx[0]) + lo,
+                    "median_step": round(med * (100 if name == "zoom" else 1), 3),
+                    "unit": "%/frame" if name == "zoom" else "px/frame", "jitter": round(jit, 2)})
+    return out
+
+
 def analyse_shot(fr, md_px, fps):
     """fr: grey frames of one shot. Returns (records per frame, findings)"""
     n = len(fr)
@@ -255,6 +289,7 @@ def analyse_shot(fr, md_px, fps):
     # live content keeps drifting away (the residual grows with the gap), a frozen picture does not (it stays at the
     # resampling floor). On a test clip: 5-6.5 while the crowd walked, 1.7-1.9 once the clip froze under a push.
     find += frozen_end(fr, res, lo, hi, fps)
+    find += creep(z[lo:hi], x[lo:hi], y[lo:hi], lo, fps)
     steps = speed_steps(sp[lo:hi], fps)
     for s in steps:
         find.append({"kind": "speed_step", "channel": "speed", "frame": s["frame"] + lo,
@@ -391,6 +426,10 @@ def gate_rows(hits, with_timeline):
         rows.append(dict(check="source_cadence", gate="11", source="motion_scan", count=len(cadence), blocker=False,
                          hidden=True, hits=cadence, note="the source's own frame rate (repeated source frames): "
                                                          "not a defect, JSON detail only"))
+    cj = [h for h in hits if h["kind"] == "creep_jitter"]
+    rows.append(dict(check="creep_jitter", gate="11", source="motion_scan", count=len(cj), blocker=with_timeline and bool(cj),
+                     hits=cj, note="slow push / pan that stops and goes (sub-pixel steps, text snapping): make it a real "
+                                   "move (log-space zoom, references/camera-moves.md), hold still, or move a rasterised layer"))
     st = [h for h in hits if h["kind"] == "speed_step"]
     rows.append(dict(check="speed_step", gate="11", source="motion_scan", count=len(st), blocker=False, hits=st))
     return rows

@@ -122,3 +122,34 @@ Each is reported PASS / CLOSE / OFF, with tolerances widened by the reference's 
 - Flat, textureless graphics hide pushes and focus pulls.
 - Shakes faster than half the frame rate cannot be measured.
 - Content animated on twos or threes makes frame differences come in bursts. The cut finder compares only the frames that change, but read cut counts on such footage with care.
+
+## Zooming into a picture (a document, a screenshot, a thumbnail) and back out
+
+A punch-in that looks jerky almost always interpolates the scale linearly or moves the centre on its own curve.
+Do it like this (tested: 3x in 1.6 s at 30 fps reads smooth):
+- **Scale in log space**: `sc = exp(lerp(ln sWide, ln sClose, k))`. A linear scale races at the start and crawls at the end.
+- **Move the TARGET, not the centre**: pick the point to zoom on (the passage, the face, the button), put it where it
+  sits on screen in the wide framing and where it must end (usually the frame centre), and move it in a straight line
+  between the two with the SAME `k`. Draw everything as `X(v) = sx + (v - P.x) * sc`. The picture then grows around
+  the target with no swing or arc.
+- **One ease for both**, in-out (cubic or the reference's measured curve), 1.2-1.8 s for 2-3x. Zoom out: the same
+  curve backwards, usually a little faster.
+- **A constant slow push under everything** (2-3 % over the shot): the camera never stops dead at the end of the ease.
+- Annotations (box, marker, arrow) attach to page coordinates through `X()` / `Y()` so they stay locked to the words,
+  and appear only once the zoom has landed; they fade before the zoom out.
+- Use a source at least as sharp as the closest framing (a PDF page at 5x, a 2x page capture): never upscale.
+
+**Do not zoom everything.** A film where every picture zooms in is tiring. Take the move mix from the reference
+(`analyze.py camera plan` draws it) and vary it; when a shot has no counterpart, pick from these clean moves:
+- hold still (with the slow constant push only), let the annotation do the work;
+- a cut to a closer framing instead of an animated zoom (punch-in on the cut);
+- a slide / scroll along a document or a page (`capture page --full`), constant speed, eased only at the ends;
+- a pull-out reveal (the detail first, then the whole page or screen);
+- a tilt into 3D for screenshots and cards (`screenshots_3d`), parallax between cut-out layers.
+Never the same move on two shots in a row, and animated zooms on at most about 1 shot in 3 unless the reference does more.
+
+**Slow moves stutter on live text.** A push slower than about 0.15 %/frame (or a pan under 1 px/frame) drawn as live
+text / vector re-rendered every frame snaps to the pixel grid: on screen it stops and goes. Either draw the picture
+once into a bitmap (an image, an offscreen canvas, a captured page) and move the bitmap, or make the move fast enough,
+or hold still. `qa_gate.py motion-scan` flags it as `creep_jitter` (measured: the stuttering document push 0.18, the
+bitmap version 0.00).

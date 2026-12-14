@@ -309,7 +309,13 @@ A missing anchor stops it. The timing rules and the `transition_in` values are i
 ## 5. Sourcing (library-first)
 
 Full method: `references/broll-sourcing.md` (library, stock and checks) and `references/real-assets.md` (logos, official
-media, real posts). **Real subject first, stock last. Source per VIDEO, not per shot.**
+media, real posts, screens). **Real subject first, stock last. Source per VIDEO, not per shot.**
+
+**The reference gives the editing; the subject gives the material.** Copy how the reference edits (layouts, motion,
+type, pacing, devices), never its footage. Then source the NEW subject's real material like a professional editor:
+real thumbnails and titles, real web pages and documents (`source.py capture yt|page|pdf`), real posts, official
+footage, then stock. Draw an interface or a fake thumbnail only when the real one does not exist. Every visual gets a
+line in `ASSETS.md` (checked by run.py, see `references/real-assets.md` for the priority order).
 
 1. **Name the real subject of every line** in plan.json:
    - `"real": {"entities": [...], "terms": [...], "date": ..., "event": ...}`, or `"real": false` on generic lines;

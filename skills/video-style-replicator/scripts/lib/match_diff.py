@@ -800,6 +800,12 @@ def main():
             st_sev = max(r_["severity"] for r_ in rows_)
         look["verdict"] = "n/a"
         s_sev = None
+    if a.mode == "device" and a.curves_only:
+        # another text / picture in the same device: pixel SSIM inside the box measures the words, not the device;
+        # --curves-only scores the curves and timing only (as documented), the look is reported, not scored
+        look["verdict"] = "n/a"
+        look["note"] = "curves-only: reported, not scored"
+        s_sev = None
 
     element, f1s, e_sev, de_sev = None, None, None, None
     if box:

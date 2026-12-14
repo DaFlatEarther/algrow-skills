@@ -11,7 +11,7 @@ Build that short sequence first with final assets and audio. Compare it at playb
 ## Device proof (run.py step `proof`)
 
 At most 10 core devices per round (style.json); the rest wait in style/BACKLOG.md. For each core device, before the
-reel: render it alone (`compare.py device PACK --scene compositions/<id>.html --out style/proof/<ID>/ours`), score it
+reel: render it alone (`compare.py device PACK --scene compositions/<id>.html --fps <the reference's fps> --out style/proof/<ID>/ours`; a 30 fps clip against a 60 fps reference repeats every frame and blurs the timing), score it
 against its reference moment (`compare.py diff REF --ref-from S --ref-to S style/proof/<ID>/ours/clip.mp4 --mode device
 --box x,y,w,h --out style/proof/<ID>`; `--curves-only` when the words differ), watch side_by_side.mp4 and worst.jpg,
 fix, score again. A bar that cannot apply (another text, another picture) is explained in PROOF.md as
@@ -24,7 +24,7 @@ fix, score again. A bar that cannot apply (another text, another picture) is exp
 - Keep the measured rhythm and visual hierarchy. Make the short demo a connected sequence on one subject. Show fewer effects when the time limit would force an unrelated parade of examples.
 - If necessary, keep the short user demo outside pack/renders and render a separate complete proof reel there for the checklist. The newest MP4 in pack/renders is the proof. Mark every device against that file. Keep renders, sheets and review in that order.
 - Where sound is mapped, source and mix the actual cues. Listen for sync, clipping and silence. An audio stream alone proves none of these. Only for a user-requested silent demo, quote that instruction in style/SILENT.md.
-- Use the reference footage for comparison only. An original illustration or a procedurally drawn interface is fine when its detail and behavior are comparable.
+- Use the reference footage for comparison only. Fill the device with the SUBJECT's real material (a real thumbnail, a real page screenshot, a real document page: `source.py capture`). Draw an interface only when nothing real exists, and say so in ASSETS.md.
 
 ## Timed proof
 

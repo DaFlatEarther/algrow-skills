@@ -59,6 +59,7 @@ SOURCE = {
     "verdicts": ("lib_verdicts", "a reviewer's letters for library candidates -> picks.json (--final fails on a gap)"),
     "real": ("real_assets", "real, subject-specific material: logos, official media, store screens, wikis, Commons"),
     "posts": ("real_posts", "real public posts and comments as cards in the channel's look"),
+    "capture": ("web_capture", "real screens of the subject: YouTube thumbnails + titles, web page screenshots, PDF pages"),
     "stock": ("broll_search", "licensed stock and archive b-roll per line (Mixkit, Coverr, Commons, Openverse, ...)"),
     "vision": ("rank_pick", "vision strips for the eye check of every candidate", ["vision"]),
     "pick": ("rank_pick", "pick one clip per line with reasons, sheets and CREDITS.md", ["pick"]),
