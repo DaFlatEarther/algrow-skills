@@ -46,6 +46,7 @@ numpy + scipy + ffmpeg (decode / encode only). Light, but run it at low priority
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import recorded_audio
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
     frontdoor.start("mix_audio.py")
@@ -322,6 +323,8 @@ def total_of(a, vo_len):
 
 
 def cmd_mix(a):
+    sources=recorded_audio.load(a.audio_sources)
+    used=[("voice",a.voice)]
     vo = load(a.voice)
     total = total_of(a, len(vo) / SR)
     n = int(round(total * SR))
@@ -335,6 +338,7 @@ def cmd_mix(a):
     for m in a.music or []:
         f, _, st = m.partition("@")
         specs.append((Path(f), float(st) if st else 0.0))
+    used.extend(("music",f) for f,_ in specs)
     specs.sort(key=lambda x: x[1])
     xf = int(a.xfade * SR)
     for j, (f, st) in enumerate(specs):
@@ -380,6 +384,7 @@ def cmd_mix(a):
                 missing.add(name)
                 continue
             if name not in cache:
+                used.append(("sfx",f))
                 cache[name] = load(f)
             x = cache[name]
             if dur:
@@ -419,7 +424,11 @@ def cmd_mix(a):
     g_total *= g
     if true_peak(mix) > a.tp - 0.1:
         mix, frac = limit(mix, a.tp - 0.3)
+    recorded_audio.ensure_used(sources,used)
+    if missing:
+        sys.exit(f"missing recorded effects: {sorted(missing)}")
     write(a.out, mix, master=True)
+    recorded_audio.record(a.out,sources)
     if a.stems:
         sd = Path(a.stems)
         write(sd / "voice.wav", vo_e * g_total)
@@ -487,6 +496,7 @@ def main():
     v.add_argument("--total", type=float)
     v.add_argument("--no-leveller", action="store_true")
     m = sub.add_parser("mix")
+    m.add_argument("--audio-sources",required=True,help="credited raw assets, see references/recorded-audio.md")
     m.add_argument("--voice", required=True)
     m.add_argument("--out", required=True)
     m.add_argument("--music", action="append", help="FILE or FILE@START (film s); repeat for one track per act")

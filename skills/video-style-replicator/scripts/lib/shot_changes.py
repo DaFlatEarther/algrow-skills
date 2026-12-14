@@ -97,16 +97,37 @@ def decode(path, t0, t1, fps, w, h):
     p.wait()
 
 
-def coarse_curves(path, t0, t1, fps):
+def coarse_curves(path, t0, t1, fps, blends=None):
     """64x36 grey pass: diff (mean |f - previous|, first value 0), luma, dk (mean |f - the frame K back|, K = fps / 6:
     a slow dissolve changes little per frame but a lot over K frames)"""
     K = max(2, int(round(fps / 6)))
     diff, luma, dk, ring = [], [], [], []
+    # In a long crossfade no single frame has a large jump. Check the actual
+    # midpoint picture, independently of how busy the rest of the film is.
+    spans = [2 * max(2, round(fps*sec/2)) for sec in (.6, 1.0, 1.5)]
+    recent = []
+    step = max(1, round(fps/8))
     for f in decode(path, t0, t1, fps, 64, 36):
         f = f.astype(np.int16)
         diff.append(0.0 if not ring else float(np.abs(f - ring[-1]).mean()))
         dk.append(float(np.abs(f - ring[0]).mean()) if len(ring) == K else 0.0)
         luma.append(float(f.mean()))
+        if blends is not None:
+            recent.append(f)
+            if len(recent) > spans[-1]+1:
+                recent.pop(0)
+            end = len(diff)-1
+            if end % step == 0:
+                for span in spans:
+                    if span >= len(recent):
+                        break
+                    a, m, b = recent[-1-span], recent[-1-span//2], recent[-1]
+                    distance = float(np.abs(a-b).mean())
+                    if distance < 20 or max(diff[end-span+1:]) > distance*.39:
+                        continue
+                    residual = float(np.abs(a+b-2*m).mean())/(2*distance)
+                    if residual < .25 and is_blend(a, m, b):
+                        blends.append((residual, end-span+1, end))
         ring.append(f)
         if len(ring) > K:
             ring.pop(0)
@@ -624,13 +645,18 @@ def detect(path, t0=None, t1=None, fps=None, width=480, extra_times=(), verbose=
     t0 = 0.0 if t0 is None else float(t0)
     t1 = vdur if not t1 else float(t1)
     h = max(2, int(round(VH * width / max(VW, 1) / 2)) * 2) if VW else 270
-    diff, luma, dk = coarse_curves(path, t0, t1, fps)
+    blends = []
+    diff, luma, dk = coarse_curves(path, t0, t1, fps, blends)
     n = len(diff)
     extra = [int(round((t - t0) * fps)) for t in extra_times]
     for a_, b_ in _runs((luma < 14) | (luma > 232)):       # dips to black and white frames: both ends are candidates
         if b_ - a_ >= 1:
             extra += [a_, b_ + 1]
     items = candidates(diff, fps, extra, dk)
+    for _, start, end in sorted(blends):
+        if not any(start <= hi and end >= lo for lo, hi, _ in items):
+            items.append((start, end, None))
+    items.sort()
     # windows to keep from the 480 px pass
     wins = [(max(0, s0 - LOOK - 1), min(n - 1, s1 + LOOK + 1)) for s0, s1, _ in items]
     out = []

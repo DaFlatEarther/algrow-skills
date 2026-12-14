@@ -1,9 +1,14 @@
 ---
 name: video-style-replicator
-description: Replicate the visual and editing style of any reference video or channel (a local file or a public link) on new content and deliver a full faceless video - the montage, pacing, framing, moves, transitions, graphics, captions and grade, not the voice. Downloads the reference for analysis only, measures it (cuts, shot lengths, pacing curve, camera moves, colour palette, loudness, sound effects on cuts, speaking speed), studies its frames to catalogue every recurring graphic device, writes a STYLE.md spec with measurable targets, checks which parts the available tools can reproduce, sources licensed 16:9 b-roll for the new script library-first with no cookies, logins or proxies (official footage, Wikimedia Commons, Openverse, NASA, Internet Archive, Mixkit, Coverr, YouTube Creative Commons best effort), builds the edit in HyperFrames or ffmpeg, compares it to the reference until the numbers match, and passes a delivery gate of editing defects before anyone sees it. Use when the user says "copy / replicate / match the style of this video", "edit my video like this", "make it look like <channel>", "reverse-engineer this edit", "style transfer from a reference", or needs b-roll sourced to match a style.
+description: Replicate the visual and editing style of a reference video or channel on new content. Use for style transfer, reverse-engineering edits, matching a channel, creating reusable HyperFrames style packs and demos, or sourcing licensed b-roll for a faceless film. Analyze local files or public links for pacing, camera motion, typography, graphics, transitions, grade and sound cues. Build original scenes with cleared assets, compare rendered motion with the reference and check delivery quality. Excludes voice cloning.
 ---
 
 # Video Style Replicator
+
+- **Keep the reference action.** For a requested comparison, inventory the entire chosen passage before building. Account for each shot, foreground layer, change in framing, entrance, hold, handoff and exit. Give the same subject its own independently sourced footage. Preserve the role and sequence when the user requests another subject.
+- **Reject substitutes.** Never fill missing footage, an illustrated scene, a document, a logo or complex motion with a programmed stand-in, stock card, generic diagram or leaning box. This applies to prototypes and one-off scripts too. Use real footage, purpose-made art, measured typography and editable compositing. Source missing art or identify the gap and leave that beat open. A renderer or a transition alone proves nothing about the content.
+- **Blacklisted audio.** Never synthesize SFX, filler music or a demo soundtrack in code. This includes generated pings, sweeps, noise bursts, impacts and beeps, even in a prototype or one-off script. Use credited source recordings or leave the effect out. Scripts may edit and mix recordings. Follow references/recorded-audio.md for every export.
+- **Multiple channels.** Deliver an independently watchable video with its own subject, pacing, source plan, audio and review per requested style. A combined reel is optional only when requested. Preserve the requested duration per video.
 
 Goal: a new video (the user's voice-over, script or footage) that a viewer would say was **edited the same way** as the
 reference.
@@ -11,7 +16,7 @@ reference.
 - The skill works on the **visuals and the edit**. It never makes or copies a voice: the user brings the narration, or
   the video has none.
 - You copy the *editing language*: pacing, framing, moves, transitions, graphics, grade, captions and sound design.
-- You do **not** copy the reference's footage, voice, music, logos or script.
+- Keep reference footage, audio and extracted artwork out of the new master. For factual brand references obtain the appropriate period marks independently. Keep any original excerpt on the reference side of the private comparison only.
 
 Main rule: **measure first, look second, build third, compare last, and ship only through the gate.**
 - Never describe a style from memory or from one glance.
@@ -26,25 +31,34 @@ FINISHED.** Until then, do not tell the user it is done.
 
 ```bash
 python <skill_dir>/scripts/run.py start --dir work/<slug> --job pack|film --ref URL_OR_FILE [--content ...] [--output 16:9,8min]
+python <skill_dir>/scripts/run.py start --dir work/<slug> --job sequence --ref SOURCE.mp4 --range 12.0:42.0
 python <skill_dir>/scripts/run.py status --dir work/<slug>        # after EVERY step: [x] done, [ ] open, then NEXT + the commands
 python <skill_dir>/scripts/run.py check STEP --dir work/<slug>    # one step in detail
 python <skill_dir>/scripts/run.py finish --dir work/<slug>        # exit 0 + RUN_REPORT.md only when every step is done
 ```
 
 - **Pick the job at intake.**
+  - Use `sequence` for an explicitly requested, timed side-by-side of one passage. Read [full passage review](references/sequence-coverage.md). This job proves only the selected passage. It cannot certify a style pack, a new film, other channels or unseen footage. Use the same coverage review inside pack and film jobs.
   - `pack`: the user wants the *style itself*, for example "replicate this channel's style" with no new content yet.
     The deliverable is a working HyperFrames style pack, not a document. Its steps are: the references fetched and
     measured, the **sweep** (8+ whole videos at low resolution) and the **inventory** with every recurring group labelled, the pack
     generated, every device zoomed and described (`BREAKDOWN.md`), every **catalogue category** answered with camera
     presets, font roles and an SFX map as pack outputs, `STYLE.md` complete with the
     feasibility told to the user, **every device composition rebuilt** to look like its reference and passing
-    `npx hyperframes check`, the demo reel rendered, **two rounds of side-by-side comparison** (`COMPARE.md`), and the
+    `npx hyperframes check`, the demo reel rendered with exact device intervals in style/reel_marks.json, the fidelity check, **two rounds of side-by-side comparison** (`COMPARE.md`), and the
     `analyze.py done` gate.
   - `film`: a new video in the style. Its steps are: analysis, sweep + inventory + categories (as in `pack`), spec,
-    plan, sourcing, build, pre-render audit, render, post-render gate, by-eye review and delivery.
+    plan, sourcing, build, pre-render audit, render, reference comparison, post-render gate, by-eye review and delivery.
+    Read `references/film-fidelity.md` before planning. Match each designed beat to its measured reference device.
+    Preserve the reason each shot is there across revisions. Straightening a document must keep the actual document,
+    motion and emphasis. Never substitute generic title text to clear an alignment warning.
 - **Work in order.** `status` always names the next open step and the commands for it. Do that step, then run `status`
   again. A later step that passes while an earlier one is open still counts as open work.
-- **Automatic flags.** Each blocker from the audit or the gate is either fixed in the builder, or dismissed in
+- **Typography.** Keep text, tags and their parent layers level, including during entrances. Prefer unboxed
+  type over footage. Drop decorative sticker rectangles and floating paper panels. If a box carries information,
+  check balanced optical margins around the actual letters and clearance from adjacent edges on every frame.
+  A tilt finding requires a correction and a new audit. A style explanation cannot clear it.
+- **Other automatic flags.** Each remaining blocker is either fixed in the builder, or dismissed in
   `review/DISMISSED.md` with the reason and the image you looked at:
   `- halo 16.03: card fade-in, not a glow (look/chk.jpg)`.
   A dismissal that cites no existing image does not count.
@@ -147,10 +161,35 @@ python <skill_dir>/scripts/analyze.py pack sync work/<slug>/style --reap $R  # d
   1. View every sheet and montage, and zoomed strips of each device (`analyze.py seq`, `analyze.py zoom`), plus
      `analyze.py sound`.
   2. Write `style/BREAKDOWN.md` by eye.
-  3. Rewrite every device placeholder of the pack until it looks like its reference frame.
-  4. Render the demo reel and compare it (two rounds, written in `style/COMPARE.md`).
+  3. Before building, read references/pack-fidelity.md. Source the actual scene content first. Prove the hardest
+     representative shot in motion against the reference and the best accepted prior output before scaling up.
+     A skeleton UI, a gradient standing in for footage or an unpopulated template is a failed shot.
+     Keep the demo coherent at the measured pace. Put extra devices in a separate proof reel when time is short.
+  4. Render with sound where mapped. Run the pack fidelity check against every timed device in the proof.
+     Review motion and stills twice using the exact COMPARE.md format in
+     references/pack-fidelity.md. Rework every final difference. Report any remaining minor departures.
   5. Pass `analyze.py done`: no placeholder, TODO, channel name or reference media left.
 - A style-pack job is not done after `STYLE.md`. `run.py status --dir work/<slug>` lists every step that is left.
+
+**Quality first: few devices, each one proven against its reference (the method that works).** The inventory makes
+sure nothing is missed; it is NOT a list to mass-produce. A pack of 30 quick compositions (empty shapes, gradient
+tiles, a smiley in place of a face) is worthless. Per round:
+1. Pick the **core devices**: at most 10, the most frequent and most characteristic (the ones a viewer would name).
+   Everything else labelled as a device goes in `style/BACKLOG.md` (`- ID: why later`). `run.py` refuses more than 10.
+2. Build them **one at a time**, each with the full loop before the next:
+   - zoom on its reference moment (`analyze.py channel clip` for sharp frames, `analyze.py zoom`): layout, font,
+     colours, sizes, what is inside it;
+   - measure its motion (entrance, hold, exit, easing, camera) with `analyze.py motion` / the BREAKDOWN numbers;
+   - fill it with **real content of the same kind** as the reference: real screenshots, real thumbnails, real posts,
+     real footage, sourced with the film's sourcing tools (step 5: `source.py real`, `posts`, `library`, `stock`,
+     the same per-line method: plan the line, gather, cut, look at the sheets, pick). Never blank boxes or skeleton text;
+   - render just that device (`compare.py device`), score it against the reference moment
+     (`compare.py diff REF --ref-from S --ref-to S ours/clip.mp4 --mode device --box ... --out style/proof/<ID>`),
+     WATCH `side_by_side.mp4` and `worst.jpg`, fix the biggest difference, score again until no bar is OFF;
+   - write its line in `style/proof/PROOF.md`: `- ID: match|close | what matches | what still differs`.
+3. Only then the demo reel (30 s by default): one connected sequence on one subject, like an excerpt of a real
+   video of the channel, not a parade of unrelated effects. Then the two compare rounds.
+4. The next round takes the next devices from `BACKLOG.md`, when the user asks for more.
 - What each step does, how to read `CHANNEL_STYLE.md` and the inventory, and the pitfalls: `references/channel-reap.md`.
 
 **YouTube limits.** YouTube blocks an IP after roughly a thousand requests in a short time. The block can show up
@@ -252,6 +291,13 @@ Rules for the plan:
   shot a new one (`s061b`); a plan rebuilt with fresh numbers silently attaches every candidate to the wrong line.
 - Cut where the reference cuts: on sentence starts, on stressed words, or on the beat (`cut_alignment` in
   analysis.json). The shot changes with its phrase (gate: lingering shots).
+
+**Reference beats.** Give each change of visual subject its own timed shot. Put `reference_device` on designed
+shots, using an actual device ID from style.json. After building the timeline, inspect build/reference-beats.json
+from run.py status. Resolve omissions before sourcing. For combinations, sub-intervals and the full inventory,
+read references/film-fidelity.md and references/sequence-coverage.md. Test the most distinctive movement
+against another example when available before scaling a treatment.
+Inspect each pair again after any correction. Check actual meaning and layer timing even when measurements pass.
 
 **Timeline from the words.** Each shot has an `anchor` (the first words of its line) instead of hand-typed times:
 ```bash
@@ -449,7 +495,7 @@ Numbers that pass do not make a clean build, and your own eye is not enough. Bef
 - Keep the audio mix a separate step, so a music track can be swapped without a re-render.
 
 ```bash
-python <skill_dir>/scripts/mix_audio.py mix --voice build/voice.wav --timeline PROJECT/timeline.json \
+python <skill_dir>/scripts/mix_audio.py mix --audio-sources build/audio-sources.json --voice build/voice.wav --timeline PROJECT/timeline.json \
   --music audio/act1.mp3 --music audio/act2.mp3@312.5 --cues PROJECT/sfx_cues.json --sfx-dir audio/sfx \
   --target -16 --out build/mix.wav --stems build/stems
 python <skill_dir>/scripts/finish_film.py PROJECT --renders out/parts --audio build/mix.wav \
@@ -495,6 +541,11 @@ It runs every automatic check of the rendered film on the CPU. Each row is in `r
 - Then run the style match on the render (`analyze.py` + `compare.py`; `references/style-match.md`).
 
 ## 10. By-eye review
+
+Run `run.py check fidelity --dir JOB`. Inspect the paired sequences in review/fidelity, including on revisions.
+Restore missing visual information in the builder and re-render. Name every paired sheet and record the
+content, motion and timing differences in BYEYE.md. Automatic measurements alone do not establish fidelity.
+
 
 Automatic checks miss things. On the rendered film:
 1. Do the whole by-eye pass of `references/editing-qa.md`:

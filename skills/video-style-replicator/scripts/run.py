@@ -30,10 +30,10 @@ Evidence files the agent writes by hand (the script checks them, so they cannot 
   style/style.json      `type_roles` ({role: {font, weight, case, size_pct_h, colour, effect}}) + theme.css --font-<role>
   style/BREAKDOWN.md    one `### <device id>` section per device with its trigger, entrance and exit
   style/COMPARE.md      `## Round 1` and `## Round 2`, each naming every device id with a verdict (match / close /
-                        different) and what was changed
+                        different). Final row: - id: match | seconds | scene | motion | delta (references/pack-fidelity.md)
   review/DISMISSED.md   one line per automatic flag judged false, with the image that was looked at:
                         `- halo 16.03: card fade-in, not a glow (look/chk_misc.jpg)` or `- part2 B3: ... (audit/part2/x.jpg)`
-  review/BYEYE.md       the by-eye pass: every cut sheet named, then `## Findings`; a finding marked OPEN blocks
+  review/BYEYE.md       the by-eye pass: every cut sheet and reference pair named, then `## Findings`; a finding marked OPEN blocks
 """
 import argparse
 import datetime as dt
@@ -47,6 +47,9 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "lib"))
+import film_fidelity
+import recorded_audio
+import pack_review
 import inventory_labels as IL  # noqa: E402
 try:
     import priority
@@ -59,7 +62,7 @@ S = "python $S"   # $S = this scripts folder (printed by status)
 DEFAULT_PATHS = {"reap": "reap", "style": "style", "build": "build", "project": "project", "audit": "project/audit",
                  "out": "out", "final": "out/final.mp4", "qa": "out/qa_gate/qa_gate.json", "review": "review"}
 PLACEHOLDER = ("rebuild THAT look here", ">Main text<")
-VERDICT_WORDS = ("match", "close", "different")
+
 
 
 # ----------------------------------------------------------------------------------------------------------- state
@@ -120,6 +123,14 @@ def inv_state(st):
     return ij, labels, ents, errs, outs
 
 
+CORE_MAX = 10   # quality first: at most this many devices built per round; the rest wait in style/BACKLOG.md
+
+
+def backlog(st):
+    """device ids parked for a later round: `- ID: why later` lines in style/BACKLOG.md"""
+    return set(re.findall(r"(?m)^\s*[-*]\s*([A-Za-z0-9_.-]+)\s*:\s*\S", read(P(st, "style") / "BACKLOG.md")))
+
+
 def devices_of(st):
     """device ids: the pack's style.json first, else the devices step's style_report.json; plus every device the
     inventory labels name (a labelled device missing from style.json is still a device to build)"""
@@ -130,8 +141,9 @@ def devices_of(st):
         rep = jload(P(st, "reap") / "style_report.json")
         ids = [d.get("id") for d in (rep or {}).get("devices", []) if d.get("id")]
         devs = (rep or {}).get("devices", [])
+    later = backlog(st)
     for i, gs in inv_state(st)[4]["device"].items():
-        if i not in ids:
+        if i not in ids and i not in later:
             ids.append(i)
             devs.append({"id": i, "groups": gs, "source": "inventory label"})
     return ids, devs
@@ -460,9 +472,12 @@ def c_rebuild(st):
     miss = []
     comps = [pack / d["template"] for d in sj.get("devices", [])]
     have = {d["id"] for d in sj.get("devices", [])}
+    if len(have) > CORE_MAX:
+        miss.append(f"{len(have)} devices in style.json: quality first, build at most {CORE_MAX} (the most frequent / most "
+                    f"characteristic) this round and move the rest to {style / 'BACKLOG.md'} (`- ID: why later`)")
     for i in devices_of(st)[0]:
         if i not in have:
-            miss.append(f"device {i} has no composition yet (labelled in the inventory, not in style.json: pack sync)")
+            miss.append(f"device {i} has no composition yet: build it, or park it in BACKLOG.md (`- {i}: why later`)")
     if not sj.get("devices") and not miss:
         miss.append("no device composition at all (style.json lists none)")
     for f in comps:
@@ -471,6 +486,8 @@ def c_rebuild(st):
             miss.append(f"{f.name} missing")
         elif any(p in t for p in PLACEHOLDER):
             miss.append(f"{f.name} is still the generated placeholder: rebuild it until it looks like ref/{f.stem.split('_')[0].upper()}.jpg")
+    for device, path in zip(sj.get("devices", []), comps):
+        miss.extend(pack_review.scaffold(device["id"], read(path)))
     if comps and not miss:
         key = hashlib.sha1(b"".join(read(f).encode() for f in comps)).hexdigest()
         cache = st.setdefault("cache", {})
@@ -484,29 +501,96 @@ def c_rebuild(st):
                   f"cd {pack} && npx hyperframes check --json"]
 
 
+def c_proof(st):
+    """the old method that worked: every device rebuilt against ITS reference moment, scored, side by side, by eye"""
+    style = P(st, "style")
+    sj = jload(style / "style.json") or {}
+    pm = read(style / "proof" / "PROOF.md")
+    miss = []
+    for d in sj.get("devices", []):
+        i = d["id"]
+        f = style / "proof" / i
+        dj = jload(f / "diff.json")
+        comp = style / "pack" / d.get("template", "")
+        if not dj:
+            miss.append(f"{i}: no proof/{i}/diff.json (compare.py device + compare.py diff --mode device against its reference moment)")
+            continue
+        if not (f / "side_by_side.mp4").exists():
+            miss.append(f"{i}: proof/{i}/side_by_side.mp4 missing")
+        if comp.is_file() and mtime(f / "diff.json") < mtime(comp) - 1:
+            miss.append(f"{i}: the composition changed after its proof: score it again")
+        row = re.findall(r"(?im)^\s*[-*]?\s*" + re.escape(i) + r"\s*:\s*(.*)$", pm)
+        off = [k for k, v in (dj.get("verdicts") or {}).items() if v == "OFF"]
+        if off:
+            ok = [k for k in off if row and re.search(rf"off-ok\s*:\s*{re.escape(k)}\s*:\s*(\S+\s+){{5,}}", row[0], re.I)]
+            bad = [k for k in off if k not in ok]
+            if bad:
+                miss.append(f"{i}: {', '.join(bad)} OFF ({dj.get('fix_first', '')}). Fix and score again, or explain in PROOF.md "
+                            f"`off-ok: {bad[0]}: <why this bar does not apply, 6+ words>`")
+        if len(row) != 1 or not re.match(r"(match|close)\b", row[0].strip(), re.I) or len(row[0].split("|")) < 3:
+            miss.append(f"{i}: PROOF.md needs one line `- {i}: match|close | what matches (content, layout, motion) | "
+                        f"what still differs` written after watching side_by_side.mp4 and worst.jpg")
+    return miss, [f"{S}/compare.py device {style / 'pack'} --scene compositions/<id>.html --out {style / 'proof' / '<ID>' / 'ours'}",
+                  f"{S}/compare.py diff <reference video> --ref-from S --ref-to S <ours>/clip.mp4 --mode device --box x,y,w,h "
+                  f"--out {style / 'proof' / '<ID>'}",
+                  "LOOK at side_by_side.mp4 + worst.jpg, fix the biggest difference, score again; references/pack-fidelity.md"]
+
+
 def c_reel(st):
     style = P(st, "style")
     pack = style / "pack"
     comps = list((pack / "compositions").glob("*.html"))
-    last_edit = newest(comps + [pack / "index.html", pack / "theme.css"])
-    renders = sorted((pack / "renders").glob("*.mp4"), key=mtime) if (pack / "renders").exists() else []
-    snaps = P(st, "style") / "snapshots"
-    snap_imgs = [p for p in snaps.glob("*") if p.suffix.lower() in (".jpg", ".png")] if snaps.exists() else []
-    ids, _ = devices_of(st)
+    inputs = comps + [pack / "index.html", pack / "theme.css"]
+    inputs.extend(p for p in (pack / "assets").rglob("*") if p.is_file())
+    renders = sorted((pack / "renders").glob("*.mp4"), key=mtime)
     miss = []
-    if renders and mtime(renders[-1]) >= last_edit:
-        d = duration(renders[-1])
-        if not d or d < 1:
-            miss.append(f"{renders[-1].name} is not a playable video")
-    elif snap_imgs and len(snap_imgs) >= len(ids) and min(mtime(p) for p in snap_imgs) >= last_edit:
-        pass
-    else:
-        miss.append("no demo reel render newer than the last composition edit "
-                    f"({pack / 'renders'}/reel.mp4, or one snapshot still per device in {snaps})")
+    if not renders or mtime(renders[-1]) < newest(inputs):
+        miss.append("render a video after the last composition, theme or asset edit. Stills cannot prove motion")
+    elif (duration(renders[-1]) or 0) < 1:
+        miss.append(f"{renders[-1].name} is not a playable video")
+    elif (jload(style / "sfx_map.json") or {}).get("events") and not read(style / "SILENT.md").strip() and not pack_review.audio(renders[-1]):
+        miss.append("mapped sound events but no audio stream. Mix the cues or record the user request in style/SILENT.md")
     if not any(style.glob("*reel*.jpg")):
         miss.append(f"no reel sheet: {S}/analyze.py reel <render> --out {style / 'reel_sheet.jpg'} - then LOOK at it")
     return miss, [f"npx hyperframes render {pack} -o {pack / 'renders' / 'reel.mp4'}  (on the render host)",
                   f"{S}/analyze.py reel {pack / 'renders' / 'reel.mp4'} --out {style / 'reel_sheet.jpg'}"]
+
+
+def c_recordings(st):
+    style=P(st,"style")
+    pack=st["job"]=="pack"
+    target=(max((style/"pack"/"renders").glob("*.mp4"),key=mtime,default=None)
+            if pack else P(st,"final"))
+    todo=["references/recorded-audio.md: rebuild from credited source recordings and check the final audio receipt"]
+    if not target or not target.is_file():
+        return ["render the video before verifying the audio sources"],todo
+    try:
+        # A silent proof has no effects to trace. Mapped cues are checked by c_reel.
+        recorded_audio.verify(target,allow_silent=True)
+    except (ValueError,KeyError,OSError,subprocess.SubprocessError) as exc:
+        return [str(exc)],todo
+    return [],todo
+
+
+def c_reel_fidelity(st):
+    style, reap = P(st, "style"), P(st, "reap")
+    latest = max((style / "pack" / "renders").glob("*.mp4"), key=mtime, default=None)
+    todo = ["mark each device interval in style/reel_marks.json and compare the current proof",
+            "references/film-fidelity.md and references/pack-fidelity.md"]
+    if not latest:
+        return ["render the pack proof before checking motion"], todo
+    marks = jload(style / "reel_marks.json")
+    if not isinstance(marks,dict):
+        return ["style/reel_marks.json missing or unreadable"],todo
+    try:
+        jobs = film_fidelity.pack_targets(jload(style/"style.json") or {},
+                    read(reap/"inventory"/"CATEGORIES.md"), marks, duration(latest) or 0)
+    except (ValueError, KeyError) as exc:
+        return [str(exc)],todo
+    if read(style / "SILENT.md").strip():
+        for job in jobs:
+            job["silent_by_request"] = True
+    return film_fidelity.compare(jobs,reap,latest,P(st,"review")/"fidelity"),todo
 
 
 def c_compare(st):
@@ -521,25 +605,13 @@ def c_compare(st):
         elif reel_t and mtime(cj) < reel_t - 1:
             miss.append(f"compare/{i}.jpg is older than the last reel render")
     cm = style / "COMPARE.md"
-    t = read(cm)
-    if not t:
-        miss.append(f"{cm} missing: two rounds, each device judged on its side-by-side sheet")
-    else:
-        heads = re.findall(r"^##\s+Round\s+(\d+)", t, re.M | re.I)
-        if len(set(heads)) < 2:
-            miss.append("COMPARE.md needs `## Round 1` and `## Round 2` (fix the biggest difference, re-render, compare again)")
-        for n in sorted(set(heads))[:2]:
-            m = re.search(rf"^##\s+Round\s+{n}\b(.*?)(?=^##\s|\Z)", t, re.M | re.S | re.I)
-            body = (m.group(1) if m else "").lower()
-            for i in ids:
-                line = next((l for l in body.splitlines() if re.search(rf"\b{re.escape(i.lower())}\b", l)), None)
-                if not line:
-                    miss.append(f"COMPARE.md round {n}: device {i} not judged")
-                elif not any(w in line for w in VERDICT_WORDS):
-                    miss.append(f"COMPARE.md round {n} {i}: no verdict (match / close / different)")
+    latest = max((style / "pack" / "renders").glob("*.mp4"), key=mtime, default=None)
+    if mtime(cm) < reel_t:
+        miss.append("review the latest render before signing off COMPARE.md")
+    miss.extend(pack_review.rounds(read(cm), ids, duration(latest) if latest else None))
     return miss, [f"{S}/analyze.py pack sheet {style} --frames <stills of the reel, one per device>",
                   f"{S}/analyze.py pair <ref frames> <reel render> --out {style / 'pair.jpg'}",
-                  f"write {cm}: ## Round 1, fix, re-render, ## Round 2"]
+                  f"write {cm}: ## Round 1, fix, re-render, ## Round 2 (see references/pack-fidelity.md)"]
 
 
 def c_done_gate(st):
@@ -598,7 +670,48 @@ def c_plan(st):
     for n in ("plan.json", "timeline.json"):
         if not (b / n).exists():
             miss.append(f"{b / n} missing")
+    if not miss:
+        try:
+            jobs=fidelity_targets(st,save_map=True)
+            if not jobs and jload(P(st,"style")/"style.json").get("devices"):
+                miss.append("no reference beats assigned. Inspect the shot plan and measured examples before sourcing")
+        except (ValueError,TypeError,KeyError) as exc:
+            miss.append(f"reference mapping: {exc}")
     return miss, [f"{S}/analyze.py VOICE --transcribe", f"{S}/build_timeline.py ...", f"{S}/analyze.py camera plan ..."]
+
+
+def fidelity_targets(st, save_map=False):
+    build = P(st, "build")
+    timeline, plan = jload(build / "timeline.json"), jload(build / "plan.json")
+    style = jload(P(st, "style") / "style.json")
+    if not isinstance(timeline, dict) or not timeline.get("shots") or not isinstance(plan, (dict, list)):
+        raise ValueError("need plan.json and a timed shots list in timeline.json")
+    if not isinstance(style, dict):
+        raise ValueError("style.json missing or unreadable")
+    jobs = film_fidelity.targets(timeline, plan, style, read(P(st,"reap")/"inventory"/"CATEGORIES.md"))
+    if save_map:
+        (build / "reference-beats.json").write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+    return jobs
+
+
+def c_fidelity(st):
+    todo = ["check build/reference-beats.json against the narration and the measured sequences",
+            "references/film-fidelity.md: restore the missing content and motion, render again, inspect the pairs"]
+    try:
+        jobs = fidelity_targets(st, save_map=True)
+    except ValueError as exc:
+        return [str(exc)], todo
+    if not jobs:
+        style = jload(P(st,"style")/"style.json")
+        if style.get("devices"):
+            return ["no reference beats assigned despite measured devices. Map a representative shot or supply a source-specific base treatment"],todo
+        return [], todo
+    movie = P(st, "final")
+    if not movie.is_file():
+        return [f"{len(jobs)} planned reference beats need a render. See build/reference-beats.json"], todo
+    folder = P(st, "review") / "fidelity"
+    errors = film_fidelity.compare(jobs, P(st, "reap"), movie, folder)
+    return errors, todo
 
 
 def c_sourcing(st):
@@ -646,6 +759,11 @@ def c_audit(st):
         if mtime(md) < mtime(ph):
             miss.append(f"{ph.name} changed after its audit: audit it again")
         for line in read(md).splitlines():
+            tilt = re.match(r"^\|\s*([BW]\d+)\s*\|\s*([\d:.]+)\s*\|\s*tilt\s*\|", line, re.I)
+            if tilt:
+                miss.append(f"part{i} {tilt.group(1)} tilt at {tilt.group(2)}: align the text and its parent "
+                            "throughout the shot, then repeat the audit. A dismissal cannot clear tilt.")
+                continue
             m = re.match(r"^\|\s*(B\d+)\s*\|\s*([\d:.]+)\s*\|\s*([\w-]+)\s*\|", line)
             if m:
                 ok = is_dismissed(rows, m.group(3), tag=f"part{i} {m.group(1)}")
@@ -712,6 +830,10 @@ def c_byeye(st):
     for s in sheets:
         if s.name not in t and s.stem not in t:
             miss.append(f"BYEYE.md does not mention {s.name}: view it")
+    for i, job in enumerate(fidelity_targets(st)):
+        name = f"{i:03d}-{job['device']}.jpg"
+        if name not in t:
+            miss.append(f"compare review/fidelity/{name} by eye for content, timing and emphasis, name it in BYEYE.md")
     if not re.search(r"^##\s*Findings", t, re.M | re.I):
         miss.append("BYEYE.md has no `## Findings` section")
     for line in t.splitlines():
@@ -740,7 +862,10 @@ STEPS = {
              ("categories", "Categories: every catalogue category answered, camera / type / sound as pack outputs", c_categories),
              ("spec", "Spec: STYLE.md complete + feasibility told to the user", c_spec),
              ("rebuild", "Rebuild: every device composition rewritten, hyperframes check passes", c_rebuild),
+             ("proof", "Proof per device: scored side by side against its reference moment, judged by eye", c_proof),
              ("reel", "Demo reel rendered after the last edit + reel sheet", c_reel),
+             ("recordings", "Verify music and effects against source recordings", c_recordings),
+             ("fidelity", "Compare every rendered device interval with its reference", c_reel_fidelity),
              ("compare", "Compare: side-by-side per device, two rounds in COMPARE.md", c_compare),
              ("done-gate", "Final gate: analyze.py done passes", c_done_gate)],
     "film": [("setup", "Setup: tools present", c_setup),
@@ -755,6 +880,8 @@ STEPS = {
              ("build", "Build: hf_build with no blocker", c_build),
              ("audit", "Pre-render audit: every part, every blocker fixed or dismissed with evidence", c_audit),
              ("render", "Render: final film, newer than the project, right length", c_render),
+             ("recordings", "Verify music and effects against source recordings", c_recordings),
+             ("fidelity", "Compare planned reference beats with the final frames", c_fidelity),
              ("gate", "Post-render gate: every blocker fixed or dismissed with evidence", c_gate),
              ("byeye", "By-eye review: every cut sheet viewed, no open finding", c_byeye),
              ("deliver", "Deliver: film, STYLE.md, CREDITS.md", c_deliver)],
@@ -765,7 +892,7 @@ STEPS = {
 def evaluate(st):
     res, blocked = [], False
     for key, title, fn in STEPS[st["job"]]:
-        w = st.get("waived", {}).get(key)
+        w = None if key in ("recordings","fidelity") else st.get("waived", {}).get(key)
         try:
             miss, todo = fn(st)
         except Exception as e:      # a check that crashes is an open step, never a pass
@@ -789,6 +916,15 @@ def show(st, res, verbose_key=None):
         tail += f"  (waived - user said: \"{w}\")" if state == "WAIVED" else ""
         print(f"{mark[state]} {i:2d}. {key:<10} {title}{tail}")
     print()
+    if st["job"] == "film":
+        try:
+            beats = fidelity_targets(st)
+        except (ValueError, TypeError, KeyError):
+            beats = []
+        if beats:
+            print("Reference beats (build/reference-beats.json), see references/film-fidelity.md:")
+            for beat in beats[:12]:
+                print(f"  {beat['shot']} {beat['start']:.2f}-{beat['end']:.2f}s: {beat['device']}  {beat['trigger']}")
     target = next((r for r in res if r[0] == verbose_key), None) if verbose_key else first_open
     if target:
         key, title, state, miss, todo, _ = target
@@ -846,7 +982,7 @@ def cmd_waive(a):
     keys = [k for k, _, _ in STEPS[st["job"]]]
     if a.step not in keys:
         sys.exit(f"unknown step {a.step}: {', '.join(keys)}")
-    if a.step in ("setup", "done-gate", "gate", "audit", "render"):
+    if a.step in ("setup", "done-gate", "gate", "audit", "render", "recordings", "fidelity"):
         sys.exit(f"{a.step} cannot be waived: it is what proves the result works")
     if len(a.user_said.split()) < 3:
         sys.exit("quote the user's own words (what they said that allows skipping this step)")

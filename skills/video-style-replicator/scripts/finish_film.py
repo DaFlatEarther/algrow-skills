@@ -29,6 +29,7 @@ H.264 yuv420p BT.709, AAC 192 kbit/s. One encode of the whole film: run it on th
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import recorded_audio
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
     frontdoor.start("finish_film.py")
@@ -140,6 +141,7 @@ def main():
            "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-threads", str(a.threads), "-r", f"{fps:g}"]
     cmd = ["ffmpeg", "-v", "error", "-y", *inputs, *extra_in]
     if a.audio:
+        audio_sources=recorded_audio.verify(a.audio)
         cmd += ["-i", a.audio]
     cmd += ["-filter_complex", fc, "-map", "[v]"]
     if a.audio:
@@ -150,6 +152,8 @@ def main():
     r = sh(cmd, text=True, errors="replace")
     if r.returncode:
         raise SystemExit("ffmpeg failed: " + r.stderr[-1500:])
+    if a.audio:
+        recorded_audio.record(a.out,audio_sources)
     got = nframes(a.out)
     print(f"-> {a.out}: {got} frames ({got / fps:.3f} s; planned {total_frames}), look: "
           f"{', '.join(look + (['png ' + Path(a.look_png).name] if a.look_png else []) + ([f'grain {a.grain:g}'] if a.grain else [])) or 'none'}, "

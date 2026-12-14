@@ -136,6 +136,35 @@ def _members(ij, gids, item_nums=None):
     return [ij["items"][i] for g in gids for i in gs[g]["members"]]
 
 
+def _label_members(reap, ij, kind, oid):
+    """the items one output (device / preset / sfx id) really covers: in a rare bucket only the numbered items
+    (#5 device x -> item 5; rest -> the items no number names), in a normal group all of them; `same as` groups
+    inherit the label of the group they point at"""
+    import inventory_labels as IL
+    inv = Path(reap) / "inventory"
+    lab = IL.parse_labels((inv / "LABELS.md").read_text(encoding="utf-8")) if (inv / "LABELS.md").exists() else {}
+    gs = {g["id"]: g for g in ij["groups"]}
+    ents, _, _ = IL.resolve(lab, {g["id"]: g["n"] for g in ij["groups"]})
+    out = []
+    for gid, ent in ents.items():
+        if any(k == "same" for _, k, _ in ent):
+            tgt = next(v for _, k, v in ent if k == "same")
+            ent = [e for e in ents.get(tgt, []) if e[0] == "all"]
+        mem = gs[gid]["members"]
+        named = {s for s, _, _ in ent if isinstance(s, int)}
+        for scope, k, v in ent:
+            if k != kind or v != oid:
+                continue
+            if scope == "all":
+                out += mem
+            elif scope == "rest":
+                out += [i for n, i in enumerate(mem, 1) if n not in named]
+            elif 1 <= scope <= len(mem):
+                out.append(mem[scope - 1])
+    seen = set()
+    return [ij["items"][i] for i in out if not (i in seen or seen.add(i))]
+
+
 def inventory_devices(reap):
     """[(device dict, ref image)] for every `device ID` label of the inventory; the ref image stacks the group sheets"""
     ij, outs = inventory_state(reap)
@@ -146,7 +175,9 @@ def inventory_devices(reap):
     tmp = Path(reap) / "inventory" / "_refs"
     tmp.mkdir(exist_ok=True)
     for did, gids in outs["device"].items():
-        mem = _members(ij, gids)
+        mem = _label_members(reap, ij, "device", did) or _members(ij, gids)
+        mem = sorted(mem, key=lambda m: (m["vid"], m["t"]))
+        mem = list({id(m): m for m in [m for k, m in enumerate(mem) if k % max(1, len(mem) // 8) == 0] + mem}.values())   # examples spread over videos
         durs = sorted(float(m.get("dur") or 0) for m in mem if m.get("dur"))
         fams = sorted({gs[g]["fam"] for g in gids})
         tags = [t for g in gids for t in gs[g].get("tags") or []]
@@ -157,9 +188,12 @@ def inventory_devices(reap):
             w = max(i.shape[1] for i in ims)
             ref = tmp / f"{did}.jpg"
             cv2.imwrite(str(ref), np.vstack([cv2.copyMakeBorder(i, 0, 0, 0, w - i.shape[1], cv2.BORDER_CONSTANT) for i in ims]))
+        uniq = list({id(m): m for m in mem}.values())
+        mins = float(ij.get("studied_min") or 0)
         res.append(({"id": did, "looks_like": f"{'/'.join(fams)} {tags[0] if tags else ''}".strip(),
-                     "duration_s": durs[len(durs) // 2] if durs else 3.0, "per_min": round(sum(gs[g]["per_min"] for g in gids), 2),
-                     "videos": len({v for g in gids for v in gs[g]["videos"]}), "source": "inventory " + ", ".join(gids),
+                     "duration_s": durs[len(durs) // 2] if durs else 3.0,
+                     "per_min": round(len(uniq) / mins, 2) if mins else round(sum(gs[g]["per_min"] for g in gids), 2),
+                     "videos": len({m["vid"] for m in uniq}), "source": "inventory " + ", ".join(dict.fromkeys(gids)),
                      "kind": fams[0] if fams else "graphic",
                      "examples": [f"{m['vid']}@{int(m['t'] // 60)}:{m['t'] % 60:04.1f}" for m in mem[:8]]}, ref))
     return res

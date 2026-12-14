@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1920,height=1080">
+<script src="assets/gsap.min.js"></script>
+<style>
+@font-face{font-family:Inter;src:url(assets/$font);font-weight:100 900}
+*{box-sizing:border-box;margin:0}
+html,body,#root{width:1920px;height:1080px;overflow:hidden;background:#10171e;color:#f5f8fc;font-family:Inter,Arial,sans-serif}
+#root,#page{position:relative}
+#page{transform-origin:44% 920px;background:#111a21}
+#photo{height:694px;background:url(assets/$photo) center 38% / cover;position:relative}
+#photo:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#07151c1a,#06111900 54%,#08131a66)}
+article{width:1080px;margin:auto;padding:62px 0 280px}
+.by{display:flex;align-items:center;font-size:29px;letter-spacing:-.7px;gap:21px;color:#99a9b5;font-weight:500}
+.by strong{color:#edf4fa;font-weight:680}
+.by svg{width:48px;height:48px}
+h1{font-size:${size}px;line-height:1.07;font-weight:800;letter-spacing:-.04em;margin:34px 0 26px}
+#marked{display:inline-block;position:relative;isolation:isolate}
+#paint{position:absolute;inset:3% -2% -2%;z-index:-1;transform-origin:0 50%;filter:drop-shadow(0 0 21px rgba(255,17,45,.65))}
+#paint:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#ba0e22,#e1112e 75%,#c50920);clip-path:polygon(0 5%,8% 4%,11% 1%,35% 4%,58% 2%,72% 5%,89% 2%,99.8% 5%,99.6% 14%,100% 34%,99.7% 60%,100% 96%,88% 95%,73% 99%,48% 97%,36% 99%,13% 96%,0 99%,.3% 55%)}
+.sub{font-size:44px;font-weight:550;letter-spacing:-1.6px;color:#c1ced9;line-height:1.45}
+p{max-width:920px;text-wrap:balance;margin-top:44px;font-size:36px;filter:blur(1px);font-weight:420;letter-spacing:-.5px;line-height:1.6;color:#b3c2cf}
+#falloff,#grain{position:absolute;inset:0;pointer-events:none}
+#falloff{background:radial-gradient(ellipse 66% 71% at 49% 49%,transparent 36%,rgba(0,5,10,.20) 63%,rgba(1,4,8,.88) 100%),linear-gradient(0deg,#02081288,transparent 23%,transparent 85%,#08101850)}
+#grain{background:url(assets/$grain);mix-blend-mode:overlay;opacity:.1}
+</style></head>
+<body><main id="root" data-composition-id="main" data-start="0" data-duration="$duration" data-width="1920" data-height="1080">
+<div id="page"><div id="photo"></div>
+<article>
+<div class="by"><strong>$publisher</strong><span>·</span><span>$date</span></div>
+<h1>$headline<br><span id="marked"><span id="paint"></span>$emphasis</span></h1>
+<div class="sub">$subtitle</div>
+<p>$excerpt</p>
+</article></div>
+<div id="falloff"></div><div id="grain"></div>
+</main><script>
+const tl=gsap.timeline({paused:true});
+const rate=$duration/(70/30);
+tl.fromTo('#page',{y:-200,scale:1.01},{y:-450,scale:1.045,duration:.64*rate,ease:'power2.out'},0)
+  .to('#page',{y:-545,scale:1.20,duration:1.693333333*rate,ease:'none'},.64*rate);
+tl.fromTo('#paint',{scaleX:0},{scaleX:1,duration:.41*rate,ease:'power1.inOut'},.69*rate);
+
+window.__timelines=window.__timelines||{};window.__timelines.main=tl;
+</script></body></html>
+
