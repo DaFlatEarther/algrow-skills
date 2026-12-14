@@ -287,7 +287,10 @@ Rules for the plan:
 - **Literal first.** The image shows what the words say. "Inflation hit 9%" gets a price tag or a shop shelf, not a
   random city skyline. Abstract lines get a concrete stand-in, or a graphic device picked the way the reference does it.
 - Use the **reference's mix** of shot types (30 % graphics there means about 30 % here) and its **trigger rules** for
-  devices (if numbers always get a counter, do the same).
+  devices: a trigger says WHERE a device may go, its measured rate (`per_min` in style.json) says HOW OFTEN. When the
+  script has more triggers than the rate allows (ten numbers, the reference shows about one counter a minute), keep the
+  strongest moments and give the others footage or another device. Never the same device twice in a row. The
+  timeline's `"style"` field lets `qa_gate.py` check it (`device_repeat`).
 - **Ids are keys, never positions.** Every sourcing folder (`broll*/`, `_vision/verdicts.json`, `picks.json`) is keyed
   by shot id. When you split, merge, insert or drop a shot after sourcing started, keep the old ids and give the new
   shot a new one (`s061b`); a plan rebuilt with fresh numbers silently attaches every candidate to the wrong line.

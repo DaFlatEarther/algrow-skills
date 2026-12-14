@@ -90,9 +90,12 @@ and "designed": [film times of designed transitions]:
    "fx": [42.0],               (film times of planned jumps inside the shot: punch-in, flash; or "move": {"events":
                                 [{"t": s from the shot start}]})
    "montage": false}           (a deliberate montage beat: its inner cuts are planned)
-Top level also: "cuts": [film times of planned cuts that are not shot starts], "fx": [film times].
+Top level also: "cuts": [film times of planned cuts that are not shot starts], "fx": [film times],
+"style": "path/to/style.json" (the device rates per minute: device_repeat then also caps each device at 1.5x the
+reference's rate, so a counter does not land on every number).
 """
 import sys as _sys  # noqa: E402
+import math  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
@@ -1017,6 +1020,27 @@ def timeline_checks(shots, meta):
                 hits.append({"t": round(s["start"], 2), "device": s["device"], "look": s.get("look"),
                              "previous": round(last[key], 2)})
             last[key] = s["start"]
+        # anti-repetition: the same device twice in a row, or more often than the reference uses it
+        used = [s for s in shots if s.get("device")]
+        for a, b in zip(shots, shots[1:]):
+            if a.get("device") and a.get("device") == b.get("device"):
+                hits.append({"t": round(b["start"], 2), "device": b["device"], "previous": round(a["start"], 2),
+                             "kind": "same device twice in a row: put another device or footage between"})
+        rates = {}
+        if meta.get("style"):
+            try:
+                sj = json.load(open(meta["style"], encoding="utf8"))
+                rates = {d["id"]: float(d["per_min"]) for d in sj.get("devices", []) if d.get("per_min")}
+            except Exception:
+                rates = {}
+        film_min = max((x["end"] for x in shots), default=0) / 60
+        for dev, rate in rates.items():
+            n = sum(1 for s in used if s["device"] == dev)
+            cap = max(1, math.ceil(rate * film_min * 1.5))
+            if n > cap:
+                hits.append({"t": None, "device": dev, "uses": n, "cap": cap,
+                             "kind": f"{n} uses, the reference does about {rate:g}/min (cap {cap}): keep the strongest "
+                                     f"trigger moments, give the others footage or another device"})
         rows.append(dict(check="device_repeat", gate="19", source="timeline", count=len(hits), blocker=True, hits=hits))
     ent = [(float(e["t"]), e["type"]) for e in meta.get("entrances", []) if "t" in e and "type" in e] or \
           [(s["start"], s["entrance"]) for s in shots if s.get("entrance")]
