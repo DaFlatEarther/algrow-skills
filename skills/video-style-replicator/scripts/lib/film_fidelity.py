@@ -47,15 +47,19 @@ def scores(frames):
     # Require growth across multiple samples. A red thumbnail or a hard cut to a solid
     # red frame does not demonstrate a highlight advancing through text.
     widths = [v['red_width'] if v['red_area'] < .30 else 0 for v in rows]
+    # A smooth sweep sampled densely grows a few px per sample, so count the total advance of a run that keeps
+    # growing over at least two samples (a one-sample jump is a cut, not a sweep), not a 10 px jump per sample.
     growth = 0
     for i, start in enumerate(widths):
-        high = start
+        high, steps = start, 0
         for w in widths[i+1:]:
             if w < high - 14:
                 break
-            if high >= start + 10 and w >= high + 10:
-                growth = max(growth, w-start)
-            high = max(high,w)
+            if w >= high + 2:
+                steps += 1
+            high = max(high, w)
+            if steps >= 2 and high >= start + 10:
+                growth = max(growth, high - start)
     return dict(detail=float(np.median([r['detail'] for r in rows])),
                 outer=float(np.median([r['outer'] for r in rows])),
                 growth=growth, peak=max(widths), scroll=scroll_pixels(frames))

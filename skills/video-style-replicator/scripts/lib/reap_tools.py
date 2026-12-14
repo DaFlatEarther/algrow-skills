@@ -322,10 +322,14 @@ def done(a):
         if f.exists() and "TODO" in f.read_text(encoding="utf-8"):
             probs.append(f"{f.name} still has TODO lines")
     names = names_of(Path(a.reap)) if a.reap else set()
-    texts = [f for f in pack.rglob("*") if f.is_file() and f.suffix.lower() in (".html", ".css", ".js", ".json", ".md", ".txt")]
+    # .hyperframes/ is the CLI's local cache, not part of the pack; local file paths (C:\\...\\<job folder>\\...) in
+    # receipts are where the files sat on this machine, not words in the pack, so they are masked before the name test
+    texts = [f for f in pack.rglob("*") if f.is_file() and f.suffix.lower() in (".html", ".css", ".js", ".json", ".md", ".txt")
+             and ".hyperframes" not in f.relative_to(pack).parts]
     for f in texts + [x for x in (sd / "STYLE.md", sd / "style.json") if x.exists()]:
         t = f.read_text(encoding="utf-8", errors="replace")
-        low = t.lower()
+        low = re.sub(r"(?:[a-z]:|\\\\[^\\/\s]+)(?:\\\\|\\|/)[^\"'\s,<>|]*|(?<![\w.])/(?:home|root|users|mnt|tmp|workspace)/[^\"'\s,<>|]*",
+                     " ", t.lower())
         bad = [n for n in names if re.search(r"(?<![a-z0-9])" + re.escape(n.lower()) + r"(?![a-z0-9])", low)]
         if bad:
             probs.append(f"{f.relative_to(sd)} names the reference channel ({', '.join(sorted(bad))}): use your own words")

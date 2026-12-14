@@ -189,7 +189,9 @@ tiles, a smiley in place of a face) is worthless. Per round:
    - write its line in `style/proof/PROOF.md`: `- ID: match|close | what matches | what still differs`.
 3. Only then the demo reel (30 s by default): one connected sequence on one subject, like an excerpt of a real
    video of the channel, not a parade of unrelated effects. Then the two compare rounds.
-4. The next round takes the next devices from `BACKLOG.md`, when the user asks for more.
+4. Then the next round: the next 10 from `BACKLOG.md`, built and proven exactly the same way, and so on until
+   `BACKLOG.md` is empty. Nothing found is dropped: `run.py` (step `backlog`) does not finish while a device is parked,
+   unless the user says to stop (`run.py waive backlog --user-said "..."`). The reel is rebuilt each round.
 - What each step does, how to read `CHANNEL_STYLE.md` and the inventory, and the pitfalls: `references/channel-reap.md`.
 
 **YouTube limits.** YouTube blocks an IP after roughly a thousand requests in a short time. The block can show up
@@ -519,6 +521,14 @@ python <skill_dir>/scripts/finish_film.py PROJECT --renders out/parts --audio bu
 Details: `references/build-and-render.md`.
 
 ## 9. Post-render checks (one command)
+
+**Title readability.** Declare every title and headline in the shot's `texts` array with its exact words, one
+entry per visible line. Use `kind: "title"` or `"headline"` and absolute start and end seconds for the fully
+settled hold. Mark other essential text with `essential: true`. Identify closing titles as `device: "closing title"`.
+`qa_gate.py` reads these lines from the encoded video at 360 px wide. Review the small frames in
+`title_readability/` at their actual size and play the ending once at normal speed. If a number, date or word
+is hard to read, simplify the typeface, increase its size or contrast, shorten the copy or extend the hold.
+Keep the reference's pacing and emphasis. Never sacrifice clarity for a decorative font.
 
 ```bash
 python <skill_dir>/scripts/qa_gate.py out/final.mp4 --project PROJECT --timeline build/timeline.json \

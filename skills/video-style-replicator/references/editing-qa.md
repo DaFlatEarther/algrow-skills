@@ -51,6 +51,25 @@ Rows the gate writes that are never blockers: `cut_sheets` (where the cut strips
 | 23 | Voice level jumps between sections | each TTS chunk is generated at a different loudness | level every VO chunk to the median of the chunks' active RMS first (gain only, clamped to ±6 dB), then one two-pass linear loudnorm of the stitched voice, then a gentle leveller | `qa_gate: voice_level` (short-term LUFS of the voiced parts per chapter or 30 s section within ±2 LU of the film) = 0 | listen at each chapter start |
 | 24 | Bad music (drones / ambient textures as a bed, childish, meme, too loud) | music picked by tag, not by ear | real music that fits the channel and the topic's tone (lo-fi, soft electronic, light piano, whatever the reference uses), from a known licence allowing monetisation, one steady level about 18-22 dB under the voice while it speaks (it may rise about 5 dB in the gaps; an optional 1-4 kHz dip of a few dB under speech), set relative to the measured voice, not to a fixed LUFS; listen to every track first; keep the mix a separate step so a track can be swapped without a re-render | `qa_gate: music_level` (measured from stems with `--voice` + `--music`: EBU R128 short-term loudness of the music while the voice speaks, per 10 s block; blocks when the music sits less than 15 dB under the voice, target 18-22; `music_drift` > 3 dB from the film's median and `music_quiet` > 28 dB under are look), `sfx_level` (with `--sfx`: an effect louder than the voice for ≥ 0.3 s while it speaks blocks; `sfx_near_voice`, within 4 dB, is look). Without stems both rows say NOT MEASURED, and `music_level_est` estimates the bed from the mix (look) | listen |
 
+### Reading titles at phone size (gate 8)
+
+Check exact words and settled times in `timeline.json` before rendering. An example entry in a shot's `texts` array is
+`{"text":"CHAPTER 11","kind":"title","start":27.1,"end":29.64}`. Use one entry per line. A title or end card
+with missing text declarations blocks delivery. Declare other key copy with `"essential": true`. The gate also
+checks the final shot's declared text except captions, subtitles, credits, watermarks and attribution.
+
+The `title_readability` row samples 15%, 50% and 85% of each settled interval in the final encode at 360 px wide.
+RapidOCR must recover the expected text in order at all three samples. Case, accents, spacing and ordinary
+punctuation are normalized. Check names, accents and punctuation by eye. Each OCR box must be at least 12 px
+tall and 2% inside the image, with confidence of at least 0.65 and local luminance contrast of at least 3 to 1.
+Contrast is estimated from the 10th and 90th percentiles within each box. The combined reading budget allows
+3.5 words per second across a stack of lines, with at least 0.9 seconds. The usual per-line timing rules still apply.
+
+Open the PNGs listed in `title_readability/report.json` at 100% and play the closing shot at normal speed.
+Inspect each number and word, particularly on moving or textured backgrounds. OCR and box contrast are
+proxies for legibility. For a genuine OCR false alarm, document the frame, visible copy and reason in the
+normal review log. Fix real problems in the builder. Missing OCR or a failed decode makes the gate incomplete.
+
 ## The by-eye pass (mandatory, after the automatic checks)
 Verify every flag at full resolution (the frame, a zoomed crop, or the strip around it) before fixing it: a flag is a
 place to look, not a verdict. A check that keeps flagging things that are fine gets tightened or demoted to "look".

@@ -48,7 +48,8 @@ CPU only: ffmpeg + numpy, no browser, no GPU. The existing scanners are called a
                    stutter    per footage shot: a regular duplicate-frame pattern (24/25 fps in 30) or
                               >= 30 % near-duplicates (normalize_clips.dup_profile): the source's cadence,
                               never a blocker; JSON detail only, not in the table                       gate 11
-  --timeline       read_time, card_build, source_window, source_repeat, linger, device_repeat,
+  --timeline       title_readability  check title and closing copy at phone size on the encoded film   gate 8
+                   read_time, card_build, source_window, source_repeat, linger, device_repeat,
                    entrance_variety (only the checks whose fields the timeline carries)              gate 3, 8, 9, 15,
                                                                                                       16, 19, 21
                    unplanned_cut  a clear shot change (calm frames on both sides) inside a footage shot, not
@@ -83,7 +84,7 @@ and "designed": [film times of designed transitions]:
    "transition_in": "cut",     (anything but cut / hard is a designed transition: micro-shot hits there are excused)
    "device": "phone", "look": "grey-bg",
    "entrance": "slide_l",
-   "texts": [{"text": "MAY 2019", "start": 41.3, "end": 43.0, "kind": "label | card | list | place"}],
+   "texts": [{"text": "MAY 2019", "start": 41.3, "end": 43.0, "kind": "title | headline | label | card | list | place"}],
    "builds": [41.5, 42.0, 42.6],                                     (entrance times of a card's items)
    "speed": 1.0,               (< 1 = the clip is slowed; render_doctor uses it)
    "fx": [42.0],               (film times of planned jumps inside the shot: punch-in, flash; or "move": {"events":
@@ -1148,6 +1149,11 @@ def main():
         del data
     if shots or meta:
         rows += timeline_checks(shots, meta)
+        try:
+            import title_readability
+            rows += title_readability.check(video, shots, out)
+        except Exception as e:                                  # noqa: BLE001
+            errors["title_readability"] = repr(e)
 
     blockers = sum(r["count"] for r in rows if r["blocker"])
     for name, e in errors.items():

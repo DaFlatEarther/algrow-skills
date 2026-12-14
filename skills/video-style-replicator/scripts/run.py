@@ -126,6 +126,26 @@ def inv_state(st):
 CORE_MAX = 10   # quality first: at most this many devices built per round; the rest wait in style/BACKLOG.md
 
 
+def proven(style, d):
+    """a device whose proof (diff.json + side by side) is newer than its composition"""
+    f = style / "proof" / d["id"]
+    comp = style / "pack" / d.get("template", "")
+    return (f / "diff.json").exists() and (f / "side_by_side.mp4").exists() and \
+        (not comp.is_file() or mtime(f / "diff.json") >= mtime(comp) - 1)
+
+
+def c_backlog(st):
+    """every device found is built at the same level: the parked ones come back round after round until none is left"""
+    left = sorted(backlog(st) - {d["id"] for d in (jload(P(st, "style") / "style.json") or {}).get("devices", [])})
+    if not left:
+        return [], []
+    return [f"{len(left)} devices still parked in BACKLOG.md: {', '.join(left[:15])}{' ...' if len(left) > 15 else ''}. "
+            f"Build the next {min(CORE_MAX, len(left))} the same way (look, real content, proof, compare), then the next round"], \
+        [f"move up to {CORE_MAX} ids from BACKLOG.md into style.json (pack sync), then run.py status: the rebuild / proof / reel / "
+         f"compare steps open again for them",
+         "only the user can stop early: run.py waive backlog --user-said \"<their words>\""]
+
+
 def backlog(st):
     """device ids parked for a later round: `- ID: why later` lines in style/BACKLOG.md"""
     return set(re.findall(r"(?m)^\s*[-*]\s*([A-Za-z0-9_.-]+)\s*:\s*\S", read(P(st, "style") / "BACKLOG.md")))
@@ -304,7 +324,7 @@ def c_categories(st):
     spans = {v["id"]: (float(v.get("duration") or 0), [(float(s["start"]), float(s["len"])) for s in v.get("spans") or []])
              for v in sw.get("videos") or []}
     ij, labels, ents, errs, outs = inv_state(st)
-    devs = set(devices_of(st)[0])
+    devs = set(devices_of(st)[0]) | backlog(st)   # a device parked in BACKLOG.md still answers its category
     presets, roles, theme, sm = style_outputs(st)
     sfx = set((sm.get("events") or {}).keys())
     miss = []
@@ -324,7 +344,7 @@ def c_categories(st):
             miss.append(f"{key}: name the {need}s that rebuild it (`{need} ID`)")
         for k, i in a["outputs"]:
             if k == "device" and i not in devs:
-                miss.append(f"{key}: device {i} is neither labelled in LABELS.md nor in style.json")
+                miss.append(f"{key}: device {i} is neither labelled in LABELS.md, in style.json nor parked in BACKLOG.md")
             elif k == "preset" and i not in presets:
                 miss.append(f"{key}: preset {i} is not in {style / 'camera.json'}")
             elif k == "role":
@@ -408,9 +428,11 @@ def c_pack_init(st):
         if not sj.get("devices"):
             miss.append("style.json lists no device: a style pack with no device is not a style pack - add them by hand from the sheets")
     have = {d["id"] for d in (sj or {}).get("devices", [])}
+    parked = backlog(st)   # quality first: devices parked in BACKLOG.md wait for a later round, they are not missing
     for i, gs in inv_state(st)[4]["device"].items():
-        if i not in have:
-            miss.append(f"labelled device {i} ({', '.join(gs[:4])}) has no composition in style.json: pack init / pack sync")
+        if i not in have and i not in parked:
+            miss.append(f"labelled device {i} ({', '.join(gs[:4])}) has no composition in style.json: pack init / pack sync, "
+                        f"or park it in BACKLOG.md (`- {i}: why later`)")
     return miss, [f"{S}/analyze.py pack init {P(st, 'reap')} --out {style}",
                   f"(pack already made) {S}/analyze.py pack sync {style} --reap {P(st, 'reap')}   # adds labelled devices, keeps your work"]
 
@@ -472,9 +494,11 @@ def c_rebuild(st):
     miss = []
     comps = [pack / d["template"] for d in sj.get("devices", [])]
     have = {d["id"] for d in sj.get("devices", [])}
-    if len(have) > CORE_MAX:
-        miss.append(f"{len(have)} devices in style.json: quality first, build at most {CORE_MAX} (the most frequent / most "
-                    f"characteristic) this round and move the rest to {style / 'BACKLOG.md'} (`- ID: why later`)")
+    # quality first: at most CORE_MAX devices IN PROGRESS (no passing proof yet) per round; proven ones stay in style.json
+    open_ = [d["id"] for d in sj.get("devices", []) if not proven(style, d)]
+    if len(open_) > CORE_MAX:
+        miss.append(f"{len(open_)} devices in progress: quality first, build at most {CORE_MAX} at a time (the most frequent / "
+                    f"most characteristic first) and leave the rest in {style / 'BACKLOG.md'} (`- ID: why later`)")
     for i in devices_of(st)[0]:
         if i not in have:
             miss.append(f"device {i} has no composition yet: build it, or park it in BACKLOG.md (`- {i}: why later`)")
@@ -900,6 +924,7 @@ STEPS = {
              ("recordings", "Verify music and effects against source recordings", c_recordings),
              ("fidelity", "Compare every rendered device interval with its reference", c_reel_fidelity),
              ("compare", "Compare: side-by-side per device, two rounds in COMPARE.md", c_compare),
+             ("backlog", "Every device found is built: BACKLOG.md empty (round after round)", c_backlog),
              ("done-gate", "Final gate: analyze.py done passes", c_done_gate)],
     "film": [("setup", "Setup: tools present", c_setup),
              ("intake", "Intake: reference, content, output recorded", c_intake),
