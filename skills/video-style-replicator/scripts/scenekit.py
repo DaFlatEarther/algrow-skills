@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""
+scenekit.py - build a film in SCENES, not in effects. One scene = one world of DNA.md, held 5 to 25 seconds in real 3D
+space; things are ADDED in it on the exact words of the voice while one camera glides through. For channels whose
+fingerprint shows long worlds; a channel of quick cuts is built with shotbook.py directly. Both book into one project.
+
+1. The clock. build/scenes.txt, one scene per line: `id | first words of the scene | world`. `id | +0.9 | card` = no
+   words: it starts 0.9 s after the last spoken word and lasts until the next scene; the scene before it stays under it for 2.6 s and
+   sinks away by itself (rule R18; let the camera pull out too): do not call ground() in a card, it is see-through. Scenes start on words, so a new voice only needs this command again and a rebuild:
+       python scenekit.py clock build/scenes.txt --words build/words.json --total 164.0 --out build/scenes.json
+
+2. A scene file (scenes/S09.py):
+       import sys; sys.path.insert(0, r"<skill_dir>/scripts"); from scenekit import *
+       setup("project", "build/scenes.json", "build/words.json", fonts={"UI": "InterTight-600.ttf"}, src=["src"], accent="#e8141c")
+       s = Scene('S09', ref=("../<slug>-pack/reap/hd/VIDEO.mp4", 505.0))     # the reference scene it is built after
+       s.ground(); s.grid()                                        # the world
+       s.logo('acme.svg', 0, 0, h=150, on=s.w('Acme'), label='Acme')
+       s.cam(0, x=0, y=0, s=1, rx=50); s.cam(s.w('quietly'), x=900, s=1.4, rx=40)
+       s.save()                                                             # composition + shot record, as shotbook.py does
+
+3. shotbook.py book, stills_check.py, the render, motion_check.py (it reads the scenes' own clock from the pages).
+
+SPACE. Units = pixels at zoom 1. x right, y DOWN, z toward the viewer. The map plane is z=0 (the grid lies on it).
+CAMERA. s.cam(t, x, y, z, s, rx, ry, rz, ease): looks AT the point (x, y, z), s = zoom there (1 = life size; the frame shows
+1920 x 1080 units), rx > 0 = the top of the map leans away (55-62 = a floor, 0 = seen from the front), ry = turn, rz = roll. Keys
+are eased ('io' smooth, 'snap' fast start and long settle, 'lin'). A slow drift is added. One direction at a time (rule R17).
+TIMES are seconds inside the scene. s.w('phrase') = when that phrase is SAID (use it for everything), s.w('phrase', end=True).
+FOCUS: things far in front of / behind the looked-at point go soft (dof=0 turns it off for one element).
+on / off = when an element enters / leaves; enter = 'blur' (soft -> sharp), 'swing' (rises steeply tilted and settles), 'fade',
+'rise', 'pop', 'cut', 'none': take the one the channel uses. bb=True = billboard: it faces the camera whatever the tilt.
+"""
+import argparse, html as _h, json, math, re, shutil, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from shotbook import Book, vid  # noqa
+from PIL import Image, ImageFont
+Image.MAX_IMAGE_PIXELS = None
+FPS, UNDER = 30, 2.6                 # UNDER = how long a scene stays under the chapter card that follows it
+PROJECT = AS = BOOK = None; SRC, SC, WORDS, FONTS = [], {}, [], {}
+ACCENT, LIGHT = '#e8141c', '#f4f7fb'
+BLACK = '<div style="position:absolute;inset:0;background:#000"></div>'
+GLOW = 'drop-shadow(0 0 5px rgba(225,236,255,.75)) drop-shadow(0 0 20px rgba(150,185,255,.42))'
+
+
+def setup(project, scenes, words, fonts, src=(), accent=ACCENT, light=LIGHT, glow=GLOW):
+    """fonts = {'UI': 'file in assets', ...}: 'UI' is the channel's label font, add one key per role; src = folders of sourced files"""
+    global PROJECT, AS, BOOK, SRC, SC, WORDS, FONTS, ACCENT, LIGHT, GLOW
+    PROJECT = Path(project).resolve(); AS = PROJECT / 'assets'; BOOK = Book(str(PROJECT), fps=FPS); SRC = [Path(x).resolve() for x in src]
+    SC = {x['id']: x for x in json.loads(Path(scenes).read_text(encoding='utf-8'))['scenes']}; WORDS = load_words(words)
+    FONTS, ACCENT, LIGHT, GLOW = dict(fonts), accent, light, glow
+
+
+def load_words(p):
+    W = json.loads(Path(p).read_text(encoding='utf-8')); W = W.get('words', W) if isinstance(W, dict) else W
+    return [dict(word=w.get('word', w.get('text')), start=w['start'], end=w['end']) for w in W]
+
+
+def find(phrase, after=0.0, end=False, words=None):
+    """film second at which a phrase is said, the first time after `after`"""
+    W = words if words is not None else WORDS; n = lambda x: re.sub(r"[^\w$']", '', x.lower()); q = [n(x) for x in phrase.split()]
+    for i in range(len(W)):
+        if W[i]['start'] >= after - .01 and [n(w['word']) for w in W[i:i + len(q)]] == q: return W[i + len(q) - 1]['end'] if end else W[i]['start']
+    raise SystemExit(f'phrase not said after {after:.1f} s: {phrase!r}')
+
+
+def clock(a):
+    W = load_words(a.words); rows = [[c.strip() for c in x.split('|')] for x in Path(a.plan).read_text(encoding='utf-8').splitlines() if x.strip() and not x.startswith('#')]; S = []; last = 0.0; n = 0
+    for sid, ph, world, *_ in rows:
+        if ph.startswith('+'):
+            nxt = next((r[1] for r in rows[n + 1:] if not r[1].startswith('+')), None); lim = find(nxt, last, words=W) if nxt else 1e9
+            t = max(w['end'] for w in W if w['start'] < lim - .01) + float(ph[1:])
+        else: t = 0.0 if not S else find(ph, last, words=W) - .22; last = max(last, t)
+        S.append(dict(id=sid, f0=round(t * FPS), world=world)); n += 1
+    for k, s in enumerate(S): s['f1'] = S[k + 1]['f0'] if k + 1 < len(S) else round(a.total * FPS)
+    for k, s in enumerate(S[:-1]):
+        if S[k + 1]['world'].startswith('card'): s['f1'] = S[k + 1]['f0'] + round(UNDER * FPS)
+    for s in S: s['text'] = ' '.join(w['word'] for w in W if s['f0'] / FPS - .1 <= w['start'] < s['f1'] / FPS - .1); print(f"{s['id']:5} {s['f0'] / FPS:7.2f} -{s['f1'] / FPS:7.2f}  {s['world']:16} {s['text'][:80]}")
+    bad = [s['id'] for s in S if s['f1'] - s['f0'] < 12]
+    if bad: sys.exit('scenes shorter than 0.4 s or out of order: ' + ', '.join(bad))
+    Path(a.out).write_text(json.dumps(dict(total=a.total, scenes=S), indent=1), encoding='utf-8')
+
+
+JS = r"""
+const PP=1600,rad=Math.PI/180;
+const EA={io:u=>u*u*u*(u*(6*u-15)+10),snap:u=>1-Math.pow(1-u,4),lin:u=>u};
+function camAt(t){let a=CAM[0],b=CAM[0],u=0;for(let i=1;i<CAM.length;i++){if(t<=CAM[i][0]){a=CAM[i-1];b=CAM[i];u=EA[b[8]]((t-a[0])/Math.max(1e-6,b[0]-a[0]));break}a=b=CAM[i];}
+ const c=[];for(let j=1;j<8;j++)c.push(a[j]+(b[j]-a[j])*u);
+ c[3]=Math.exp(Math.log(a[4])+(Math.log(b[4])-Math.log(a[4]))*u);
+ c[4]+=DR*.9*Math.sin(t*.41+SEED);c[5]+=DR*1.3*Math.sin(t*.33+SEED*2);c[6]+=DR*.35*Math.sin(t*.27+SEED*3);c[3]*=1+DR*.0045*t;return c;}
+function rot(c,p){let [x,y,z]=[p[0]-c[0],p[1]-c[1],p[2]-c[2]];
+ let a=c[6]*rad,q=x*Math.cos(a)-y*Math.sin(a);y=x*Math.sin(a)+y*Math.cos(a);x=q;
+ a=c[5]*rad;q=x*Math.cos(a)+z*Math.sin(a);z=-x*Math.sin(a)+z*Math.cos(a);x=q;
+ a=c[4]*rad;q=y*Math.cos(a)-z*Math.sin(a);z=y*Math.sin(a)+z*Math.cos(a);return [x,q,z];}
+function screen(c,p){const D=PP/c[3],v=rot(c,p),d=D-v[2];return [960+v[0]*PP/d,540+v[1]*PP/d,d,D];}
+function setCam(t){const c=camAt(t),D=PP/c[3];
+ get('world').style.transform='translate3d(0,0,'+(PP-D).toFixed(2)+'px) rotateX('+c[4].toFixed(3)+'deg) rotateY('+c[5].toFixed(3)+'deg) rotateZ('+c[6].toFixed(3)+'deg) translate3d('+(-c[0]).toFixed(2)+'px,'+(-c[1]).toFixed(2)+'px,'+(-c[2]).toFixed(2)+'px)';
+ const g=get('grid');if(g){const s=+g.dataset.cell;g.style.transform='translate3d('+(c[0]-5000).toFixed(2)+'px,'+(c[1]-5000).toFixed(2)+'px,'+g.dataset.z+'px)';
+  const m=v=>(((-v)%s)+s)%s;g.firstChild.style.backgroundPosition=m(c[0]-5000).toFixed(2)+'px '+m(c[1]-5000).toFixed(2)+'px';g.style.opacity=pct(t,+g.dataset.on,+g.dataset.on+.9)*+g.dataset.o;}
+ const bg=get('bgp');if(bg)bg.style.transform='translate3d('+(-c[5]*7-c[0]*.02).toFixed(1)+'px,'+(c[4]*5-c[1]*.02).toFixed(1)+'px,0) scale('+(1.12+.05*Math.log(c[3])).toFixed(4)+')';
+ // motion blur on fast camera moves only
+ const c0=camAt(Math.max(0,t-1/30)),q=screen(c,[c0[0],c0[1],c0[2]]);let bx=Math.abs(q[0]-960),by=Math.abs(q[1]-540);const f=root.querySelector('#mb feGaussianBlur');
+ bx=bx>14?Math.min(26,(bx-14)*.32):0;by=by>14?Math.min(26,(by-14)*.32):0;f.setAttribute('stdDeviation',bx.toFixed(1)+' '+by.toFixed(1));get('stage').style.filter=(bx+by)>.3?'url(#mb)':'none';
+ return c;}
+function drawEls(t,c){for(const e of E){const el=get(e.n);if(!el)continue;
+ let o=1,b=0,s=e.s,dy=0,sw=0;const ui=e.i==='none'||e.on<=0&&e.i==='blur0'?1:pct(t,e.on,e.on+e.d),k=1-Math.pow(1-ui,3);
+ if(e.i!=='none'){if(t<e.on)o=0;else if(e.i==='blur'){o=Math.min(1,k*1.15);b=16*(1-k);s*=.955+.045*k;}else if(e.i==='fade')o=k;else if(e.i==='rise'){o=Math.min(1,k*1.3);dy=70*(1-k);b=7*(1-k);}
+  else if(e.i==='swing'){const v=1-Math.pow(1-pct(t,e.on,e.on+Math.max(1.05,e.d)),3.4);o=pct(t,e.on,e.on+.14);dy=720*(1-v);sw=1-v;s*=.88+.12*v;}
+  else if(e.i==='pop'){o=Math.min(1,ui*4);s*=ui<.55?.6+.46*(1-Math.pow(1-ui/.55,3)):1.06-.06*mid(ui,.55,1);}}
+ if(e.off!==null&&t>e.off){const q=mid(t,e.off,e.off+e.od);o*=1-q;b=Math.max(b,14*q);}
+ o*=e.o;if(o<=.002){el.style.visibility='hidden';continue;}
+ const p=[e.p[0],e.p[1]+dy,e.p[2]];const q=screen(c,p);if(q[2]<60){el.style.visibility='hidden';continue;}
+ if(e.f)b=Math.max(b,Math.min(9,Math.max(0,Math.abs(q[2]-q[3])/q[3]-.16)*e.f));
+ el.style.visibility='visible';el.style.opacity=o.toFixed(3);el.style.filter=b>.35?'blur('+(Math.round(b*2)/2)+'px)':'none';
+ el.style.transform='translate3d('+(p[0]-e.w/2).toFixed(2)+'px,'+(p[1]-e.h/2).toFixed(2)+'px,'+p[2]+'px) '+(e.bb?'rotateZ('+(-c[6]).toFixed(3)+'deg) rotateY('+(-c[5]).toFixed(3)+'deg) rotateX('+(-c[4]).toFixed(3)+'deg) ':'')+'rotateX('+(e.r[0]+24*sw).toFixed(3)+'deg) rotateY('+(e.r[1]+28*sw).toFixed(3)+'deg) rotateZ('+e.r[2]+'deg) scale('+s.toFixed(4)+')';}
+ for(const g of G){const el=get(g.n);if(!el)continue;const u=pct(t,g.on,g.on+g.d);
+  if(g.k==='wipe'){const v=1-Math.pow(1-u,2.4);el.style.clipPath='inset(-40px calc('+(100-100*v).toFixed(2)+'% - '+(40*v).toFixed(1)+'px) -40px -40px)';el.style.opacity=u>0?1:0;}
+  else if(g.k==='draw'){el.style.strokeDashoffset=(1-EA.io(u)).toFixed(4);el.style.opacity=u>0?1:0;}
+  else if(g.k==='grow'){el.style.transform=g.t+' scaleX('+(1-Math.pow(1-u,3)).toFixed(4)+')';el.style.opacity=u>0?1:0;}
+  else if(g.k==='fade')el.style.opacity=(1-Math.pow(1-u,2)).toFixed(3);
+  else if(g.k==='type'){const sent=g.co&&t>=g.co,n=sent?0:Math.floor(u*g.c+1e-6);Array.from(el.querySelectorAll('.k')).forEach((x,i)=>{x.style.display=i<n?'inline-block':'none';});const cu=el.querySelector('.cur');if(cu)cu.style.opacity=t>=g.on-.35&&(u>0&&u<1||Math.floor(t*2.4)%2===0)&&!sent?1:0;}
+  else if(g.k==='chars'){Array.from(el.querySelectorAll('.k')).forEach((x,i)=>{const v=1-Math.pow(1-pct(t,g.on+i*g.st,g.on+i*g.st+.42),3);x.style.opacity=v.toFixed(3);x.style.filter=v<.98?'blur('+(14*(1-v)).toFixed(1)+'px)':'none';});}
+  else if(g.k==='count'){const v=g.a+(g.b-g.a)*(1-Math.pow(1-u,3));el.textContent=(g.pre||'')+(g.dec?v.toFixed(g.dec):Math.round(v).toLocaleString('en-US'))+(g.suf||'');}
+  else if(g.k==='dim')el.style.opacity=(1-(1-g.to)*mid(t,g.on,g.on+g.d)).toFixed(3);
+  else if(g.k==='gone')el.style.opacity=(1-mid(t,g.on,g.on+g.d)).toFixed(3);}}
+function edges(t){let k=1;if(FI>0)k*=mid(t,0,FI);if(FO>0)k*=1-mid(t,DUR-FO,DUR-1/30);const st=get('stage');
+ const q=SK===null?0:mid(t,SK,SK+1.7);st.style.opacity=(k*(1-.9*q)).toFixed(3);      // SK: the picture sinks away under a card
+ const b=15*(1-k)+7*q;if(b>.1){const f=st.style.filter;st.style.filter=(f&&f!=='none'?f+' ':'')+'blur('+b.toFixed(1)+'px)';}}
+"""
+
+
+def tw(font, size, text):
+    """width in px of a line of type (font = a key of setup's fonts)"""
+    return ImageFont.truetype(str(AS / FONTS[font]), 200).getlength(text) * size / 200
+
+
+def asset(name):
+    """copy a sourced file (from the folders of setup's src, or one level below) into the project once; returns its asset name"""
+    if not (AS / name).exists():
+        hit = next((q for d in SRC for q in (d / name, *d.glob(f'*/{name}')) if q.exists()), None)
+        if not hit: raise FileNotFoundError(name)
+        shutil.copy2(hit, AS / name)
+    return name
+
+
+def _ink(p):
+    """svg -> large transparent png cropped to its ink (assets/<name>_ink.png, baked once with the local Chrome)"""
+    out = p.with_name(p.stem + '_ink.png')
+    if not out.exists():
+        import re as _re
+        from playwright.sync_api import sync_playwright
+        svg = p.read_text(encoding='utf-8'); svg = svg[svg.index('<svg'):]; m = _re.search(r'viewBox="([\d.\-\s,]+)"', svg); v = [float(q) for q in m.group(1).replace(',', ' ').split()] if m else [0, 0, 512, 512]
+        w = 1600; h = max(60, round(w * v[3] / v[2])); w, h = (w, h) if h < 1800 else (round(1600 * v[2] / v[3]), 1600)
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(channel='chrome'); pg = b.new_page(viewport=dict(width=w, height=h))
+            pg.set_content(f'<style>*{{margin:0}}body{{background:transparent}}svg{{width:{w}px!important;height:{h}px!important;display:block}}</style>{svg}'); pg.screenshot(path=str(out), omit_background=True); b.close()
+        im = Image.open(out).convert('RGBA'); im.crop(im.getchannel('A').getbbox()).save(out)
+    return out.name
+
+
+class Scene:
+    def __init__(self, sid, ref, fade_in=.26, fade_out=.26, drift=1.0, why=''):
+        x = SC[sid]; self.sid, self.a, self.b, self.t0 = sid, x['f0'], x['f1'], x['f0'] / 30; self.over = str(x.get('world', '')).startswith('card')
+        nxt = next((y for y in SC.values() if str(y.get('world', '')).startswith('card') and x['f0'] < y['f0'] < x['f1']), None); self.sink = None if nxt is None else round(max(0, nxt['f0'] / 30 - self.t0 - .5), 3)
+        self.d = (self.b - self.a) / 30; self.said = x['text']; self.ref = ref; self.why = why or 'the scene the words describe'
+        self.back = '' if self.over else '<div style="position:absolute;inset:0;background:#000"></div>'; self.front = ''; self.els = []; self.E = []; self.G = []
+        self.K = []; self.fi, self.fo, self.dr = fade_in, fade_out, drift; self.wins = []; self.cues = []; self.texts = []; self.js = ''; self.css = ''; self.n = 0; self.look = 'black'
+
+    # ---- time
+    def w(self, phrase, after=0.0, end=False, d=0.0):
+        """scene seconds at which `phrase` is said (end=True: when it has been said), + d"""
+        return round(find(phrase, self.t0 + after - .3, end) - self.t0 + d, 3)
+
+    def cam(self, t, x=None, y=None, z=None, s=None, rx=None, ry=None, rz=None, ease='io'):
+        """camera key; anything left out keeps the previous key's value"""
+        p = self.K[-1][1:8] if self.K else [0, 0, 0, 1, 0, 0, 0]; v = [x, y, z, s, rx, ry, rz]
+        self.K.append([round(t, 3)] + [p[i] if v[i] is None else v[i] for i in range(7)] + [ease])
+
+    def sfx(self, name, t, vol=.4, dur=None):
+        """a real recorded sound at scene time t: whoosh (fast camera move), swish (small thing slides), pop (thing appears), hit / boom
+        (big reveal), riser, glitch, key (typing), enter, click. Few and soft: one per real event, none on every logo."""
+        self.cues.append([name, round(self.t0 + t, 3), dur, vol])
+
+    # ---- worlds
+    def ground(self, css='#000', look='', image=None, dim=1.0):
+        """the world: any CSS background (flat colour, gradient) or a picture that drifts slowly behind the things"""
+        self.look = look or ('picture ground' if image else 'ground ' + css[:40])
+        self.back = f'<div style="position:absolute;inset:0;background:{css}"></div>'
+        if image: self.back += (f'<div data-part="bgp" style="position:absolute;inset:0;transform-origin:50% 50%"><img src="assets/{asset(image)}" style="position:absolute;left:-96px;top:-54px;'
+                                f'width:2112px;height:1188px;object-fit:cover;filter:brightness({dim})"></div>')
+
+    def grid(self, cell=100, color='rgba(176,190,214,.30)', op=1.0, z=0, reach=1500, on=0.0):
+        """a faint grid on the map plane, fading out around the looked-at point"""
+        self.look += ', grid'
+        self.els.append(f'<div data-part="grid" data-cell="{cell}" data-z="{z}" data-o="{op}" data-on="{on}" style="position:absolute;left:0;top:0;width:10000px;height:10000px;'
+                        f'-webkit-mask-image:radial-gradient(circle {reach}px at 50% 50%,#000 0%,rgba(0,0,0,.72) 38%,transparent 100%)"><div style="position:absolute;inset:0;'
+                        f'background-image:linear-gradient({color} 2px,transparent 2px),linear-gradient(90deg,{color} 2px,transparent 2px);background-size:{cell}px {cell}px"></div></div>')
+
+    # ---- elements
+    def el(self, inner, x=0, y=0, z=0, w=100, h=100, on=0.0, off=None, enter='blur', dur=.55, out=.4, rx=0, ry=0, rz=0, s=1.0, o=1.0, bb=False, dof=22, name=None, style=''):
+        """anything (your own HTML, w x h px, centred on x, y, z). Returns its name."""
+        self.n += 1; name = name or f'e{self.n}'
+        self.els.append(f'<div data-part="{name}" style="position:absolute;left:0;top:0;width:{w}px;height:{h}px;transform-origin:50% 50%;visibility:hidden;{style}">{inner}</div>')
+        self.E.append(dict(n=name, p=[x, y, z], r=[rx, ry, rz], w=w, h=h, on=round(on, 3), off=None if off is None else round(off, 3), i=enter, d=dur, od=out, s=s, o=o, bb=bb, f=dof))
+        return name
+
+    def anim(self, kind, name, on, d, **k):
+        """an inner animation of a data-part: wipe, draw (svg path with pathLength=1), grow, fade, type, chars, count, gone, dim (to=.3)"""
+        self.G.append(dict(n=name, k=kind, on=round(on, 3), d=d, **k))
+
+    def _id(self, p): self.n += 1; return f'{p}{self.n}'
+
+    def text(self, txt, x=0, y=0, z=0, size=60, font='UI', color=None, glow=True, chars=False, cps=None, cur=False, italic=False, track=0, declare='label', on=0.0, off=None, **kw):
+        """one line of type. chars=True: letter by letter out of blur (titles); cps=N: typed; declare='title' for big ones"""
+        color = color or LIGHT; W = tw(font, size, txt) * (1 + track) + 8; H = size * 1.3; i = self._id('t')
+        sp = ''.join(f'<span class="k" style="display:inline-block;white-space:pre">{_h.escape(c)}</span>' for c in txt) if (chars or cps) else _h.escape(txt)
+        if cur: sp += f'<span class="cur" style="display:inline-block;width:{size * .5:.0f}px;height:{size * .1:.0f}px;background:{color};margin-left:{size * .08:.0f}px"></span>'
+        sh = f'text-shadow:0 0 {size * .09:.0f}px rgba(200,218,255,.55),0 0 {size * .34:.0f}px rgba(130,165,255,.32);' if glow and color != ACCENT else (f'text-shadow:0 0 {size * .12:.0f}px rgba(255,20,30,.75),0 0 {size * .5:.0f}px rgba(200,0,10,.55);' if glow else '')
+        inner = f'<div data-part="{i}" style="position:absolute;left:-200px;right:-200px;text-align:{"left;padding-left:200px" if cps else "center"};top:0;font-family:{font};font-size:{size}px;line-height:{H:.0f}px;color:{color};white-space:pre;letter-spacing:{track}em;{"font-style:italic;" if italic else ""}{sh}">{sp}</div>'
+        if chars: self.anim('chars', i, on, .5, st=min(.045, .7 / max(1, len(txt)))); kw['enter'] = 'cut'
+        elif cps: self.anim('type', i, on, len(txt) / cps, c=len(txt)); kw['enter'] = 'cut'
+        self.texts.append(dict(text=txt, kind=declare, start=round(self.t0 + on + .3, 2), end=round(self.t0 + (off if off is not None else self.d) - .02, 2)))
+        return self.el(inner, x, y, z, round(W), round(H), on=on, off=off, **kw)
+
+    def logo(self, src, x=0, y=0, z=0, h=150, on=0.0, label='', side='left', white=True, bb=True, lab_size=40, maxw=560, **kw):
+        """a real logo, white and glowing; label = its name on a kinked underline (side left / right)"""
+        src = asset(src); p = AS / src
+        if p.suffix == '.svg':
+            src = _ink(p); q = Image.open(AS / src); ar = q.width / q.height
+        else: q = Image.open(p); ar = q.width / q.height
+        w = h * ar
+        if w > maxw: w, h = maxw, maxw / ar
+        f = GLOW          # white=True: give the <name>_white file (a filter would fill the holes of a mark)
+        inner = f'<img src="assets/{src}" style="position:absolute;inset:0;width:100%;height:100%;filter:{f}">'
+        if label:
+            i = self._id('l'); W = tw('UI', lab_size, label) + 26; L = side == 'left'
+            inner += (f'<div data-part="{i}" style="position:absolute;{"right" if L else "left"}:{w * .9:.0f}px;{"top" if L else "bottom"}:{h + 12:.0f}px;width:{W:.0f}px;opacity:0;font-family:UI;font-style:italic;font-size:{lab_size}px;'
+                      f'line-height:1.25;color:{LIGHT};border-bottom:3px solid rgba(240,244,250,.9);text-align:{"left" if L else "right"};white-space:nowrap;text-shadow:0 0 10px rgba(170,200,255,.6)">{_h.escape(label)}'
+                      f'<div style="position:absolute;{"right:-26px" if L else "left:-26px"};bottom:{"10" if L else "-14"}px;width:34px;height:3px;background:rgba(240,244,250,.9);transform:rotate(-40deg)"></div></div>')
+            self.anim('fade', i, on + .25, .3); self.texts.append(dict(text=label, kind='label', start=round(self.t0 + on + .6, 2), end=round(self.t0 + self.d, 2)))
+        return self.el(inner, x, y, z, round(w), round(h), on=on, bb=bb, **kw)
+
+    def page(self, img, crop, w, x=0, y=0, z=3, bars=(), boxes=(), light=True, fade='bottom', dim=1.0, radius=0, rim=True, **kw):
+        """a REAL page capture as a sheet in space. crop = (x0, y0, x1, y1) image px. bars = [(box, t)] accent marker
+        that wipes over a line when it is said (words stay readable); boxes = [(box, t, label?)] thin box drawn round it
+        with an optional read-out. Boxes in image px, from the capture's own words."""
+        img = asset(img); W0, H0 = Image.open(AS / img).size; k = w / (crop[2] - crop[0]); h = (crop[3] - crop[1]) * k
+        inner = f'<img src="assets/{img}" style="position:absolute;left:{-crop[0] * k:.2f}px;top:{-crop[1] * k:.2f}px;width:{W0 * k:.2f}px;height:{H0 * k:.2f}px;filter:brightness({dim})">'
+        for n, it in enumerate(bars):
+            (x0, y0, x1, y1), t = it[0], it[1]; i = self._id('b'); d = max(.28, min(.9, (x1 - x0) * k / 1500))
+            inner += (f'<div data-part="{i}" style="position:absolute;left:{(x0 - crop[0]) * k - 7:.1f}px;top:{(y0 - crop[1]) * k - 4:.1f}px;width:{(x1 - x0) * k + 14:.1f}px;height:{(y1 - y0) * k + 8:.1f}px;'
+                      f'background:{ACCENT};mix-blend-mode:{"multiply" if light else "lighten"};opacity:0"></div>'); self.anim('wipe', i, t, it[2] if len(it) > 2 else d)
+        svg = ''
+        for it in boxes:
+            (x0, y0, x1, y1), t = it[0], it[1]; i, j = self._id('x'), self._id('c'); g = 12
+            X0, Y0, X1, Y1 = (x0 - crop[0]) * k - g, (y0 - crop[1]) * k - g, (x1 - crop[0]) * k + g, (y1 - crop[1]) * k + g
+            svg += f'<path data-part="{i}" d="M{X0:.1f} {Y0:.1f}H{X1:.1f}V{Y1:.1f}H{X0:.1f}Z" pathLength="1" fill="none" stroke="{ACCENT}" stroke-width="5" stroke-dasharray="1" stroke-dashoffset="1" style="opacity:0;filter:drop-shadow(0 0 5px rgba(255,30,40,.55))"/>'
+            self.anim('draw', i, t, .7)
+            lab = it[2] if len(it) > 2 else ''
+            if lab: inner += f'<div data-part="{j}" style="position:absolute;left:{X0:.0f}px;top:{Y0 - 38:.0f}px;font-family:UI;font-size:24px;line-height:30px;padding:0 9px;background:rgba(6,7,9,.86);color:#fff;letter-spacing:.06em;white-space:pre;opacity:0">{lab}</div>'; self.anim('fade', j, t + .35, .2)
+        inner = f'<div style="position:absolute;inset:0;overflow:hidden;isolation:isolate;border-radius:{radius}px;background:{"#fff" if light else "#0d1117"};{"-webkit-mask-image:linear-gradient(180deg,#000 72%,transparent 100%);" if fade == "bottom" else "-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 14%,#000 80%,transparent 100%);" if fade == "both" else ""}{"box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);" if rim and not light else ""}">{inner}</div>'
+        if svg: inner += f'<svg width="{w}" height="{h:.0f}" style="position:absolute;left:0;top:0;overflow:visible">{svg}</svg>'
+        return self.el(inner, x, y, z, w, round(h), **kw)
+
+    def window(self, inner, w, h, x=0, y=0, z=0, title='', bar=42, thick=26, on=0.0, enter='swing', **kw):
+        """a dark app window with real thickness; inner = HTML filling w x h (video(), page crop, code)"""
+        btn = ''.join(f'<span style="display:inline-block;width:42px;text-align:center">{c}</span>' for c in ('&#8211;', '&#9633;', '&#10005;')); H = h + bar
+        layers = ''.join(f'<div style="position:absolute;inset:0;background:#0b0c0f;border:1px solid rgba(150,165,190,{.10 if q else .3});transform:translateZ({-q * 6}px)"></div>' for q in range(int(thick / 6), 0, -1))
+        body = (f'<div style="position:absolute;left:30px;top:60px;width:100%;height:100%;background:rgba(0,0,0,.75);filter:blur(46px);transform:translateZ(-150px)"></div>{layers}'
+                f'<div style="position:absolute;inset:0;background:#0d0f12;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)"><div style="position:absolute;left:0;top:0;right:0;height:{bar}px;background:#1a1c21;color:#cfd3da;font-family:UI;font-size:21px;'
+                f'line-height:{bar}px;padding-left:16px;white-space:nowrap">{_h.escape(title)}<span style="position:absolute;right:6px;top:0">{btn}</span></div><div style="position:absolute;left:0;top:{bar}px;width:{w}px;height:{h}px;overflow:hidden">{inner}</div></div>')
+        return self.el(body, x, y, z, w, H, on=on, style='transform-style:preserve-3d;', dof=kw.pop('dof', 0), enter=enter, **kw)
+
+    def video(self, clip, media_in, start=0.0, dur=None, style='', box=None):
+        """HTML of a real clip (assets/<clip>.mp4, made by cutclip) shown from scene time `start`; put it in window() or el()"""
+        dur = round((self.d if dur is None else dur) - (start if dur is None else 0), 4); part = self._id('v')
+        self.wins.append(dict(src=f'assets/{clip}.mp4', at=start, **{'in': media_in, 'out': round(media_in + dur, 3)}))
+        return vid(clip, part, start, dur, media_in, 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;' + style, 1, self.sid + part)
+
+    def line(self, x0, y0, x1, y1, on, d=.6, color=None, wd=4, z=2, glow=True, **kw):
+        """a straight line on the map that shoots from (x0, y0) to (x1, y1)"""
+        color = color or ACCENT; L = math.hypot(x1 - x0, y1 - y0); a = math.degrees(math.atan2(y1 - y0, x1 - x0)); i = self._id('n')
+        g = f'box-shadow:0 0 8px {color},0 0 26px {color}88;' if glow else ''
+        self.anim('grow', i, on, d, t='')
+        return self.el(f'<div data-part="{i}" style="position:absolute;inset:0;background:{color};transform-origin:0 50%;opacity:0;{g}"></div>', (x0 + x1) / 2, (y0 + y1) / 2, z, round(L, 1), wd, rz=round(a, 3), enter='none', dof=kw.pop('dof', 10), **kw)
+
+    def path(self, dpath, x, y, w, h, on, d=1.0, color=None, wd=4, z=2, dash=False, arrow=False, **kw):
+        """a drawn curve: svg path in a w x h box centred on x, y. dash=True: dashed (revealed by a mask); arrow=True: a head on its end tangent"""
+        color = color or ACCENT; i, m = self._id('p'), self._id('m')
+        gl = f'filter:drop-shadow(0 0 5px {color}aa)'
+        if dash:
+            body = f'<mask id="{self.sid}{m}" maskUnits="userSpaceOnUse" x="-60" y="-60" width="{w + 120}" height="{h + 120}"><path data-part="{i}" d="{dpath}" pathLength="1" fill="none" stroke="#fff" stroke-width="{wd * 5}" stroke-dasharray="1" stroke-dashoffset="1"/></mask><path d="{dpath}" fill="none" stroke="{color}" stroke-width="{wd}" stroke-dasharray="{wd * 3.2} {wd * 2.4}" mask="url(#{self.sid}{m})"/>'
+        else: body = f'<path data-part="{i}" d="{dpath}" pathLength="1" fill="none" stroke="{color}" stroke-width="{wd}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>'
+        self.anim('draw', i, on, d)
+        if arrow:
+            j = self._id('a'); ex, ey, ang = arrow if isinstance(arrow, (tuple, list)) else (w, h / 2, 0)
+            body += f'<g data-part="{j}" style="opacity:0"><path d="M{-wd * 5} {-wd * 2.6}L0 0L{-wd * 5} {wd * 2.6}" transform="translate({ex} {ey}) rotate({ang})" fill="none" stroke="{color}" stroke-width="{wd * 1.1}" stroke-linecap="round" stroke-linejoin="round"/></g>'; self.anim('fade', j, on + d * .9, .12)
+        return self.el(f'<svg width="{w}" height="{h}" style="position:absolute;left:0;top:0;overflow:visible;{gl}">{body}</svg>', x, y, z, w, h, enter='none', dof=kw.pop('dof', 10), **kw)
+
+    def box(self, w, h, x, y, z=6, on=0.0, label=None, name='', **kw):
+        """a pointing box in space round a target centred on x, y (w x h = target + the same margin on 4 sides, rule R15: `on` = when the
+        target is whole and still), with an optional read-out"""
+        i, j = self._id('x'), self._id('c'); lab = label or ''
+        self.anim('draw', i, on, .6); self.anim('fade', j, on + .3, .2)
+        return self.el(f'<svg width="{w}" height="{h}" style="position:absolute;left:0;top:0;overflow:visible"><path data-part="{i}" d="M0 0H{w}V{h}H0Z" pathLength="1" fill="none" stroke="{ACCENT}" stroke-width="5" stroke-dasharray="1" stroke-dashoffset="1" style="filter:drop-shadow(0 0 6px rgba(255,30,40,.6))"/></svg>'
+                       f'<div data-part="{j}" style="position:absolute;left:-2px;top:-40px;font-family:UI;font-size:25px;line-height:32px;color:#fff;letter-spacing:.06em;white-space:pre;opacity:0;text-shadow:0 0 6px #000,0 0 12px #000">{lab}</div>', x, y, z, w, h, on=on, enter='none', dof=0, **kw)
+
+    def strip(self, txt, x=0, y=0, z=0, size=44, font='UI', pad=20, bg='rgba(0,0,0,.6)', color=None, on=0.0, cps=None, **kw):
+        """a line of text on its own dark strip; the strip takes its width from the text (rule R15). cps = typed"""
+        W = round(tw(font, size, txt) + 2 * pad + (size * .7 if cps else 0)); i = self._id('q')
+        sp = ''.join(f'<span class="k" style="display:inline-block;white-space:pre">{_h.escape(c)}</span>' for c in txt) + f'<span class="cur" style="display:inline-block;width:{size * .5:.0f}px;height:{size * .1:.0f}px;background:currentColor;opacity:0"></span>' if cps else _h.escape(txt)
+        if cps: self.anim('type', i, on, len(txt) / cps, c=len(txt))
+        self.texts.append(dict(text=txt, kind='label', start=round(self.t0 + on + (len(txt) / cps if cps else .3) + .1, 2), end=round(self.t0 + self.d, 2)))
+        return self.el(f'<div style="position:absolute;inset:0;background:{bg}"></div><div data-part="{i}" style="position:absolute;left:{pad}px;top:0;font-family:{font};font-size:{size}px;line-height:{size * 1.5:.0f}px;color:{color or LIGHT};white-space:pre">{sp}</div>', x, y, z, W, round(size * 1.5), on=on, **kw)
+
+    # ---- out
+    def save(self, moves='', device='', kind='graphics', subject='', transition_in=None):
+        faces = ''.join(f"@font-face{{font-family:{k};src:url('assets/{v}')}}" for k, v in FONTS.items())
+        if not self.K: self.cam(0)
+        body = (f'<style>{faces}{self.css}</style><svg width="0" height="0" style="position:absolute"><filter id="mb" color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0 0"/></filter></svg>'
+                f'{"" if self.over else BLACK}<div data-part="stage" style="position:absolute;inset:0;overflow:hidden">{self.back}'
+                f'<div style="position:absolute;inset:0;perspective:1600px;perspective-origin:50% 50%"><div data-part="world" style="position:absolute;left:960px;top:540px;width:0;height:0;transform-style:preserve-3d">{"".join(self.els)}</div></div>{self.front}</div>')
+        code = (f"const CAM={json.dumps(self.K)},E={json.dumps(self.E)},G={json.dumps(self.G)},DUR={self.d:.4f},FI={self.fi},FO={self.fo},DR={self.dr},SK={json.dumps(self.sink)},SEED={sum(map(ord, self.sid)) % 7};{JS}"
+                f"function draw(t){{source(t);const c=setCam(t);drawEls(t,c);edges(t);{self.js}}}")
+        (PROJECT / 'build').mkdir(exist_ok=True); (PROJECT / 'build' / f'cues_{self.sid}.json').write_text(json.dumps(self.cues))
+        BOOK.shot(self.sid, self.a, self.b, ref=self.ref[0], at=self.ref[1], box='0,0,1920,1080', device=device, look=f'{self.look}; {len(self.E)} elements added on the words',
+                  moves=moves or f'camera glides through {len(self.K)} stops', why=self.why, meta=dict(line=self.said, type=kind, role=kind, subject=subject or self.said[:80], texts=self.texts,
+                  windows=self.wins, transition_in=transition_in or ('black' if self.fi else 'cut'), **(dict(over='the scene before it sinks away under the card') if self.over else {})), body=body, code=code)
+        if self.over:
+            p = PROJECT / 'compositions' / f'{self.sid}.html'; p.write_text(p.read_text(encoding='utf-8').replace('overflow:hidden;background:#000">', 'overflow:hidden">', 1).replace('<div class="sc">', '<div class="sc" style="background:none">', 1), encoding='utf-8')
+        print(self.sid, f'{self.d:.1f} s', len(self.E), 'elements', len(self.K), 'camera keys')
+
+
+def cutclip(name, path, ss, dur, crop=None, size=(1920, 1080), fps=30):
+    """a window of a sourced clip -> assets/<name>.mp4, every frame a keyframe. crop = (x0, y0, x1, y1) source px"""
+    import subprocess
+    out = AS / f'{name}.mp4'
+    if out.exists(): return name
+    vf = (f'crop={crop[2] - crop[0]}:{crop[3] - crop[1]}:{crop[0]}:{crop[1]},' if crop else '') + f'scale={size[0]}:{size[1]}:flags=lanczos,fps={fps}'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(ss), '-t', str(dur), '-i', str(path), '-an', '-vf', vf, '-c:v', 'libx264', '-crf', '14', '-g', '1', '-pix_fmt', 'yuv420p', '-threads', '4', str(out)], check=True)
+    return name
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); q = ap.add_subparsers(dest='cmd', required=True).add_parser('clock')
+    q.add_argument('plan'); q.add_argument('--words', required=True); q.add_argument('--total', type=float, required=True); q.add_argument('--out', default='build/scenes.json'); clock(ap.parse_args())

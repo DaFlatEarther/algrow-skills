@@ -1,0 +1,80 @@
+# Render hosts: this machine or a rented GPU
+
+Open this when you prepare a rented host, when a render fails, or when a local render makes the machine unusable.
+`S=<skill_dir>/scripts`. The normal commands are in step 5.
+
+## On this machine
+
+**Keeping it usable.** Every script of the skill runs below normal priority. `VSR_PRIORITY=idle|below|normal` changes
+that; prefer `below`, because on Windows the idle class can leave a process almost unscheduled. For the HyperFrames
+command, use the wrapper:
+
+```bash
+python $S/lib/priority.py npx hyperframes@0.8.162 render project ...        # macOS, Linux
+python $S/lib/priority.py npx.cmd hyperframes@0.8.162 render project ...    # Windows: npx.cmd, not npx
+```
+
+`--workers` sets how many Chrome windows render at once: 2 or 3 on a laptop. If the machine slows down for its user,
+lower the workers, not the quality.
+
+**Speed.** `--gpu` encodes with the graphics card. `--browser-gpu` draws with it: a still then takes about 10 s, against
+several minutes when Chrome draws in software.
+
+**When it fails**
+
+| Symptom | Do |
+|---|---|
+| "Navigation timeout of 10000 ms exceeded" | `PRODUCER_PAGE_NAVIGATION_TIMEOUT_MS=240000`, a local `gsap.min.js`, fewer programs running |
+| a failed frame extraction with many clips | run it again: a 110-clip film failed once and passed the second time; if it persists, make the clips again with closed GOPs (`normalize_clips.py project/assets --in-place`) |
+| a render some frames short | render it again; `finish_film.py project --renders project/renders --out out/final.mp4 --check` only counts frames |
+| a clip shows its first frame only | its `<video>` has no id, or its file has sparse keyframes: normalise it |
+
+HyperFrames 0.8.162 always renders the whole timeline, so a fix render costs a full render. Take that into account when
+you decide what is worth fixing.
+
+**Finish.** `finish_film.py` makes one encode of the whole film with the look, the fade and the sound. `--encoder gpu` is
+about 3.5 times faster than x264 on four threads and gives a larger file.
+
+## On a rented GPU host (`pod_pipeline.py`)
+
+Only for the shot book. It cuts the clips, renders the film in parallel parts, applies the look, adds the sound and
+downloads only the finished film. It needs a RunPod account with credit, an SSH key, and `pod-dev.mjs`, a small tool that
+creates and removes the machine; point `CODE_VIDEO_STUDIO` at the folder that holds `tools/pod-dev.mjs`. If you do not have
+it, render on this machine. Renting costs the user money: ask first, and check the balance, because the provider deletes
+machines when it reaches zero.
+
+**During the film**
+
+```bash
+python $S/pod_pipeline.py up --state <slug> --hours 3                 # at the start of step 4; it deletes itself after --hours
+python $S/pod_pipeline.py sync project --state <slug>                 # after each chapter: uploads what is new, cuts clips in the background
+python $S/pod_pipeline.py scan project --state <slug>                 # hidden cuts in the footage windows (instead of the book's scan)
+python $S/pod_pipeline.py snap project --state <slug> --at 1,2.5 --out project/stills
+python $S/pod_pipeline.py status project --state <slug>
+python $S/pod_pipeline.py down --state <slug>                         # at delivery
+```
+
+**Clips are described, not encoded here.** In a shot file:
+
+```python
+from pod_pipeline import Cuts
+C = Cuts("project", "c3")
+C.cut("s041", "library/VIDEO.mp4", ss=83.2, dur=4.0, vf="crop=568:320:70:40", url="<public source, if any>")
+C.check("s041", strip="review/look/s041.jpg")       # hidden cuts + a strip, read from the source
+```
+
+The shot then uses `s041` as if `project/assets/s041.mp4` existed. Book with `--no-cut-scan` and run `scan`, because the
+book cannot scan files that are not here and skips them silently.
+
+**Measured** on a film of 9 min 38 s with 110 clips, on an RTX 4090 with 31 processors: cuts 52 s in all, render 205 to 253
+s in 5 parts, finish 80 to 130 s, download 12 to 25 s. From booked project to final file: 6.1 to 7.1 minutes. The same
+film took about 52 minutes when clips and finish were made on the laptop.
+
+**Good to know**
+
+- Parts are cut at shot boundaries, so no pre-roll is needed. A failed or short part is rendered again (`--retries 2`).
+- `--preset faster` is the default here: 1.6 times faster than `medium`, no visible difference.
+- `--prelook` leaves the version without the look on the host. The gate then reads the edges from the final film.
+- Cuts can start one frame earlier with an older ffmpeg than with ffmpeg 8; `up` installs ffmpeg 8 for that reason. A few
+  shots may still be one footage frame off, which nobody sees.
+- Datacentre addresses are refused by YouTube: download sources at home and let `sync` send them.

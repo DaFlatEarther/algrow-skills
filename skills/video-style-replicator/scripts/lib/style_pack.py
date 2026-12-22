@@ -368,7 +368,7 @@ def write_demo(out, st):
 <html>
   <head>
     <meta charset="utf-8">
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
     <link rel="stylesheet" href="theme.css">
     <style> body {{ margin: 0; background: var(--bg); }} </style>
   </head>

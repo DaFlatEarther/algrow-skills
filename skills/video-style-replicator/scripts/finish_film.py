@@ -6,7 +6,7 @@ the ending faded to true black, the soundtrack muxed (gate rows 1, 4, 6 and the 
     python finish_film.py PROJECT --renders DIR --out final.mp4 [--audio mix.wav] [--pattern "part{k}.mp4"]
                           [--grade "contrast=1.04:saturation=1.02"] [--vignette 0.35] [--look-png vignette.png]
                           [--grain 3] [--fade 3.5] [--black 1.0] [--prelook final_prelook.mp4]
-                          [--crf 16] [--preset medium] [--threads 4] [--check]
+                          [--crf 16] [--preset medium] [--threads 4] [--encoder x264|gpu] [--check]
 
 PROJECT/parts.json comes from hf_build.py: fps, total, and per part t0 / t1 / dur / pre (the pre-roll rendered before
 the part, there only so the renderer's first seconds are settled). Each part render (DIR/part{k}.mp4) is decoded, its
@@ -63,6 +63,12 @@ def size_of(f):
     return int(o[0]), int(o[1])
 
 
+def has_nvenc():
+    """a real test encode: the encoder can be listed by ffmpeg and still fail (no card, old driver, no free session)"""
+    r = sh(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=640x360:r=30:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"])
+    return r.returncode == 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project")
@@ -80,6 +86,8 @@ def main():
     ap.add_argument("--crf", type=int, default=16)
     ap.add_argument("--preset", default="medium")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--encoder", choices=("x264", "gpu"), default="x264",
+                    help="gpu = NVENC when this machine has it (about 3.5x faster than x264 on 4 threads, larger file), else x264")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     for _o in (getattr(a, 'out', None), getattr(a, 'prelook', None)):
@@ -137,8 +145,14 @@ def main():
         chain += f",fade=t=out:st={t_fade:.4f}:d={fade:.4f}:color=black"
     chain += ",format=yuv420p[v]"
     fc += ";" + chain
-    enc = ["-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-color_primaries", "bt709",
-           "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-threads", str(a.threads), "-r", f"{fps:g}"]
+    if a.encoder == "gpu" and not has_nvenc():
+        print("no working NVENC on this machine: encoding with x264")
+        a.encoder = "x264"
+    codec = (["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", str(a.crf + 2), "-b:v", "0",
+              "-maxrate", "80M", "-bufsize", "120M", "-spatial-aq", "1", "-temporal-aq", "1", "-bf", "3"] if a.encoder == "gpu"
+             else ["-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-threads", str(a.threads)])
+    enc = [*codec, "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+           "-color_range", "tv", "-r", f"{fps:g}"]
     cmd = ["ffmpeg", "-v", "error", "-y", *inputs, *extra_in]
     if a.audio:
         audio_sources=recorded_audio.verify(a.audio)

@@ -1,4 +1,4 @@
-﻿"""Build an editable, standalone dark article shot from cleared, story-specific inputs."""
+"""Build an editable, standalone dark article shot from cleared, story-specific inputs."""
 import argparse
 import html
 import json

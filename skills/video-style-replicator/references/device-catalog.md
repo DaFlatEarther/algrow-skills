@@ -1,6 +1,11 @@
 # Device catalog: what to look for on the frames
 
-A **device** is a visual element that repeats with a rule. Go through this list on the inventory sheets (`reap/inventory/`), then study each device you find with a dense strip (`analyze.py frames --fps 12`, or `--fps 24` for fast ones) on a sharp clip (`analyze.py channel clip VIDEO_ID@MM:SS`). Count every instance. A device seen once in the sweep is still listed: label it `one-off: why` only when it is clearly content (a logo of the video's subject), not when it is just rare.
+Open this in step 1 while you answer `inventory/CATEGORIES.md` and describe devices: it lists what exists and what to
+measure on each.
+
+A **device** is a visual element that repeats with a rule. Go through this list on the inventory sheets, then study each
+one with a dense strip (`analyze.py frames --fps 12`, or 24 for fast ones) on a sharp clip. Rare is not one-off: label
+`one-off` only what is clearly the video's content.
 
 ## The category checklist (`inventory/CATEGORIES.md`, checked by run.py)
 
@@ -34,9 +39,7 @@ Every key below gets an `answer:` line: `yes | VIDEO_ID@MM:SS, ... | device ID` 
 | typography | per role: titles, chapter cards, captions, labels, quotes, numbers, UI text | 720p clips (`channel clip`), `analyze.py text font` |
 | sound | SFX kinds (whoosh, pop, click, boom, riser, typing, glitch, paper) and what they land on; the music bed | `sound` groups -> `sfx` labels, `analyze.py sound` |
 
-The sections below say what to measure on each.
-
-For each device, write down: **trigger** (what in the script calls it), **count / frequency**, **enter / hold / exit** in frames, **easing** (big jumps early = ease-out, late = ease-in, overshoot = back / elastic), **position** (as % of the frame), **size** (as % of frame height), **colours** (hex sampled from a frame), **font** (closest Google Font, weight, case), **sound** (whoosh, pop, click on entry?).
+For each device, write down: **trigger** (what in the script calls it), **count / frequency**, **enter / hold / exit** in frames, **easing** (big jumps early = ease-out, late = ease-in, overshoot = back / elastic), **position** (as % of the frame), **size** (as % of frame height), **colours** (hex sampled from a frame), **font** (closest Google Font, weight, case), **sound** (whoosh, pop, click on entry?), and for its usage entry: **what it needs** (shape and length of the footage, longest text, data) and **when it would not fit**.
 
 ## Footage treatment
 - **Ken Burns** on stills: zoom direction, % over the shot, linear or eased.

@@ -174,11 +174,15 @@ def summary_from_stills(folder):
                    and not re.search(r"sheet|contact|grid|strip", f.name, re.I))
     if not files:
         sys.exit(f"{folder}: no stills (png/jpg)")
-    recs = []
-    for f in files:
+    # one still per thread (cv2 and numpy release the GIL): an end review's ~700 film stills in seconds, same numbers
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(f):
         im = cv2.imread(str(f))
-        if im is not None:
-            recs.append(frame_stats(im, with_text=False))
+        return frame_stats(im, with_text=False) if im is not None else None
+    with ThreadPoolExecutor(max_workers=max(2, min(12, (os.cpu_count() or 4) * 3 // 4))) as ex:
+        recs = [r for r in ex.map(one, files) if r is not None]
     look = {k: sum(r[k] for r in recs) / len(recs)
             for k in ("brightness", "saturation", "contrast", "warmth", "edge_density")}
     return {"look": look}, len(recs)

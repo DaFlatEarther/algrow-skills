@@ -1,14 +1,18 @@
 # Camera moves: measure, rebuild, verify
 
-The camera is the part of an edit that viewers feel without naming it. Examples are a slow push on every still, a lens shake on each date, a snap zoom on a sound hit, or a blurred whip between two shots. This page covers the whole loop: measure the reference's moves, write them into STYLE.md and plan.json, play them back with `assets/camera-rig.js`, and score the build against the reference.
+Open this when you measure the reference's camera, write a move by numbers, or zoom into a document or a screenshot.
+`S=<skill_dir>/scripts`, paths are relative to the job folder.
+
+On the shot book route, moves are a few lines inside `draw(t)`; take the numbers and the zoom recipe from this page.
+`assets/camera-rig.js` plays full records on route B and in hand-made compositions.
 
 ## 1. Measure
 
 ```bash
-python <skill_dir>/scripts/analyze.py camera REF.mp4 --out work/<slug>/analysis/camera/<win> \
-       --analysis work/<slug>/analysis/<win>/analysis.json --words work/<slug>/analysis/voice/words.json
-python <skill_dir>/scripts/analyze.py camera summary work/<slug>/analysis/camera/*/camera_moves.json \
-       --out work/<slug>/analysis/camera_style.json --md work/<slug>/analysis/CAMERA.md
+python $S/analyze.py camera REF.mp4 --out analysis/camera/<win> \
+       --analysis analysis/<win>/analysis.json --words analysis/voice/words.json
+python $S/analyze.py camera summary analysis/camera/*/camera_moves.json \
+       --out analysis/camera_style.json --md analysis/CAMERA.md
 ```
 
 - It runs at below-normal priority and decodes every frame. With many windows, `--fps 30 --no-strips` halves the time. Keep the strips for one or two windows, so you can check them by eye.
@@ -45,7 +49,7 @@ Open `timeline.png`, then `strips/*.jpg`. Each strip shows the frames of one eve
 
 ## 2. Write it into STYLE.md
 
-`CAMERA.md` (written by `summary --md`) is the `## Camera` section. Paste it, then read it against the strips. It holds:
+`CAMERA.md` (written by `summary --md`) is the `## Camera` section. Paste it into STYLE.md, then read it against the strips. It holds:
 - **the move mix**: the share of each main move, and the static share;
 - **numbers per type**: median speed with p10 / p90, the usual easing, and how often the move runs from the cut;
 - **overlays**: handheld and constant shake, with px, Hz and the share of shots;
@@ -57,8 +61,8 @@ Open `timeline.png`, then `strips/*.jpg`. Each strip shows the frames of one eve
 Each shot in `plan.json` gets a `move` field with the full record (`main`, `overlays`, `events`), in the same units. When a new shot has no direct counterpart in the reference, draw it from the measured distribution:
 
 ```bash
-python <skill_dir>/scripts/analyze.py camera plan work/<slug>/build/plan.json --style work/<slug>/analysis/camera_style.json \
-       --out work/<slug>/build/plan_moves.json --seed 7
+python $S/analyze.py camera plan build/plan.json --style analysis/camera_style.json \
+       --out build/plan_moves.json --seed 7
 ```
 
 - A plan shot whose `move` is a word (`zoom_in`, `pan_left`, `hold` ...) keeps that type and gets the measured numbers. A shot with a full record is left alone. Other shots draw a type from the move mix.
@@ -94,11 +98,11 @@ CameraRig.add(tl, {
 ## 5. Verify
 
 ```bash
-python <skill_dir>/scripts/analyze.py camera DRAFT.mp4 --out work/<slug>/analysis/draft_camera --words ... \
-       --sources work/<slug>/build/index.html      # our build: score only the camera WE add
-python <skill_dir>/scripts/analyze.py camera compare work/<slug>/analysis/camera_style.json work/<slug>/analysis/draft_camera/camera_moves.json
-python <skill_dir>/scripts/compare.py REF/merged.json DRAFT/analysis.json --camera work/<slug>/analysis/camera_style.json work/<slug>/analysis/draft_camera/camera_moves.json
-python <skill_dir>/scripts/compare.py diff REF.mp4 --ref-from 0 --ref-to 47 DRAFT.mp4 --mode style --camera --out DIR
+python $S/analyze.py camera DRAFT.mp4 --out analysis/draft_camera --words ... \
+       --sources build/index.html      # our build: score only the camera WE add
+python $S/analyze.py camera compare analysis/camera_style.json analysis/draft_camera/camera_moves.json
+python $S/compare.py REF/merged.json DRAFT/analysis.json --camera analysis/camera_style.json analysis/draft_camera/camera_moves.json
+python $S/compare.py diff REF.mp4 --ref-from 0 --ref-to 47 DRAFT.mp4 --mode style --camera --out DIR
 ```
 
 `--sources` takes the HyperFrames `index.html` (every `<video>` with `data-start`, `data-duration`, `data-media-start`) or a JSON list `[{start, dur, src, media_start}]`. For each shot on a placed clip, the camera is measured as the clip's placement in the render: the source frame is fitted onto the render frame, frame by frame. The clip's own motion (a stock pan, a walk, a 3D render's dolly) is in both, so it drops out, and text over the render does not pull the fit. The clip's own motion is still reported per shot in `source_motion`. On a reference there is no source to subtract: a whole-frame zoom added on top of handheld footage shows as the main move, and the handheld as the overlay.
@@ -109,7 +113,7 @@ The scores cover:
 - easing;
 - handheld and shake amplitude and frequency;
 - impact shakes, punch-ins, whips and focus pulls per minute, with their numbers (whips: distance, blur streak, length);
-- pace: shot changes per minute for the documentary stretches and for the montage beats (see references/style-match.md);
+- pace: shot changes per minute for the documentary stretches and for the montage beats ([comparing](comparing.md));
 - trigger alignment: the share of events on cuts, sound hits, reveals and words.
 
 Each is reported PASS / CLOSE / OFF, with tolerances widened by the reference's spread across windows. Then watch a side-by-side clip: the numbers do not see taste.
@@ -121,12 +125,12 @@ Each is reported PASS / CLOSE / OFF, with tolerances widened by the reference's 
 - Impact shakes on a low-texture picture read too small (phase correlation on soft gradients): trust their time, not their size.
 - Flat, textureless graphics hide pushes and focus pulls.
 - Shakes faster than half the frame rate cannot be measured.
-- Content animated on twos or threes makes frame differences come in bursts. The cut finder compares only the frames that change, but read cut counts on such footage with care.
+- Content animated on twos or threes makes frame differences come in bursts. The cut finder compares only the frames that change, but read its cut counts with care.
 
 ## Zooming into a picture (a document, a screenshot, a thumbnail) and back out
 
 A punch-in that looks jerky almost always interpolates the scale linearly or moves the centre on its own curve.
-Do it like this (tested: 3x in 1.6 s at 30 fps reads smooth):
+This recipe reads smooth (3x in 1.6 s at 30 fps):
 - **Scale in log space**: `sc = exp(lerp(ln sWide, ln sClose, k))`. A linear scale races at the start and crawls at the end.
 - **Move the TARGET, not the centre**: pick the point to zoom on (the passage, the face, the button), put it where it
   sits on screen in the wide framing and where it must end (usually the frame centre), and move it in a straight line
@@ -139,14 +143,16 @@ Do it like this (tested: 3x in 1.6 s at 30 fps reads smooth):
   and appear only once the zoom has landed; they fade before the zoom out.
 - Use a source at least as sharp as the closest framing (a PDF page at 5x, a 2x page capture): never upscale.
 
-**Do not zoom everything.** A film where every picture zooms in is tiring. Take the move mix from the reference
+### Vary the moves
+
+A film where every picture zooms in is tiring. Take the move mix from the reference
 (`analyze.py camera plan` draws it) and vary it; when a shot has no counterpart, pick from these clean moves:
 - hold still (with the slow constant push only), let the annotation do the work;
 - a cut to a closer framing instead of an animated zoom (punch-in on the cut);
 - a slide / scroll along a document or a page (`capture page --full`), constant speed, eased only at the ends;
 - a pull-out reveal (the detail first, then the whole page or screen);
 - a tilt into 3D for screenshots and cards (`screenshots_3d`), parallax between cut-out layers.
-Never the same move on two shots in a row, and animated zooms on at most about 1 shot in 3 unless the reference does more.
+Avoid the same move on two shots in a row, and keep animated zooms to about 1 shot in 3 unless the reference does more.
 
 **Slow moves stutter on live text.** A push slower than about 0.15 %/frame (or a pan under 1 px/frame) drawn as live
 text / vector re-rendered every frame snaps to the pixel grid: on screen it stops and goes. Either draw the picture

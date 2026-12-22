@@ -82,6 +82,8 @@ and "designed": [film times of designed transitions]:
    "line_end": 43.1,           (the spoken phrase over this shot ends here)
    "same_topic_next": false,   (the next line is about the same thing: the shot may run on)
    "transition_in": "cut",     (anything but cut / hard is a designed transition: micro-shot hits there are excused)
+   "designed": "why",          (a shot that is short on purpose, 3+ words; short_shot blocks the others under the
+                                reference's minimum hold: 0.6 s, or 40 % of its median shot when that is shorter)
    "device": "phone", "look": "grey-bg",
    "entrance": "slide_l",
    "texts": [{"text": "MAY 2019", "start": 41.3, "end": 43.0, "kind": "title | headline | label | card | list | place"}],
@@ -109,7 +111,7 @@ import statistics
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -124,9 +126,57 @@ OVL = 0.067                       # the builder's overlap at hard cuts
 
 
 # ------------------------------------------------------------------------------------------------------- utilities
+# A lib scanner (frame_scan, loop_scan, render_scan, cut_strips) starts its own ffmpeg. Run bare, that ffmpeg inherits
+# the below-normal class but not the "efficiency mode off" switch, and Windows 11 then throttles it: measured 2026-12-21,
+# a below-normal process ran a CPU loop 22x slower than unthrottled (29.8 s vs 1.35 s) with the CPU at 23 % load, and
+# the scans of a 10-min film crawled for minutes at ~0 CPU. So each scanner starts through priority.apply(), which
+# lowers and unthrottles it and every child it starts; the script then runs as __main__ with its own arguments.
+_BOOT = ("import sys, runpy; sys.path.insert(0, sys.argv[1]); import priority; priority.apply(); "
+         "s = sys.argv[2]; sys.argv = sys.argv[2:]; "
+         "runpy.run_path(s, run_name='__main__')")
+PY_LIB = [sys.executable, "-c", _BOOT, str(LIB)]
+
+
 def lower_priority(level=None):
-    """the shared level (priority.py): below normal by default, efficiency-mode throttling off, children follow"""
-    return priority.apply(level)
+    """the shared level (priority.py): below normal by default, efficiency-mode throttling off, children follow.
+    priority.apply lowers the children but not this process on Windows (its SetPriorityClass call passes the
+    pseudo-handle as a 32-bit int and fails silently): it is set here again with the right types. A process left at
+    normal starves its own below-normal scanners (measured: 12 section scans stalled for minutes)."""
+    lv = priority.apply(level)
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32")
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            k32.SetPriorityClass(k32.GetCurrentProcess(), priority.LEVELS[lv][0])
+        except Exception:                                       # noqa: BLE001
+            pass
+    return lv
+
+
+def quiet_ocr_threads(n=2):
+    """RapidOCR's onnxruntime sessions take every core and spin while they wait: several engines at once burn the CPU
+    the scans need. Each new session here: n threads, no spinning (the same results)."""
+    try:
+        import onnxruntime as ort
+        import rapidocr_onnxruntime.utils as ru
+        base = ort.SessionOptions
+
+        def opts():
+            so = base()
+            so.intra_op_num_threads = n
+            so.inter_op_num_threads = 1
+            so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            return so
+        ru.SessionOptions = opts
+    except Exception:                                           # noqa: BLE001  (rapidocr 2.x / 3.x: left as it is)
+        pass
+
+
+def _worker_init():
+    lower_priority()
 
 
 def run(cmd, **kw):
@@ -167,12 +217,15 @@ def parse_json_out(text):
 # --------------------------------------------------------------------------------------------- external scanners
 def scan_render(video, out, project):
     d = out / "render_scan"
-    cmd = [sys.executable, str(LIB / "render_scan.py"), str(video), "--out", str(d)]
+    cmd = [*PY_LIB, str(LIB / "render_scan.py"), str(video), "--out", str(d)]
     if project:
         cmd += ["--project", str(project)]
     p = run(cmd, capture_output=True, text=True)
     (out / "render_scan.log").write_text(p.stdout + p.stderr, encoding="utf-8")
-    j = json.loads((d / "render_scan.json").read_text(encoding="utf-8"))
+    return render_rows(json.loads((d / "render_scan.json").read_text(encoding="utf-8")))
+
+
+def render_rows(j):
     rows = []
     hits = {"flash": [x["t"] for x in j.get("flash", [])], "shape": [x["t"] for x in j.get("shape", [])],
             "gpu-filter": [f"{Path(g['file']).name}:{g['line']}" for g in j.get("gpu_filter", []) if g.get("sev") == "blocker"],
@@ -187,9 +240,12 @@ def scan_render(video, out, project):
 
 
 def scan_loops(video, out):
-    p = run([sys.executable, str(LIB / "loop_scan.py"), str(video)], capture_output=True, text=True)
+    p = run([*PY_LIB, str(LIB / "loop_scan.py"), str(video)], capture_output=True, text=True)
     (out / "loop_scan.json").write_text(p.stdout, encoding="utf-8")
-    j = parse_json_out(p.stdout)
+    return loop_rows(parse_json_out(p.stdout))
+
+
+def loop_rows(j):
     return [dict(check="loop", gate="3", source="loop_scan", count=len(j.get("loops", [])), blocker=True,
                  hits=[{"t": x["t"], "matches": x.get("matches")} for x in j.get("loops", [])]),
             dict(check="freeze", gate="3", source="loop_scan", count=len(j.get("freezes", [])), blocker=True,
@@ -204,12 +260,16 @@ FRAME_SCAN_KEYS = {               # key -> (check name, gate row, blocker)
 
 
 def scan_frames(video, out, designed_file):
-    cmd = [sys.executable, str(LIB / "frame_scan.py"), str(video)]
+    cmd = [*PY_LIB, str(LIB / "frame_scan.py"), str(video)]
     if designed_file:
         cmd += ["--designed", str(designed_file)]
     p = run(cmd, capture_output=True, text=True)
     (out / "frame_scan.json").write_text(p.stdout, encoding="utf-8")
-    j = parse_json_out(p.stdout)
+    return frame_rows(parse_json_out(p.stdout))
+
+
+def frame_rows(j):
+    """gate rows from frame_scan's JSON (one run, or the sections merged)"""
     rows, known = [], 0
     for key, val in j.items():
         if not isinstance(val, list):
@@ -232,7 +292,7 @@ def scan_frames(video, out, designed_file):
 
 def scan_strips(video, out):
     d = out / "cut_strips"
-    p = run([sys.executable, str(LIB / "cut_strips.py"), str(video), str(d)], capture_output=True, text=True)
+    p = run([*PY_LIB, str(LIB / "cut_strips.py"), str(video), str(d)], capture_output=True, text=True)
     if p.returncode:
         raise RuntimeError(p.stderr.strip()[-400:])
     m = re.search(r"(\d+) frames (\d+) cuts", p.stdout)
@@ -241,10 +301,259 @@ def scan_strips(video, out):
                  hits=[], note=f"{m.group(2) if m else '?'} cuts on {len(sheets)} sheets in {d}")]
 
 
+# ------------------------------------------------------------- speed: the film in sections, scanned in parallel
+# The whole-film scanners (frame_scan, loop_scan, render_scan) run on SECTIONS of the film at once: stream-copied
+# pieces (no re-encode: the decoded frames are bit-identical) that start on a keyframe, each with a core (the shots it
+# reports) and context around it (PAD_BEFORE / PAD_AFTER s), so every detector sees the same frames around a hit as in
+# one whole-film run. A hit is kept by the one section whose core holds it. Cores start on shot starts (the timeline's,
+# else keyframes, which x264 puts on cuts). motion_scan and halo_scan take a time range natively; lead_in, reframe and
+# the title OCR run per shot / per line in parallel.
+PAD_BEFORE = 12.0                 # s of context before a core: grade pops (2 s after a cut), loop jump-backs (2 shots)
+PAD_AFTER = 4.0                   # s after: freezedetect needs 2.5 s past a freeze start
+MIN_SECTION = 20.0                # s: shorter cores cost more in start-up than they save
+
+
+def default_jobs():
+    """$VSR_JOBS when set (a busy PC: VSR_JOBS=4 keeps at most 4 decoders), else 3/4 of the CPU threads, max 12"""
+    env = os.environ.get("VSR_JOBS", "").strip()
+    if env.isdigit() and int(env) > 0:
+        return int(env)
+    return max(2, min(12, (os.cpu_count() or 4) * 3 // 4))
+
+
+def keyframes(video):
+    """keyframe times from the packet index (no decode)"""
+    out = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags",
+               "-of", "csv=p=0", str(video)], capture_output=True, text=True).stdout
+    ks = []
+    for line in out.splitlines():
+        p = line.split(",")
+        if len(p) >= 2 and "K" in p[1]:
+            try:
+                ks.append(float(p[0]))
+            except ValueError:
+                pass
+    return sorted(ks) or [0.0]
+
+
+def plan_sections(spans, starts, n, fps, min_len=MIN_SECTION):
+    """cores [(a, b)] covering the spans, about total / n long each, cut on the given shot starts"""
+    total = sum(b - a for a, b in spans)
+    target = max(min_len, total / max(1, n))
+    starts = sorted(starts)
+    out = []
+    for a, b in spans:
+        cur = a
+        while b - cur > 1.5 * target:
+            want = cur + target
+            cands = [s for s in starts if cur + 0.5 * target <= s <= cur + 1.5 * target]
+            cut = min(cands, key=lambda s: abs(s - want)) if cands else round(want * fps) / fps
+            out.append((cur, cut))
+            cur = cut
+        out.append((cur, b))
+    return out
+
+
+def make_sections(video, cores, dur, fps, kfs, folder):
+    """one stream-copied .mkv per core, from the keyframe at or before core start - PAD_BEFORE to core end + PAD_AFTER.
+    Matroska has no edit list, so the piece decodes from that keyframe: frame k of the piece = film frame
+    round(off * fps) + k, off = the keyframe's time."""
+    folder.mkdir(parents=True, exist_ok=True)
+    secs = []
+    for i, (a, b) in enumerate(cores):
+        off = max([k for k in kfs if k <= max(0.0, a - PAD_BEFORE) + 1e-4] or [0.0])
+        end = min(dur + 1.0, b + PAD_AFTER)
+        f = folder / f"sec{i:02d}.mkv"
+        # seek half a frame past the keyframe: the demuxer lands on that keyframe, never the one before
+        run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{off + 0.5 / fps:.6f}", "-i", str(video),
+             "-t", f"{end - off:.6f}", "-map", "0:v:0", "-c", "copy", "-avoid_negative_ts", "make_zero", str(f)],
+            capture_output=True, check=True)
+        secs.append({"i": i, "core": (a, b), "file": f, "off": off})
+    return secs
+
+
+def _t_of(x):
+    return x["t"] if isinstance(x, dict) else x
+
+
+def _in_core(t, core):
+    return isinstance(t, (int, float)) and core[0] - 1e-6 <= t < core[1] - 1e-6
+
+
+def sec_frame_scan(sec, designed_file):
+    cmd = [*PY_LIB, str(LIB / "frame_scan.py"), str(sec["file"]), "--offset", f"{sec['off']:.6f}"]
+    if designed_file:
+        cmd += ["--designed", str(designed_file)]
+    return parse_json_out(run(cmd, capture_output=True, text=True).stdout)
+
+
+def sec_loop_scan(sec):
+    p = run([*PY_LIB, str(LIB / "loop_scan.py"), str(sec["file"]), "--offset", f"{sec['off']:.6f}"],
+            capture_output=True, text=True)
+    return parse_json_out(p.stdout)
+
+
+def sec_render_scan(sec, out, project):
+    d = out / "render_scan" / f"s{sec['i']:02d}"
+    cmd = [*PY_LIB, str(LIB / "render_scan.py"), str(sec["file"]), "--out", str(d)]
+    if project:
+        cmd += ["--project", str(project)]
+    p = run(cmd, capture_output=True, text=True)
+    j = json.loads((d / "render_scan.json").read_text(encoding="utf-8"))
+    j["_log"] = p.stdout + p.stderr
+    return j
+
+
+def merge_frame_scan(parts, fps=30.0):
+    """[(section, frame_scan JSON)] -> one JSON in film time (each hit from the section whose core holds it)"""
+    m, other = {"frames": 0, "sections": len(parts)}, 0
+    blk = {k for k, v in FRAME_SCAN_KEYS.items() if v[2]}
+    for sec, j in parts:
+        known = 0
+        for key, val in j.items():
+            if not isinstance(val, list):
+                continue
+            known += len(val) if key in blk else 0
+            m.setdefault(key, []).extend(x for x in val if _in_core(_t_of(x), sec["core"]))
+        other += max(0, int(j.get("blocking", known)) - known)
+        m["frames"] += int(round((sec["core"][1] - sec["core"][0]) * fps))
+    m["other_blocking"] = other
+    for key, val in m.items():
+        if isinstance(val, list):
+            val.sort(key=lambda x: _t_of(x))
+    m["blocking"] = sum(len(v) for k, v in m.items() if k in blk and isinstance(v, list)) + other
+    return m
+
+
+def merge_loop_scan(parts):
+    m = {"loops": [], "freezes": [], "sections": len(parts)}
+    for sec, j in parts:
+        m["loops"] += [x for x in j.get("loops", []) if _in_core(x["t"], sec["core"])]
+        m["freezes"] += [x for x in j.get("freezes", []) if _in_core(_t_of(x), sec["core"])]
+    m["loops"].sort(key=lambda x: x["t"])
+    m["freezes"].sort(key=_t_of)
+    m["blocking"] = len(m["loops"]) + len(m["freezes"])
+    return m
+
+
+def merge_render_scan(parts):
+    """render_scan reports section time: shifted by the section's offset. A frozen stretch (> 6 s) is kept by the
+    section whose core holds its END (a run is only reported once it ends; the next section sees its start in its
+    context); its start is marked when it began before that section's piece."""
+    m = {"flash": [], "shape": [], "frozen": [], "gpu_filter": [], "sections": len(parts)}
+    for sec, j in parts:
+        o = sec["off"]
+        for k in ("flash", "shape"):
+            for x in j.get(k, []):
+                x = dict(x, t=round(x["t"] + o, 3))
+                if _in_core(x["t"], sec["core"]):
+                    m[k].append(x)
+        for x in j.get("frozen", []):
+            x = dict(x, t0=round(x["t0"] + o, 2), t1=round(x["t1"] + o, 2))
+            if _in_core(x["t1"], sec["core"]):
+                if x["t0"] <= o + 0.05 and o > 0:
+                    x["t0_note"] = "began before this section's piece: earlier"
+                m["frozen"].append(x)
+        m["gpu_filter"] += j.get("gpu_filter", [])
+        m.setdefault("video", j.get("video"))
+    for k in ("flash", "shape"):
+        m[k].sort(key=lambda x: x["t"])
+    m["frozen"].sort(key=lambda x: x["t0"])
+    gb = [g for g in m["gpu_filter"] if g.get("sev") == "blocker"]
+    m["blockers"] = {"flash": len(m["flash"]), "shape": len(m["shape"]), "gpu-filter": len(gb)}
+    m["warnings"] = {"frozen": len(m["frozen"]), "filter-to-check": len(m["gpu_filter"]) - len(gb)}
+    return m
+
+
+def _motion_sec(video, timeline, t0, t1, out):
+    """a process-pool worker: motion_scan over [t0, t1) (its shots lie wholly inside: cores start on shot starts)"""
+    lower_priority()
+    import motion_scan
+    return motion_scan.scan(video, timeline, t0, t1, out=out, sheets=True)
+
+
+def _halo_sec(video, timeline, t0, t1, out):
+    lower_priority()
+    import halo_scan
+    return halo_scan.scan(video, timeline, t0=t0, t1=t1, out=out)
+
+
+SLOTS = None      # main(): a semaphore of --jobs slots; every decoding task (scanner subprocess, pool worker) holds one
+
+
+def held(fn):
+    """fn run while it holds one of the --jobs slots (so at most --jobs decoders run at once, whatever the mix)"""
+    def run(*a, **k):
+        if SLOTS is None:
+            return fn(*a, **k)
+        with SLOTS:
+            return fn(*a, **k)
+    return run
+
+
+def pool_submit(pool, fn, *a):
+    """pool.submit once a slot is free (taken here, given back when the worker's task ends)"""
+    if SLOTS is None:
+        return pool.submit(fn, *a)
+    SLOTS.acquire()
+    try:
+        f = pool.submit(fn, *a)
+    except BaseException:
+        SLOTS.release()
+        raise
+    f.add_done_callback(lambda _f: SLOTS.release())
+    return f
+
+
+def motion_parallel(video, timeline, secs, out, pool, dur):
+    import motion_scan
+    futs = [(s, pool_submit(pool, _motion_sec, str(video), timeline, s["core"][0],
+                            None if s["core"][1] >= dur - 1e-3 else s["core"][1],
+                            str(out / "motion_scan" / f"s{s['i']:02d}"))) for s in secs]
+    hits, with_tl = [], bool(timeline)
+    for s, f in futs:
+        h, with_tl = f.result()
+        hits += h
+    hits.sort(key=lambda h: h["t"])
+    (out / "motion_scan").mkdir(parents=True, exist_ok=True)
+    (out / "motion_scan" / "motion_scan.json").write_text(json.dumps(
+        {"video": str(video), "sections": len(secs), "timeline": with_tl, "hits": hits,
+         "sheets": "per section: motion_scan/sNN/motion_*.png"}, indent=1), encoding="utf-8")
+    return motion_scan.gate_rows(hits, with_tl)
+
+
+def halo_parallel(video, timeline, secs, out, pool, dur):
+    import halo_scan
+    if not timeline:                       # events found in the film itself: one pass (pop-ins need the frames before)
+        return halo_rows(video, timeline, out)
+    futs = [pool_submit(pool, _halo_sec, str(video), timeline, s["core"][0],
+                        None if s["core"][1] >= dur - 1e-3 else s["core"][1], str(out / "halo_scan" / f"s{s['i']:02d}"))
+            for s in secs]
+    hits, n, notes = [], 0, {}
+    for f in futs:
+        h, k, nt = f.result()
+        hits += h
+        n += k
+        for a_, b_ in nt.items():
+            notes[a_] = notes.get(a_, 0) + b_
+    hits.sort(key=lambda h: h["t"])
+    (out / "halo_scan").mkdir(parents=True, exist_ok=True)
+    (out / "halo_scan" / "halo_scan.json").write_text(json.dumps(
+        {"video": str(video), "entrances": n, "hits": hits, "not_flagged": notes,
+         "pictures": "per section: halo_scan/sNN/halo_*.png"}, indent=1, default=str), encoding="utf-8")
+    return halo_scan.gate_rows(hits, n, notes, bool(timeline))
+
+
 # ------------------------------------------------------------------------------------- own pass: edges + micro-shots
-def _decode_gray(video, W=640, H=360):
-    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-an", "-vf",
-                          f"scale={W}:{H}:flags=area,format=gray", "-f", "rawvideo", "-"],
+def _decode_gray(video, W=640, H=360, f0=0, n=None, fps=30.0, hw=None):
+    """grey frames [f0, f0 + n) of the video (all when n is None). The seek is frame-exact (input -ss half a frame
+    before f0, decoded from the keyframe before it); hw="cuda" decodes on the GPU (NVDEC): bit-identical frames, the
+    CPU only scales"""
+    seek = ["-ss", f"{(f0 - 0.5) / fps:.6f}"] if f0 > 0 else []
+    cnt = ["-frames:v", str(int(n))] if n is not None else []
+    hwa = ["-hwaccel", hw] if hw else []
+    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error"] + hwa + seek + ["-i", str(video)] + cnt +
+                         ["-an", "-vf", f"scale={W}:{H}:flags=area,format=gray", "-f", "rawvideo", "-"],
                          stdout=subprocess.PIPE)
     n = W * H
     while True:
@@ -252,7 +561,54 @@ def _decode_gray(video, W=640, H=360):
         if len(b) < n:
             break
         yield np.frombuffer(b, np.uint8).reshape(H, W).astype(np.float32)
+    p.stdout.close()
     p.wait()
+
+
+def _own_feats(video, f0, n, fps, hw, want_bands, want_main=True):
+    """the own pass's per-frame data of frames [f0, f0 + n): every value depends on its frame alone, so the film can
+    be cut into ranges decoded in parallel and joined, bit-identical to one decode. (A worker of the process pool.)"""
+    lower_priority()
+    smalls, lum, contrast, flat_share, bands = [], [], [], [], []
+    for f in _decode_gray(video, f0=f0, n=n, fps=fps, hw=hw):
+        if want_main:
+            smalls.append(f.reshape(36, 10, 64, 10).mean(axis=(1, 3)))
+            lum.append(float(f.mean()))
+            contrast.append(float(f[72:288, 96:544].std()))
+        if want_bands:
+            flat_share.append(float((f.std(axis=1) < 3).mean()))
+            bands.append(frame_bands(f))
+    return {"smalls": np.stack(smalls) if smalls else np.zeros((0, 36, 64), np.float32), "lum": lum,
+            "contrast": contrast, "flat_share": flat_share,
+            "bands": np.asarray(bands, np.int32).reshape(-1, 4, 3)}
+
+
+def own_features(video, fps, nframes, pool, jobs, hw=None, bands_video=None):
+    """the own pass's per-frame data, decoded in `jobs` frame ranges in parallel (pool: a process pool, or None for
+    one decode in this process)"""
+    def ranges(N):
+        k = max(1, min(jobs, N // 300 or 1))
+        cuts = [round(i * N / k) for i in range(k + 1)]
+        return [(a, (b - a) if i < k - 1 else None) for i, (a, b) in enumerate(zip(cuts, cuts[1:]))]
+    def gather(path, want_bands, want_main):
+        parts = ranges(nframes) if pool is not None and nframes else [(0, None)]
+        if len(parts) == 1:
+            res = [held(_own_feats)(path, 0, None, fps, hw, want_bands, want_main)]
+        else:
+            res = [f.result() for f in [pool_submit(pool, _own_feats, str(path), a, n, fps, hw, want_bands, want_main)
+                                        for a, n in parts]]
+        out = {k: [] for k in ("lum", "contrast", "flat_share")}
+        for r in res:
+            for k in out:
+                out[k] += r[k]
+        out["smalls"] = [x for r in res for x in r["smalls"]]
+        out["bands"] = [tuple(tuple(int(v) for v in e) for e in fr) for r in res for fr in r["bands"]]
+        return out
+    d = gather(video, not bands_video, True)
+    if bands_video:
+        b = gather(bands_video, True, False)
+        d["bands"], d["flat_share"] = b["bands"], b["flat_share"]
+    return d
 
 
 CAP_H, CAP_W = 30, 40              # a single-edge band thicker than this (8 % / 6 % of the frame) is a layout, not a drift
@@ -283,24 +639,15 @@ def frame_bands(f):
     return out
 
 
-def own_pass(video, fps, designed, bands_video=None):
+def own_pass(video, fps, designed, bands_video=None, feats=None):
     """one decode at 640x360 grey: shot changes, micro-shots, edge bands, and the per-frame data of the plan checks
     (luma, centre contrast, difference to the previous frame). bands_video: a vignette-free render of the same film
-    (same frames) to read the edge bands from instead."""
-    smalls, lum, contrast, bands, flat_share = [], [], [], [], []
-    for f in _decode_gray(video):
-        smalls.append(f.reshape(36, 10, 64, 10).mean(axis=(1, 3)))
-        lum.append(float(f.mean()))
-        contrast.append(float(f[72:288, 96:544].std()))
-        rs = f.std(axis=1)
-        flat_share.append(float((rs < 3).mean()))
-        if not bands_video:
-            bands.append(frame_bands(f))
-    if bands_video:
-        flat_share = []
-        for f in _decode_gray(bands_video):
-            bands.append(frame_bands(f))
-            flat_share.append(float((f.std(axis=1) < 3).mean()))
+    (same frames) to read the edge bands from instead. feats: that per-frame data already decoded (own_features:
+    in parallel frame ranges)"""
+    if feats is None:
+        feats = own_features(video, fps, None, None, 1, None, bands_video)
+    smalls, lum, contrast = feats["smalls"], feats["lum"], feats["contrast"]
+    bands, flat_share = list(feats["bands"]), list(feats["flat_share"])
     N = len(lum)
     if N < 3:
         raise RuntimeError("could not decode the video")
@@ -530,6 +877,31 @@ def filter_repeats(rows, data, fps, shots, designed):
     return out
 
 
+DESIGNED_EXCUSE = {("grade_pop", "frame_scan"), ("creep_jitter", "motion_scan")}
+
+
+def excuse_designed(rows, designed, fx):
+    """a grade pop or a creep-jitter inside a designed transition (from 0.1 s before its start to DESIGNED_SPAN after:
+    a whip's brightness jump and its ease-out) is that transition, the way micro-shots and unplanned cuts are already
+    excused there: moved to a look row <check>_designed. On clip 2 both blockers of this kind (17.87 s, 17.97 s) sat in
+    the designed whip at 17.77 s and were dismissed by eye."""
+    out = []
+    for r in rows:
+        if (r["check"], r.get("source")) not in DESIGNED_EXCUSE or not r["count"]:
+            out.append(r)
+            continue
+        inside = lambda t: isinstance(t, (int, float)) and (any(-0.1 <= t - d <= DESIGNED_SPAN for d in designed)
+                                                            or any(-0.05 <= t - f <= 0.2 for f in fx))
+        keep = [h for h in r["hits"] if not inside(_t_of(h))]
+        moved = [h for h in r["hits"] if inside(_t_of(h))]
+        out.append(dict(r, count=len(keep), hits=keep, blocker=r["blocker"] and bool(keep) if r["check"] == "creep_jitter"
+                        else r["blocker"]))
+        if moved:
+            out.append(dict(check=r["check"] + "_designed", gate=r["gate"], source=r["source"], count=len(moved),
+                            blocker=False, hits=moved, note="inside a designed transition (whip, flash): look"))
+    return out
+
+
 # ------------------------------------------------------------------------- plan checks: cuts the timeline did not plan
 DESIGNED_SPAN = 0.7                # s after a designed transition's start where its own picture changes are excused
 
@@ -688,24 +1060,104 @@ def halo_rows(video, timeline, out):
     return halo_scan.gate_rows(hits, n, notes, bool(timeline))
 
 
-def lead_in_check(video, shots):
-    """the first 0.6 s of every footage shot: flat openings (dark / still noted), for the reviewer (look, not blocking)"""
+def lead_in_check(video, shots, jobs=1):
+    """the first 0.6 s of every footage shot: flat openings (dark / still noted), for the reviewer (look, not blocking).
+    One short seek + decode per shot: `jobs` shots at once"""
     import lead_in
-    hits = []
-    for s in shots:
-        if not s.get("src") or s["dur"] < 0.8:
-            continue
-        r = lead_in.open_check(video, s["start"] + 0.02)
-        if r["weak"]:
-            hits.append({"t": round(s["start"], 2), "shot": s.get("id"), "why": r["why"], "luma": r["luma"],
-                         "contrast": r["contrast"], "motion": r["motion"]})
+    todo = [s for s in shots if s.get("src") and s["dur"] >= 0.8]
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        res = list(ex.map(lambda s: lead_in.open_check(video, s["start"] + 0.02), todo))
+    hits = [{"t": round(s["start"], 2), "shot": s.get("id"), "why": r["why"], "luma": r["luma"],
+             "contrast": r["contrast"], "motion": r["motion"]} for s, r in zip(todo, res) if r["weak"]]
     return [dict(check="lead_in", gate="14", source="qa_gate", count=len(hits), blocker=False, hits=hits)]
 
 
-def reframe_rows(video, shots):
+def reframe_rows(video, shots, jobs=1):
+    """reframe_check.render_records, `jobs` shots at once (the same records, in film order)"""
     import reframe_check
-    hits = reframe_check.render_records(video, shots)
+    todo = [s for s in shots if s.get("src") and s["dur"] >= 0.5]
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        res = list(ex.map(lambda s: reframe_check.check_shot(video, s["start"], s["dur"], None, s.get("id")), todo))
+    hits = [{"t": round(s["start"], 2), "shot": s.get("id"), "flags": r["flags"]} for s, r in zip(todo, res) if r["flags"]]
     return [dict(check="reframe", gate="10", source="reframe_check", count=len(hits), blocker=False, hits=hits)]
+
+
+OCR_ONLY = {"uncertain OCR", "expected title not readable as written"}
+
+
+def title_rows(video, shots, out, jobs=1, strict=False):
+    """title_readability.check with the OCR spread over `jobs` threads: see title_scan and title_rows_from"""
+    res = title_scan(video, shots, out, jobs)
+    return title_rows_from(*res, strict=strict) if res else []
+
+
+def title_rows_from(nlines, hits, report, strict=False):
+    """A miss that is ONLY the OCR's (it could not read the title as written, or is unsure: on clips 1-2, 4 of 4 such
+    hits were stylised titles that read cleanly by eye at phone size) is a look row, title_ocr_only, with its
+    phone-size still; a title too close to the edge, too small or low in contrast, or held too short stays a blocker.
+    strict (--strict): every fault blocks, as before."""
+    import title_readability as tr
+    noun = "line" if nlines == 1 else "lines"
+    note = f"{nlines} {noun} at {tr.WIDTH}px wide. Review {report}"
+    soft = [] if strict else [h for h in hits if "kind" in h and h.get("image") and set(h["kind"].split(", ")) <= OCR_ONLY]
+    rows = [dict(check="title_readability", gate="8", source="render", count=len(hits) - len(soft), blocker=True,
+                 hits=[h for h in hits if h not in soft], note=note)]
+    if soft:
+        rows.append(dict(check="title_ocr_only", gate="8", source="render", count=len(soft), blocker=False, hits=soft,
+                         note="the OCR alone could not read these titles as written at phone size: LOOK at each "
+                              "still in title_readability/ (unreadable to the eye = a blocker; fix it)"))
+    return rows
+
+
+def title_scan(video, shots, out, jobs=1, only=None):
+    """title_readability.check's work with the OCR spread over `jobs` threads (each its own decoder and OCR engine;
+    the OCR runtime releases the GIL): the same plan, frames, matching and report.json. only: shot ids to read (the
+    plan is still made over every shot, so the film's last shot stays the last). -> (lines, hits, report) or None"""
+    import title_readability as tr
+    quiet_ocr_threads()
+    lines, hits = tr.plan(shots)
+    if only is not None:
+        lines = [x for x in lines if x["shot"] in only]
+        hits = [x for x in hits if x.get("shot") in only]
+    if not lines and not hits:
+        return None
+    folder = Path(out) / "title_readability"
+    folder.mkdir(parents=True, exist_ok=True)
+    records = []
+    if lines:
+        k = max(1, min(jobs, (len(lines) + 3) // 4))
+        idx = [list(range(round(i * len(lines) / k), round((i + 1) * len(lines) / k))) for i in range(k)]
+        def work(ix):
+            recs = list(tr.read_frames(video, [lines[i] for i in ix], folder))
+            for r in recs:
+                r["lines"] = [ix[i] for i in r["lines"]]
+            return recs
+        with ThreadPoolExecutor(max_workers=k) as ex:
+            by_frame = {}
+            for recs in ex.map(work, [x for x in idx if x]):
+                for r in recs:
+                    if r["frame"] in by_frame:              # the same frame sampled for lines of two chunks
+                        by_frame[r["frame"]]["lines"] = sorted(set(by_frame[r["frame"]]["lines"]) | set(r["lines"]))
+                    else:
+                        by_frame[r["frame"]] = r
+        records = [by_frame[f] for f in sorted(by_frame)]
+        for record in records:
+            matches = record["matches"] = {}
+            for i in record["lines"]:
+                line = lines[i]
+                span = tr.match(line["text"], record["boxes"])
+                matches[str(i)] = span
+                faults = {msg for j in span for msg in record["boxes"][j]["faults"]}
+                if not span:
+                    faults.add("expected title not readable as written")
+                if faults:
+                    hits.append(dict(t=record["t"], shot=line["shot"], text=line["text"],
+                                     kind=", ".join(sorted(faults)), image=record["image"]))
+    report = folder / "report.json"
+    report.write_text(json.dumps(dict(video=str(video), width=tr.WIDTH, lines=lines, samples=records,
+                                      hits=hits, passed=not hits, only_shots=sorted(only) if only is not None else None),
+                                 ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    return len(lines), hits, report
 
 
 # ------------------------------------------------------------------------------- music under the voice (row 24)
@@ -724,7 +1176,15 @@ def _frames_db(x, sr=16000, hop=0.05):
     return 20 * np.log10(r + 1e-9)
 
 
+_LOUD = {}                        # path -> future of _loudness_series: the stems are read in parallel
+
+
 def loudness_series(path):
+    f = _LOUD.get(str(path))
+    return f.result() if f is not None else _loudness_series(path)
+
+
+def _loudness_series(path):
     """EBU R128 momentary (400 ms) and short-term (3 s) loudness every 0.1 s, and the integrated loudness, via
     ffmpeg's ebur128 filter (K-weighted, gated): (t, M, S, I)"""
     p = run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "verbose", "-i", str(path), "-map", "a:0", "-af", "ebur128",
@@ -939,8 +1399,22 @@ def read_need(text, kind):
     return need
 
 
+def short_shots(shots, meta):
+    """finish rule R3: a shot under the reference's own minimum hold (finish_rules.min_hold: 0.6 s, less in a style that
+    itself cuts faster) that is not marked as designed (`"designed": "why"` on the shot, or a designed transition_in)"""
+    try:
+        import finish_rules
+        thr = float(meta.get("min_hold") or 0) or finish_rules.min_hold(meta.get("style"))[0]
+    except Exception:                                           # noqa: BLE001
+        thr = 0.6
+    hits = [{"t": round(s["start"], 2), "shot": s.get("id"), "on_screen": round(s["dur"], 2), "minimum": thr}
+            for s in shots if 0 < s["dur"] < thr - 1e-3 and len(str(s.get("designed") or "").split()) < 3
+            and str(s.get("transition_in", "cut")).lower() in ("cut", "hard", "none", "")]
+    return dict(check="short_shot", gate="R3", source="timeline", count=len(hits), blocker=True, hits=hits)
+
+
 def timeline_checks(shots, meta):
-    rows = []
+    rows = [short_shots(shots, meta)] if shots else []
     has = lambda k: any(k in s for s in shots)
     if has("texts"):
         hits = []
@@ -1058,6 +1532,172 @@ def timeline_checks(shots, meta):
     return rows
 
 
+# ------------------------------------------------------------------ speed: per-shot cache (a re-check scans only fixes)
+# After a fix only the changed shots are scanned again. Each shot's frames are fingerprinted from the own pass (32x18
+# grey per frame): a shot whose frames match the last run (every cell within FP_TOL levels: re-encoding and grain move
+# a cell by about 1) and whose timeline entry is unchanged reuses that run's hits, moved to its new start; it is scanned
+# again when it or a neighbour changed (the cut between them changed). Audio, the timeline checks, the own pass, the
+# plan checks and the cut sheets always run on the whole film. The cache lives in OUT/cache; --no-cache ignores it.
+CACHE_VERSION = 1
+FP_TOL = 6.0
+TIME_KEYS = ("t", "matches", "t0", "t1", "cut", "shot_start", "shot_end", "to")
+CACHED = ("frame", "loop", "render", "motion", "halo", "lead", "reframe", "title")
+
+
+def cache_key(designed, w, h, fps):
+    """what every cached hit depends on besides the shot itself: the scanners' code and the designed transitions"""
+    import hashlib
+    hs = hashlib.sha1()
+    for f in ["frame_scan.py", "loop_scan.py", "render_scan.py", "motion_scan.py", "halo_scan.py", "lead_in.py",
+              "reframe_check.py", "title_readability.py"]:
+        p = LIB / f
+        hs.update(p.read_bytes() if p.exists() else b"-")
+    hs.update(Path(__file__).read_bytes())
+    hs.update(json.dumps([sorted(round(float(x), 3) for x in designed), w, h, round(fps, 3), CACHE_VERSION]).encode())
+    return hs.hexdigest()
+
+
+def shot_key(s):
+    """a shot's timeline entry with its times made relative to its start (a shot that only moved keeps its key)"""
+    import hashlib
+    a = s["start"]
+    rel = lambda v: round(float(v) - a, 3) if isinstance(v, (int, float)) else v
+    e = {k: v for k, v in s.items() if k not in ("start", "end", "dur")}
+    if isinstance(e.get("texts"), list):
+        e["texts"] = [dict(x, **{k: rel(x[k]) for k in ("start", "end") if k in x}) if isinstance(x, dict) else x
+                      for x in e["texts"]]
+    for k in ("fx", "builds"):
+        if isinstance(e.get(k), list):
+            e[k] = [rel(x) for x in e[k]]
+    if "line_end" in e:
+        e["line_end"] = rel(e["line_end"])
+    return hashlib.sha1(json.dumps(e, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def fingerprints(smalls, shots, fps):
+    """{shot id: (first frame, uint8 (n, 18, 32))} from the own pass's 64x36 grey frames"""
+    out, N = {}, len(smalls)
+    for s in shots:
+        f0, f1 = int(round(s["start"] * fps)), min(N, int(round(s["end"] * fps)))
+        if f1 > f0:
+            a = np.asarray(smalls[f0:f1], np.float32).reshape(f1 - f0, 18, 2, 32, 2).mean(axis=(2, 4))
+            out[s.get("id")] = (f0, np.clip(np.rint(a), 0, 255).astype(np.uint8))
+    return out
+
+
+def load_cache(d, key):
+    try:
+        meta = json.loads((d / "shots.json").read_text(encoding="utf-8"))
+        if meta.get("key") != key:
+            return None
+        z = np.load(d / "fp.npz", allow_pickle=False)
+        meta["fp"] = {k: z[k] for k in z.files}
+        return meta
+    except Exception:                                           # noqa: BLE001  (no cache, or an unreadable one)
+        return None
+
+
+def cache_plan(shots, fps_now, cache):
+    """-> (ids to scan, {id: start delta} to reuse)"""
+    ent = cache.get("shots", {})
+    ids = [s.get("id") for s in shots]
+    same = []
+    for s in shots:
+        sid, e = s.get("id"), ent.get(str(s.get("id")))
+        fp_old, fp_new = cache["fp"].get(str(sid)), fps_now.get(sid)
+        ok = (e is not None and fp_old is not None and fp_new is not None and e.get("key") == shot_key(s)
+              and fp_old.shape == fp_new[1].shape
+              and float(np.abs(fp_old.astype(np.int16) - fp_new[1].astype(np.int16)).max()) <= FP_TOL)
+        same.append(ok)
+    scan = set()
+    for i, ok in enumerate(same):
+        if not ok:
+            scan |= {ids[j] for j in (i - 1, i, i + 1) if 0 <= j < len(ids)}
+    reuse = {s.get("id"): round(s["start"] - ent[str(s.get("id"))]["start"], 4)
+             for s in shots if s.get("id") not in scan}
+    return scan, reuse
+
+
+def _shift(h, d):
+    if isinstance(h, (int, float)):
+        return round(h + d, 3)
+    if not isinstance(h, dict):
+        return h
+    h = dict(h)
+    for k in TIME_KEYS:
+        if isinstance(h.get(k), (int, float)):
+            h[k] = round(h[k] + d, 3)
+    if isinstance(h.get("hold_times"), list):
+        h["hold_times"] = [round(x + d, 3) for x in h["hold_times"]]
+    return h
+
+
+def by_shot(items, shots, when=_t_of):
+    """{shot id: [items]} by the time each item happened (when(item))"""
+    import bisect
+    starts = [s["start"] for s in shots]
+    out = {}
+    for x in items:
+        t = when(x)
+        if not isinstance(t, (int, float)):
+            continue
+        i = bisect.bisect_right(starts, t + 1e-6) - 1
+        if 0 <= i < len(shots) and t < shots[i]["end"] + 1e-6:
+            out.setdefault(shots[i].get("id"), []).append(x)
+    return out
+
+
+def save_cache(d, key, shots, fps_now, results, old, reuse):
+    """results: {kind: {shot id: payload}} of the shots scanned now; reused shots keep their old payload"""
+    d.mkdir(parents=True, exist_ok=True)
+    ent = {}
+    for s in shots:
+        sid = s.get("id")
+        if sid in reuse and old:
+            e = dict(old["shots"][str(sid)])
+            e["start"] = s["start"]
+            e["hits"] = {k: _shift_payload(v, reuse[sid]) for k, v in e["hits"].items()}
+        else:
+            e = {"start": s["start"], "hits": {k: results.get(k, {}).get(sid, _empty(k))
+                                               for k in CACHED}}
+        e["key"] = shot_key(s)
+        ent[str(sid)] = e
+    (d / "shots.json").write_text(json.dumps({"key": key, "shots": ent}, default=str), encoding="utf-8")
+    np.savez_compressed(d / "fp.npz", **{str(k): v[1] for k, v in fps_now.items()})
+
+
+def _empty(kind):
+    return {} if kind in ("frame", "loop", "render") else []
+
+
+def _shift_payload(v, d):
+    if isinstance(v, dict):
+        return {k: _shift_payload(x, d) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_shift(x, d) for x in v]
+    return v
+
+
+def cached_payloads(old, reuse, kind):
+    """{shot id: payload moved to the shot's new start} for the reused shots"""
+    return {sid: _shift_payload(old["shots"][str(sid)]["hits"].get(kind, _empty(kind)), d)
+            for sid, d in reuse.items()}
+
+
+def pick_hwdec(choice):
+    if choice == "none":
+        return None
+    if choice == "cuda":
+        return "cuda"
+    import shutil
+    if not shutil.which("nvidia-smi"):
+        return None
+    try:
+        return "cuda" if "cuda" in run(["ffmpeg", "-hide_banner", "-hwaccels"], capture_output=True, text=True).stdout else None
+    except Exception:                                           # noqa: BLE001
+        return None
+
+
 # ------------------------------------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1068,7 +1708,15 @@ def main():
     ap.add_argument("--designed", help="JSON list of film times of designed transitions (whips, flashes)")
     ap.add_argument("--skip", default="", help="comma list: render_scan, loop_scan, frame_scan, cut_strips, own, audio, "
                                                "plan, stutter, lead_in, reframe, music, motion, halo")
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--jobs", type=int, default=0, help="parallel workers (default: 3/4 of the CPU threads, max 12)")
+    ap.add_argument("--sections", type=int, default=0, help="film sections scanned in parallel (default: --jobs; 1 = "
+                    "every scanner over the whole film in one pass, the old way)")
+    ap.add_argument("--hwdec", choices=("auto", "cuda", "none"), default="auto", help="decode of the own pass on the "
+                    "GPU (NVDEC; bit-identical frames): auto = when ffmpeg has cuda and an NVIDIA GPU is present")
+    ap.add_argument("--strict", action="store_true", help="the old blocker rules: OCR-only title misses and grade pops / "
+                    "creep-jitter inside designed transitions block too")
+    ap.add_argument("--no-cache", action="store_true", help="scan every shot again (default: shots whose frames match "
+                    "the last run in OUT/cache, and whose neighbours match too, reuse their results)")
     ap.add_argument("--priority", choices=("idle", "below", "normal"), help="CPU class of every scan (default below "
                     "normal, or $VSR_PRIORITY); efficiency-mode throttling is always off, so below normal keeps the "
                     "PC usable and still progresses")
@@ -1097,75 +1745,296 @@ def main():
         print(f"qa_gate: no --timeline given, using the project's {a.timeline}", flush=True)
     shots, meta = load_timeline(a.timeline) if a.timeline else ([], {})
     designed = [float(x) for x in json.loads(Path(a.designed).read_text())] if a.designed else []
-    designed += [float(x) for x in meta.get("designed", [])]
+    designed += [float(x) for x in (meta.get("designed") if isinstance(meta.get("designed"), list) else [])]
     designed += [s["start"] for s in shots if str(s.get("transition_in", "cut")).lower() not in ("cut", "hard", "none", "")]
     designed_file = None
     if designed:
         designed_file = out / "designed.json"
         designed_file.write_text(json.dumps(sorted(designed)), encoding="utf-8")
 
-    tasks = {}
-    if "render_scan" not in skip:
-        tasks["render_scan"] = lambda: scan_render(video, out, project)
-    if "loop_scan" not in skip and (LIB / "loop_scan.py").exists():
-        tasks["loop_scan"] = lambda: scan_loops(video, out)
-    elif "loop_scan" not in skip:
+    jobs = a.jobs if a.jobs > 0 else default_jobs()
+    nsec = a.sections if a.sections > 0 else jobs
+    hw = pick_hwdec(a.hwdec)
+    want = lambda k: k not in skip
+    if want("loop_scan") and not (LIB / "loop_scan.py").exists():
         skip.add("loop_scan (script absent)")
-    if "frame_scan" not in skip:
-        tasks["frame_scan"] = lambda: scan_frames(video, out, designed_file)
-    if "cut_strips" not in skip:
-        tasks["cut_strips"] = lambda: scan_strips(video, out)
-    if "audio" not in skip:
-        if has_audio:
-            tasks["audio"] = lambda: audio_pass(video, dur, meta.get("chapters"))
-        else:
-            skip.add("audio (no audio track)")
-    if "music" not in skip:
-        if has_audio:
-            tasks["music"] = lambda: music_check(video, a.voice, a.music, meta.get("chapters"), sfx=a.sfx)
-        else:
-            skip.add("music (no audio track)")
-    if "motion" not in skip:
-        tasks["motion"] = lambda: motion_rows(video, a.timeline, out)
-    if "halo" not in skip:
-        tasks["halo"] = lambda: halo_rows(video, a.timeline, out)
-    if "lead_in" not in skip:
-        if any(s.get("src") for s in shots):
-            tasks["lead_in"] = lambda: lead_in_check(video, shots)
-        else:
-            skip.add("lead_in (needs a timeline with footage shots)")
-    if "reframe" not in skip:
-        if any(s.get("src") for s in shots):
-            tasks["reframe"] = lambda: reframe_rows(video, shots)
-        else:
-            skip.add("reframe (needs a timeline with footage shots)")
+    has_src = any(s.get("src") for s in shots)
+    for k, ok, why in (("audio", has_audio, "no audio track"), ("music", has_audio, "no audio track"),
+                       ("lead_in", has_src, "needs a timeline with footage shots"),
+                       ("reframe", has_src, "needs a timeline with footage shots")):
+        if want(k) and not ok:
+            skip.add(f"{k} ({why})")
     if not shots and "plan" not in skip:
         skip.add("unplanned_cut / stray_frame (need --timeline; short_shot lists the candidates without it)")
     if a.vignette_free and not Path(a.vignette_free).is_file():
         sys.exit(f"no such file: {a.vignette_free}")
+    run_ = lambda k: k in tasks_on and want(k)
+    tasks_on = {"render_scan", "loop_scan", "frame_scan", "cut_strips", "motion", "halo"}
+    if has_audio:
+        tasks_on |= {"audio", "music"}
+    if has_src:
+        tasks_on |= {"lead_in", "reframe"}
+    if shots or meta:
+        tasks_on.add("title")
+    sectioned = nsec > 1 and dur >= 2 * MIN_SECTION
+    nframes = int(round(dur * fps))
+
+    T, T_LOCK = {}, __import__("threading").Lock()
+
+    def tm(name, fn, *args, **kw):
+        """run fn and record when it started and ended (qa_gate.json "timing": wall from the first start to the last
+        end of every piece of a check, and the summed busy time of its pieces)"""
+        s = time.time()
+        try:
+            return fn(*args, **kw)
+        finally:
+            e = time.time()
+            with T_LOCK:
+                r = T.setdefault(name, [s, e, 0.0])
+                r[0], r[1], r[2] = min(r[0], s), max(r[1], e), r[2] + e - s
 
     rows, errors, own_cuts, data = [], {}, None, None
-    print(f"qa_gate: {video.name}  {w}x{h}  {fps:g} fps  {dur:.1f} s   running: {', '.join(tasks) or '-'}"
-          f"{' + own pass' if 'own' not in skip else ''}", flush=True)
-    with ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-        futs = {name: ex.submit(fn) for name, fn in tasks.items()}
-        if "own" not in skip:
+    key = cache_key(designed, w, h, fps) if (sectioned and shots and not a.no_cache) else None
+    old = load_cache(out / "cache", key) if key else None
+    print(f"qa_gate: {video.name}  {w}x{h}  {fps:g} fps  {dur:.1f} s   running: "
+          f"{', '.join(sorted(k for k in tasks_on if want(k))) or '-'}{' + own pass' if want('own') else ''}   "
+          f"({jobs} jobs, {nsec if sectioned else 1} section(s), decode {'GPU ' + hw if hw else 'CPU'}"
+          f"{', cache ' + ('found' if old else 'empty') if key else ''})", flush=True)
+
+    global SLOTS
+    SLOTS = __import__("threading").BoundedSemaphore(jobs)  # at most `jobs` decoders at once, all checks together
+    pool = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init) if sectioned else None
+    io = ThreadPoolExecutor(max_workers=jobs)                  # the scanner subprocesses
+    side = ThreadPoolExecutor(max_workers=24)                  # the coordinators (they wait on io / pool)
+    inner = max(2, jobs // 2)                                  # threads of the per-shot / per-line checks
+    futs, feats_f = {}, None
+    try:
+        # the stems' loudness, read at once (music_check reads them one after the other)
+        if want("music") and has_audio and a.voice and a.music:
+            for p_ in (a.voice, a.music, a.sfx):
+                if p_:
+                    _LOUD[str(p_)] = side.submit(tm, "loudness " + Path(p_).stem, held(_loudness_series), p_)
+        if want("own"):
+            feats_f = side.submit(tm, "own_decode", own_features, video, fps, nframes, pool, jobs, hw, a.vignette_free)
+        # which shots to scan: all, or (with a cache from the last run) the changed ones and their neighbours
+        scan_ids, reuse, fps_now = None, {}, None
+        if old and feats_f is not None:                       # the fingerprints decide what to scan: wait for them
             try:
-                r, data = own_pass(video, fps, designed, a.vignette_free)
+                fps_now = fingerprints(feats_f.result()["smalls"], shots, fps)
+            except Exception:                                   # noqa: BLE001  (the own pass reports its own crash)
+                fps_now = None
+            if fps_now:
+                scan_ids, reuse = cache_plan(shots, fps_now, old)
+        todo = shots if scan_ids is None else [s for s in shots if s.get("id") in scan_ids]
+        if sectioned:
+            if scan_ids is None:
+                spans = [(0.0, dur)]
+            else:                                               # runs of shots to scan
+                spans = []
+                for s in todo:
+                    if spans and abs(spans[-1][1] - s["start"]) < 1e-3:
+                        spans[-1] = (spans[-1][0], s["end"])
+                    else:
+                        spans.append((s["start"], s["end"]))
+                if spans and abs(spans[-1][1] - shots[-1]["end"]) < 1e-3:
+                    spans[-1] = (spans[-1][0], dur)
+            kfs = keyframes(video)
+            starts = [s["start"] for s in shots] if shots else kfs
+            cores = plan_sections(spans, starts, nsec, fps) if spans else []
+            secs = []
+            if cores and (run_("frame_scan") or run_("loop_scan") or run_("render_scan")):
+                secs = tm("cut_sections", make_sections, video, cores, dur, fps, kfs, out / "_sections")
+            elif run_("render_scan"):                           # nothing to scan: the project's source check alone
+                secs_src = tm("cut_sections", make_sections, video, [(0.0, min(dur, 1.0))], dur, fps, kfs,
+                              out / "_sections")
+                futs["render_src"] = io.submit(tm, "render_scan", held(sec_render_scan), secs_src[0], out, project)
+            for s in secs:                                      # the longest first: frame_scan is pure Python
+                if run_("frame_scan"):
+                    futs[("frame", s["i"])] = io.submit(tm, "frame_scan", held(sec_frame_scan), s, designed_file)
+            if run_("motion") and cores:
+                msecs = [{"i": i, "core": c} for i, c in enumerate(cores)]
+                futs["motion"] = side.submit(tm, "motion", motion_parallel, video, a.timeline, msecs, out, pool, dur)
+            for s in secs:
+                if run_("loop_scan"):
+                    futs[("loop", s["i"])] = io.submit(tm, "loop_scan", held(sec_loop_scan), s)
+                if run_("render_scan"):
+                    futs[("render", s["i"])] = io.submit(tm, "render_scan", held(sec_render_scan), s, out,
+                                                         project if s["i"] == 0 else None)
+            if run_("halo") and cores:
+                hsecs = [{"i": i, "core": c} for i, c in enumerate(cores)]
+                futs["halo"] = side.submit(tm, "halo", halo_parallel, video, a.timeline, hsecs, out, pool, dur)
+        else:
+            if run_("render_scan"):
+                futs["render_whole"] = io.submit(tm, "render_scan", held(scan_render), video, out, project)
+            if run_("loop_scan"):
+                futs["loop_whole"] = io.submit(tm, "loop_scan", held(scan_loops), video, out)
+            if run_("frame_scan"):
+                futs["frame_whole"] = io.submit(tm, "frame_scan", held(scan_frames), video, out, designed_file)
+            if run_("motion"):
+                futs["motion"] = side.submit(tm, "motion", held(motion_rows), video, a.timeline, out)
+            if run_("halo"):
+                futs["halo"] = side.submit(tm, "halo", held(halo_rows), video, a.timeline, out)
+        if run_("cut_strips"):
+            futs["cut_strips"] = side.submit(tm, "cut_strips", held(scan_strips), video, out)
+        if run_("audio"):
+            futs["audio"] = side.submit(tm, "audio", held(audio_pass), video, dur, meta.get("chapters"))
+        if run_("music"):
+            futs["music"] = side.submit(tm, "music", music_check, video, a.voice, a.music, meta.get("chapters"), sfx=a.sfx)
+        if run_("lead_in") and any(s.get("src") for s in todo):
+            futs["lead_in"] = side.submit(tm, "lead_in", held(lead_in_check), video, todo, inner)
+        if run_("reframe") and any(s.get("src") for s in todo):
+            futs["reframe"] = side.submit(tm, "reframe", held(reframe_rows), video, todo, inner)
+        if run_("title"):
+            futs["title"] = side.submit(tm, "title_readability", held(title_scan), video, shots, out, inner,
+                                        None if scan_ids is None else scan_ids)
+
+        # the own pass (its decode ran in parallel above)
+        if want("own"):
+            try:
+                feats = feats_f.result()
+                if key and fps_now is None:
+                    fps_now = fingerprints(feats["smalls"], shots, fps)
+                r, data = tm("own_pass", own_pass, video, fps, designed, a.vignette_free, feats)
+                del feats
                 rows += r
                 own_cuts = len(data["cuts"])
                 if "plan" not in skip:
-                    rows += cut_plan_checks(data, fps, shots, meta, designed)
+                    rows += tm("cut_plan", cut_plan_checks, data, fps, shots, meta, designed)
                 if "stutter" not in skip:
                     rows += stutter_check(data, fps, shots, video)
-            except Exception as e:                                  # noqa: BLE001
+            except Exception as e:                              # noqa: BLE001
                 errors["own"] = repr(e)
                 data = None
-        for name, f in futs.items():
+
+        def get(name):
             try:
-                rows += f.result()
-            except Exception as e:                                  # noqa: BLE001
-                errors[name] = repr(e)
+                return futs[name].result()
+            except Exception as e:                              # noqa: BLE001
+                errors[name if isinstance(name, str) else f"{name[0]}_scan s{name[1]:02d}"] = repr(e)
+                return None
+
+        results = {k: {} for k in CACHED}                       # per shot, for the cache
+        cached = (lambda kind: cached_payloads(old, reuse, kind)) if reuse else (lambda kind: {})
+        # whole-film scanners, sectioned: merged, plus the reused shots' hits
+        if sectioned:
+            if run_("frame_scan"):
+                parts = [(s, j) for s in secs if (j := get(("frame", s["i"]))) is not None]
+                m = merge_frame_scan(parts, fps)
+                for sid, pay in cached("frame").items():
+                    for k_, v_ in pay.items():
+                        m.setdefault(k_, []).extend(v_)
+                for k_, v_ in m.items():
+                    if isinstance(v_, list):
+                        v_.sort(key=_t_of)
+                        for sid, xs in by_shot(v_, todo).items():
+                            results["frame"].setdefault(sid, {})[k_] = xs
+                for k_ in FRAME_SCAN_KEYS:
+                    m.setdefault(k_, [])
+                blk = {k_ for k_, v_ in FRAME_SCAN_KEYS.items() if v_[2]}
+                m["blocking"] = sum(len(v_) for k_, v_ in m.items() if k_ in blk and isinstance(v_, list)) + \
+                    m.get("other_blocking", 0)
+                (out / "frame_scan.json").write_text(json.dumps(m, indent=0, default=str), encoding="utf-8")
+                rows += frame_rows(m)
+            if run_("loop_scan"):
+                m = merge_loop_scan([(s, j) for s in secs if (j := get(("loop", s["i"]))) is not None])
+                for sid, pay in cached("loop").items():
+                    m["loops"] += pay.get("loops", [])
+                    m["freezes"] += pay.get("freezes", [])
+                m["loops"].sort(key=_t_of)
+                m["freezes"].sort(key=_t_of)
+                for k_ in ("loops", "freezes"):
+                    for sid, xs in by_shot(m[k_], todo).items():
+                        results["loop"].setdefault(sid, {})[k_] = xs
+                (out / "loop_scan.json").write_text(json.dumps(m, indent=0), encoding="utf-8")
+                rows += loop_rows(m)
+            if run_("render_scan"):
+                parts = [(s, j) for s in secs if (j := get(("render", s["i"]))) is not None]
+                if "render_src" in futs and (j := get("render_src")) is not None:
+                    parts.append(({"core": (0, 0), "off": 0.0}, {"gpu_filter": j.get("gpu_filter", [])}))
+                m = merge_render_scan(parts)
+                for sid, pay in cached("render").items():
+                    for k_ in ("flash", "shape", "frozen"):
+                        m[k_] += pay.get(k_, [])
+                for k_, when in (("flash", _t_of), ("shape", _t_of), ("frozen", lambda x: x["t1"])):
+                    m[k_].sort(key=when)
+                    for sid, xs in by_shot(m[k_], todo, when).items():
+                        results["render"].setdefault(sid, {})[k_] = xs
+                gb = [g for g in m["gpu_filter"] if g.get("sev") == "blocker"]
+                m["blockers"] = {"flash": len(m["flash"]), "shape": len(m["shape"]), "gpu-filter": len(gb)}
+                m["warnings"] = {"frozen": len(m["frozen"]), "filter-to-check": len(m["gpu_filter"]) - len(gb)}
+                (out / "render_scan").mkdir(parents=True, exist_ok=True)
+                (out / "render_scan" / "render_scan.json").write_text(json.dumps(m, indent=1, default=str), encoding="utf-8")
+                rows += render_rows(m)
+        else:
+            for name in ("render_whole", "loop_whole", "frame_whole"):
+                if name in futs and (r := get(name)) is not None:
+                    rows += r
+        # motion and halo: sectioned, their rows are made again from the raw hits of the merged JSON plus the
+        # reused shots' hits
+        for name, kind in (("motion", "motion"), ("halo", "halo")):
+            if name in futs:
+                r = get(name)
+                if r is None:
+                    continue
+            elif run_(name) and sectioned and reuse:            # nothing to scan: the reused hits alone
+                r = []
+            else:
+                continue
+            if sectioned and (a.timeline or kind == "motion"):
+                js = out / f"{name}_scan" / f"{name}_scan.json"
+                raw = json.loads(js.read_text(encoding="utf-8")) if name in futs and js.exists() else {}
+                hits_now = raw.get("hits", [])
+                for sid, xs in by_shot(hits_now, todo, lambda x: x.get("shot_start", x.get("t"))).items():
+                    results[kind][sid] = xs
+                allh = sorted(hits_now + [h for pay in cached(kind).values() for h in pay], key=lambda x: x["t"])
+                if kind == "motion":
+                    import motion_scan
+                    r = motion_scan.gate_rows(allh, bool(a.timeline))
+                else:
+                    import halo_scan
+                    notes = dict(raw.get("not_flagged", {}))
+                    if reuse:
+                        notes["shots reused from the last run"] = len(reuse)
+                    r = halo_scan.gate_rows(allh, len(halo_scan.events_from_timeline(a.timeline)), notes, True)
+            rows += r
+        for name, kind in (("lead_in", "lead"), ("reframe", "reframe")):
+            r = get(name) if name in futs else ([dict(check=name, gate="14" if name == "lead_in" else "10",
+                                                      source="qa_gate" if name == "lead_in" else "reframe_check",
+                                                      count=0, blocker=False, hits=[])] if run_(name) and reuse else None)
+            if r is None:
+                continue
+            for sid, xs in by_shot(r[0]["hits"], todo).items():
+                results[kind][sid] = xs
+            extra = [h for pay in cached(kind).values() for h in pay]
+            if extra:
+                r[0]["hits"] = sorted(r[0]["hits"] + extra, key=lambda x: x["t"])
+                r[0]["count"] = len(r[0]["hits"])
+            rows += r
+        if run_("title"):
+            res = get("title") if "title" in futs else None
+            n_l, t_hits, rep = res if res else (0, [], out / "title_readability" / "report.json")
+            for sid, xs in by_shot(t_hits, todo).items():
+                results["title"][sid] = xs
+            extra = [h for pay in cached("title").values() for h in pay]
+            if res or extra or reuse:
+                if extra or (reuse and not res):
+                    import title_readability as tr_
+                    n_l = len(tr_.plan(shots)[0])
+                if n_l or t_hits or extra:
+                    rows += title_rows_from(n_l, sorted(t_hits + extra, key=lambda x: x["t"]), rep, strict=a.strict)
+        for name in ("cut_strips", "audio", "music"):
+            if name in futs and (r := get(name)) is not None:
+                rows += r
+        if key and fps_now and not errors:
+            try:
+                save_cache(out / "cache", key, shots, fps_now, results, old, reuse)
+            except Exception as e:                              # noqa: BLE001  (a run without a cache still counts)
+                print(f"qa_gate: cache not written ({e!r})", flush=True)
+    finally:
+        io.shutdown(wait=True)
+        side.shutdown(wait=True)
+        if pool:
+            pool.shutdown(wait=True)
     if "own" not in skip and "own" not in errors:
         rows = confirm_bands(rows)
     if data is not None:
@@ -1173,11 +2042,13 @@ def main():
         del data
     if shots or meta:
         rows += timeline_checks(shots, meta)
-        try:
-            import title_readability
-            rows += title_readability.check(video, shots, out)
-        except Exception as e:                                  # noqa: BLE001
-            errors["title_readability"] = repr(e)
+    if not a.strict:
+        rows = excuse_designed(rows, designed, fx_times(shots, meta))
+    if sectioned:
+        import shutil
+        shutil.rmtree(out / "_sections", ignore_errors=True)
+    scan_note = (f"{len(todo)} of {len(shots)} shots scanned, {len(reuse)} reused from the last run (OUT/cache)"
+                 if reuse else None)
 
     blockers = sum(r["count"] for r in rows if r["blocker"])
     for name, e in errors.items():
@@ -1210,6 +2081,13 @@ def main():
             print(f"  note {r['check']}: {r['note']}")
     for s in sorted(skip):
         print(f"  skipped: {s}")
+    if scan_note:
+        print(f"  cache: {scan_note}")
+    timing = {k: {"wall_s": round(v[1] - v[0], 1), "busy_s": round(v[2], 1), "from_s": round(v[0] - t_start, 1)}
+              for k, v in sorted(T.items(), key=lambda kv: kv[1][0])}
+    if timing:
+        print("  time per check (wall from start; busy = summed over its parallel pieces): " +
+              ", ".join(f"{k} {v['wall_s']:.0f} s" for k, v in sorted(timing.items(), key=lambda kv: -kv[1]["wall_s"])[:10]))
     print(f"\n{verdict}: {blockers} blocker hit(s){', ' + str(len(errors)) + ' crashed check(s)' if errors else ''}"
           f"   ({time.time() - t_start:.0f} s)   -> {out / 'qa_gate.json'}")
     print("Then the by-eye pass of references/editing-qa.md (cut sheets, shot sheet, device sheet, part starts, a listen).")
@@ -1217,7 +2095,8 @@ def main():
     (out / "qa_gate.json").write_text(json.dumps({
         "video": str(video), "fps": fps, "duration": dur, "verdict": verdict, "complete": not skip and not errors,
         "blockers": blockers, "skipped": sorted(skip), "errors": errors, "own_pass_cuts": own_cuts,
-        "timeline": a.timeline,
+        "timeline": a.timeline, "jobs": jobs, "sections": nsec if sectioned else 1, "hwdec": hw or "cpu",
+        "strict": a.strict, "cache": scan_note, "wall_s": round(time.time() - t_start, 1), "timing": timing,
         "not_measured": [r["check"] for r in rows if r.get("status") == "not measured"], "checks": rows}, indent=1, default=str), encoding="utf-8")
     sys.exit(1 if blockers or errors else 0)
 

@@ -227,4 +227,11 @@ def main():
 
 
 if __name__ == "__main__":
+    try:
+        import os as _os, sys as _sys
+        _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+        import priority as _prio
+        _prio.apply()
+    except Exception:  # noqa: BLE001
+        pass
     main()

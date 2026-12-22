@@ -1,4 +1,4 @@
-﻿"""Observable failure checks for pack jobs. Visual judgement still belongs to the reviewer."""
+"""Observable failure checks for pack jobs. Visual judgement still belongs to the reviewer."""
 import re
 import subprocess
 

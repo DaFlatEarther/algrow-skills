@@ -17,7 +17,7 @@ man = json.loads((FULL / d / "manifest.json").read_text(encoding="utf-8"))
 V = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 pp = FULL / "broll_lib" / "picks.json"
 # a later round (--dir broll_lib2) always ADDS to broll_lib/picks.json: without --merge it used to replace the file,
-# silently dropping every earlier round's picks (real-test 2026-12-13: 17 picked lines lost). --replace starts over.
+# silently dropping every earlier round's picks. --replace starts over.
 merge = ("--merge" in sys.argv or d != "broll_lib") and "--replace" not in sys.argv
 picks = json.loads(pp.read_text(encoding="utf-8")) if merge and pp.exists() else {}
 if merge and picks:

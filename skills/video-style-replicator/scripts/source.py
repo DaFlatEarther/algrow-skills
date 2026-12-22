@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-source.py - the sourcing front door (SKILL.md step 5): library-first footage, real material, stock, checks, the pick.
+source.py - the sourcing front door (steps/3-source.md): library-first footage, real material, stock, checks, the pick.
 
     python source.py library  TOPICS.json --out work/<slug>/library      topic searches -> whole videos, indexed as they land
     python source.py cut      [--index]                                 cut every footage shot from the library (clean windows)

@@ -824,7 +824,11 @@ def transcribe(path, model_size, outdir, cuts, duration):
     (outdir / "transcript.json").write_text(json.dumps({"language": info.language, "segments": segments},
                                                        ensure_ascii=False, indent=1), encoding="utf-8")
     speech = sum(s["e"] - s["s"] for s in segments)
+    timed = [w for w in words if w["s"] is not None and w["e"] is not None]
+    holes = [(b["s"] - a["e"]) for a, b in zip(timed, timed[1:]) if b["s"] - a["e"] > .12]
     res = {"language": info.language, "words": len(words),
+           "pause_pct": r3(100 * sum(holes) / max(.1, timed[-1]["e"] - timed[0]["s"])) if len(timed) > 1 else None,
+           "pause_median_s": r3(np.median(holes)) if holes else None,
            "wpm_overall": r3(len(words) / duration * 60) if duration else None,
            "wpm_while_speaking": r3(len(words) / speech * 60) if speech else None,
            "avg_sentence_words": r3(np.mean([len(s["words"]) for s in segments])) if segments else None,
@@ -938,7 +942,7 @@ def main():
             sys.exit("faster-whisper is needed for a voice-over's word timings (pip install faster-whisper)")
         (out / "analysis.json").write_text(json.dumps({"video": str(path), "meta": meta, "transcript": res},
                                                       ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"  {res['words']} words, {res['wpm_overall']} wpm -> {out / 'transcript.json'}")
+        print(f"  {res['words']} words, {res['wpm_overall']} wpm, pauses {res['pause_pct']} % of the time (median {res['pause_median_s']} s) -> {out / 'transcript.json'}")
         return
     fps, dur = meta["fps"], meta["duration"]
     print(f"[1/5] {path.name}: {meta['width']}x{meta['height']} {fps}fps {dur:.1f}s")

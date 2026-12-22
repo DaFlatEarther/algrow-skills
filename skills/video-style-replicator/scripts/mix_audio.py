@@ -36,6 +36,8 @@ mix     music: each --music FILE[@START] plays from START (film s, default 0; th
         (cos^2), then --black s of silence: the same numbers as finish_film.py's picture fade.
         master: normalised to --target LUFS integrated (default -16: set it to the reference's measured loudness)
         with a 4x-oversampled true-peak limiter at --tp dBTP; 48 kHz stereo 24-bit, exactly the film's length.
+        The limiter only catches stray peaks: when it would act on more than --max-limited (2 %) of the samples, the
+        gain into it is lowered in 0.5 dB steps (at most --max-drop 3 dB under --target) and the report says so.
         --stems DIR writes voice.wav, music_ducked.wav and sfx.wav with the master's gain, for
         qa_gate.py --voice / --music.
 report  integrated loudness, true peak, short-term loudness per chapter / 30 s section, and with stems the
@@ -371,6 +373,10 @@ def cmd_mix(a):
         L_mu_sp = lufs(music[sp]) if sp.any() else lufs(music)
         L_vo_sp = lufs(vo[sp]) if sp.any() else L_vo
         music *= 10 ** (((L_vo_sp - a.under) - L_mu_sp) / 20)              # exactly --under dB under the voice
+        said = np.flatnonzero(np.abs(vo) > 0.01)
+        if a.end_lift and len(said):                                     # the last word is over: the music carries the ending
+            up = np.clip((np.arange(n) - said[-1] - 0.05 * SR) / (0.9 * SR), 0, 1)
+            music *= (10 ** (a.end_lift * (1 - np.cos(np.pi * up)) / 2 / 20))[:, None]
     # ---- effects: each hit's loudest 400 ms set relative to the voice
     fx = np.zeros(n)
     placed, missing = 0, set()
@@ -412,18 +418,30 @@ def cmd_mix(a):
     env[f1:] = 0.0
     vo_e, fx_e, mu_e = vo * env, fx * env, music * env[:, None]
     mix = mu_e + (vo_e + fx_e)[:, None]
-    g_total, limited = 1.0, 0.0
-    for _ in range(3):
-        g = 10 ** ((a.target - lufs(mix)) / 20)
+    # the limiter only catches stray peaks: if it would work on more than --max-limited of the samples, the gain into
+    # it is lowered (0.5 dB steps, at most --max-drop dB under --target) instead of squashing the voice
+    pre = mix.copy()
+    target = a.target
+    while True:
+        mix, g_total, limited = pre.copy(), 1.0, 0.0
+        for _ in range(3):
+            g = 10 ** ((target - lufs(mix)) / 20)
+            mix *= g
+            g_total *= g
+            mix, frac = limit(mix, a.tp - 0.3)
+            limited = max(limited, frac)
+        g = 10 ** ((target - lufs(mix)) / 20)
         mix *= g
         g_total *= g
-        mix, frac = limit(mix, a.tp - 0.3)
-        limited = max(limited, frac)
-    g = 10 ** ((a.target - lufs(mix)) / 20)
-    mix *= g
-    g_total *= g
-    if true_peak(mix) > a.tp - 0.1:
-        mix, frac = limit(mix, a.tp - 0.3)
+        if true_peak(mix) > a.tp - 0.1:
+            mix, frac = limit(mix, a.tp - 0.3)
+            limited = max(limited, frac)
+        if limited <= a.max_limited or target <= a.target - a.max_drop + 1e-6:
+            break
+        target -= 0.5
+    if target < a.target:
+        print(f"master: {a.target:.1f} LUFS needed the limiter on too many samples; delivered at {target:.1f} LUFS "
+              f"(limiter on {limited * 100:.2f} %)")
     recorded_audio.ensure_used(sources,used)
     if missing:
         sys.exit(f"missing recorded effects: {sorted(missing)}")
@@ -502,6 +520,7 @@ def main():
     m.add_argument("--music", action="append", help="FILE or FILE@START (film s); repeat for one track per act")
     m.add_argument("--under", type=float, default=19.0, help="music dB under the voice while it speaks")
     m.add_argument("--gap-lift", type=float, default=5.0, help="music dB higher in the pauses")
+    m.add_argument("--end-lift", type=float, default=7.0, help="music dB higher after the last word, over the ending")
     m.add_argument("--dip", type=float, default=0.0, help="dB taken out of 1-4 kHz under speech")
     m.add_argument("--xfade", type=float, default=1.5)
     m.add_argument("--cues")
@@ -514,6 +533,8 @@ def main():
     m.add_argument("--black", type=float, default=1.0)
     m.add_argument("--target", type=float, default=-16.0)
     m.add_argument("--tp", type=float, default=-1.0)
+    m.add_argument("--max-limited", type=float, default=0.02, help="largest share of samples the limiter may touch (default 2 %%)")
+    m.add_argument("--max-drop", type=float, default=3.0, help="how far under --target the master may go to respect --max-limited")
     m.add_argument("--stems")
     r = sub.add_parser("report")
     r.add_argument("file")

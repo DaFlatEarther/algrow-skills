@@ -1,32 +1,37 @@
 # Requirements
 
-## Needed
-- Python 3.10 or newer
-- `ffmpeg` and `ffprobe` on PATH
-- The Python packages in `scripts/requirements.txt`:
+`python scripts/doctor.py` prints OK or MISSING for each of these.
 
-```bash
-pip install -r scripts/requirements.txt
-python scripts/doctor.py        # prints OK / MISSING for every tool
-```
+## Always
 
-## Needed for some paths
-- **HyperFrames** (`npm i -g hyperframes`, Node.js) to build the edit as HTML (graphics, cards, camera moves) and for the pre-render code audit (`qa_gate.py audit` drives its headless Chrome). The ffmpeg-only path does not need it.
-- **yt-dlp** (in `requirements.txt`; keep it current) for reference links and YouTube b-roll. Its fallback lookup wants `deno` or `node` on PATH.
+- Python 3.10 or newer, with `pip install -r scripts/requirements.txt`
+- `ffmpeg` and `ffprobe` on PATH (ffmpeg 8 is recommended)
+- Node.js 22 or newer, for the HyperFrames CLI: `npx hyperframes@0.8.162` installs it at first use. The scripts are tested with that
+  version and GSAP 3.14.2. Only route A (ffmpeg) works without it.
+- Page and document captures: `pip install playwright pymupdf`, then `playwright install chromium` (`doctor.py` does not
+  check these two)
+- `yt-dlp`, included in the requirements, for reference links and subject footage. Keep it current. Its fallback needs
+  `deno` or `node`.
+
+## Recommended
+
+| Package | What it adds |
+|---|---|
+| `faster-whisper` (with `av<17`) | word timings of the narration; without it, bring a transcript with word times |
+| `torch`, `transformers`, `sentencepiece`, `protobuf` | the check that a clip shows its subject, and the grouping of the inventory (SigLIP, about 800 MB, downloaded once; a processor is enough) |
+| a graphics card | much faster stills and renders |
 
 ## Optional
-| package | what it adds |
+
+| Package or tool | What it adds |
 |---|---|
-| `faster-whisper` (with `av<17`) | transcripts, word timings, words per minute (a GPU without its CUDA libraries falls back to the CPU) |
-| `torch` `transformers` `sentencepiece` `protobuf` | the b-roll subject check and the builder's same-subject dissolves (SigLIP, about 800 MB, downloaded once; CPU is fine; without it the builder falls back to OpenCV feature matches) |
-| `psutil` | keeps the channel reap and device clips on 4 cores (priority itself needs nothing) |
-| `demucs` | voice / effects separation for `analyze.py sound --stems` (slow on CPU) |
-| `cairosvg` | SVG logos to PNG in `source.py real` (else inkscape or rsvg-convert) |
+| `psutil` | keeps analysis and device clips on 4 cores |
+| `demucs` | separates voice and effects (`analyze.py sound --stems`), slow on a processor |
+| `cairosvg`, Inkscape or `rsvg-convert` | SVG logos to PNG |
+| a RunPod account, an SSH key and `pod-dev.mjs` | rendering on a rented GPU ([render hosts](references/render-hosts.md)) |
+| `NARA_API_KEY` (free) | direct search of the US National Archives |
 
+No other account or key is needed. Cookies and logins are never used. Proxies are optional
+([YouTube access](references/youtube-access.md)).
 
-## Priority
-Every entry point runs itself and the programs it starts below normal priority, with Windows efficiency-mode throttling
-off (no package needed; a no-op where the OS has no such setting). `VSR_PRIORITY=idle|below|normal` changes it.
-
-## Accounts and keys
-None. No cookies, logins or paid APIs. Proxies are optional (`BROLL_PROXIES` or `BROLL_PROXIES_FILE`) and only add YouTube lanes.
+Scripts run themselves, and the programs they start, below normal priority: `VSR_PRIORITY=idle|below|normal`.

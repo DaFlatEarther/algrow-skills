@@ -1,4 +1,6 @@
-# STYLE: <channel or video name>
+<!-- Open this in step 1: copy it to style/STYLE.md and fill every section. Numbers, not adjectives: "median shot 2.1 s
+(p10 0.9, p90 3.8), 28.6 cuts/min, 41 in the first 20 s", not "fast-paced". Delete this comment. -->
+# STYLE: <the style's own name, not the channel's>
 
 References analysed: <ids, lengths>. Merged: <yes / no>.
 Every number below comes from analysis.json / merged.json. Every device was seen on frames.
@@ -42,7 +44,7 @@ Every number below comes from analysis.json / merged.json. Every device was seen
 - Outline width (px at 1080p):
 - Head / body height ratio:
 - Eye size (share of head height), pupils, highlights:
-- Measure with `scripts/analyze.py character` (planned; until then `analyze.py zoom` on 3 characters and count pixels)
+- Measured with `analyze.py character`
 
 ## 5. Look
 - Brightness <n>, saturation <n>, contrast <n>, warmth <n>
@@ -61,9 +63,8 @@ Captions: words per card <n>, active-word colour <hex>, position <% from top>, e
 render_edl.py captions command that matches:
 
 ## 7. Devices
-| # | device | count / rate | trigger | enter / hold / exit (frames) | easing | position, size | colours | sound | how to rebuild (tier) |
-|---|---|---|---|---|---|---|---|---|---|
-| D1 | | | | | | | | | |
+One `### D07` section per device (its id in `style.json`), with: rate, trigger, needs, not when; enter / hold / exit in
+frames and easing; position and size; colours; sound; how it is rebuilt (tier).
 
 ## 8. Transitions
 - Hard cuts <%>. Others with count and length in frames:
@@ -80,7 +81,7 @@ render_edl.py captions command that matches:
 - Section structure:
 - Words per minute <n>, sentence length <n words>
 
-## 11. Feasibility (fill from references/feasibility.md, show the user BEFORE building)
+## 11. Feasibility (told to the user before building)
 | element | tier | will match / close substitute (which) / not possible with current tools |
 |---|---|---|
 

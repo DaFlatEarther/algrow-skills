@@ -2,6 +2,10 @@
 usage: python qa_gate.py cut-strips final.mp4 OUT_DIR"""
 import sys, subprocess, numpy as np, pathlib
 from PIL import Image, ImageDraw
+try:
+    import os as _os; sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import priority as _prio; _prio.apply()
+except Exception:  # noqa: BLE001
+    pass
 V, OUT = sys.argv[1], pathlib.Path(sys.argv[2]); OUT.mkdir(parents=True, exist_ok=True)
 W, H = 192, 108
 p = subprocess.Popen(["ffmpeg","-v","error","-i",V,"-vf",f"scale={W}:{H},format=rgb24","-f","rawvideo","-"],stdout=subprocess.PIPE)

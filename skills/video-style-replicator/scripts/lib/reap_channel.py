@@ -60,7 +60,7 @@ A style is what REPEATS across a channel's videos, so the skill studies several 
 
 Output folder: picks.json, windows/<id>_<k>.mp4, windows.json, subs/, meta/, analysis/, devices/, style/, sweep/, inventory/, hd/.
 Then read style/CHANNEL_STYLE.md and REPORT.md, view every montage and sheet, zoom on each device (analyze.py seq /
-zoom), write style/BREAKDOWN.md by eye, and build the HyperFrames style pack (SKILL.md step 2a, references/channel-reap.md).
+zoom), write style/BREAKDOWN.md by eye, and build the HyperFrames style pack (steps/1-pack.md, references/channel-reap.md).
 
 YouTube: about 1200 requests in 27 min from one home IP passed once, and the IP was flagged about an hour later. A
 6-video reap is ~60-120 requests. Run ONE reap at a time; after a bot check, wait about an hour (source.py yt remembers it).

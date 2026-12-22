@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""motion_check.py - what stills hide: things that are wrong only at the moment they arrive, or at a scene's end.
+Run it on every render, previews included, BEFORE anybody sees the clip.
+
+  motion_check.py FILM.mp4 --project PROJECT --scenes scenes.json [--words words.json] --out review/motion [--only S02,S05]
+
+It writes MOTION.md (measured faults, exit 1 when there are any) and one sheet per scene, `<scene>_NN.jpg`: a row per event
+(something arrives, a box is drawn, a scene ends) with the frames 0.1 s before and 0.1 / 0.3 / 0.6 / 1.1 s after it. LOOK AT
+EVERY SHEET: the measures catch these faults, your eyes catch the rest.
+
+  strip-overflow   text wider or taller than the dark strip / card / pill painted behind it
+  box-early        a pointing box starts while its target is not there yet, or the target changes under it
+  box-uneven       a pointing box with clearly different margins on its sides
+  box-off-frame    part of a pointing box is outside the picture while it is held
+  abrupt-end       before a chapter card the picture stops on the last word or drops to black at once, instead of sinking
+                   away under the card
+  ground-shift     the dark ground gets darker or lighter for a moment and comes back (a blur filter without
+                   color-interpolation-filters="sRGB", a glow or a grade that switches on during a move)
+  black-level      a dark scene or card that stands on a lighter black than the rest of the film
+  zoom-yoyo        the camera pushes in and pulls out again (or the reverse) without a hold between the two
+
+scenes.json (or the project's shots.json): {"scenes": [{"id", "f0", "f1", "text"}]} in frames; an empty text = a silent card. Compositions made with
+scenekit.py carry their own list of events; for any other, events are the jumps found in the picture.
+"""
+import argparse, json, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import cv2, numpy as np
+
+FPS, W, H = 10, 640, 360
+OFFS = (-.1, .1, .3, .6, 1.1)
+PAGE = r"""
+()=>{const seen=[];const px=v=>{const m=(v||'').match(/rgba?\(([^)]+)\)/);if(!m)return 0;const p=m[1].split(',').map(Number);return p.length>3?p[3]:1};
+ const st=document.createElement('style');st.textContent='*{transform:none!important;perspective:none!important;filter:none!important}.k{display:inline-block!important}';document.head.appendChild(st);
+ const root=document.getElementById('root').getBoundingClientRect();
+ const w=document.createTreeWalker(document.getElementById('root'),NodeFilter.SHOW_TEXT);const done=new Map();
+ while(w.nextNode()){const n=w.currentNode;if(!n.textContent.trim()||['STYLE','SCRIPT'].includes(n.parentElement.tagName))continue;
+  const r=document.createRange();r.selectNodeContents(n);const b=r.getBoundingClientRect();if(b.width<2)continue;
+  let e=n.parentElement,p=null;while(e&&e.id!=='root'){const c=getComputedStyle(e);if(px(c.backgroundColor)>.2){p=e;break}
+   const s=[...e.children].find(k=>{const q=getComputedStyle(k);return q.position==='absolute'&&!k.textContent.trim()&&px(q.backgroundColor)>.2&&k.getBoundingClientRect().height>=b.height*.7});if(s){p=s;break}
+   e=e.parentElement}
+  if(!p)continue;const q=p.getBoundingClientRect();if(q.width>=1500&&q.height>=700)continue;
+  const o=done.get(p)||{l:1e9,t:1e9,r:-1e9,b:-1e9,txt:'',q:[q.left,q.top,q.right,q.bottom]};
+  o.l=Math.min(o.l,b.left);o.t=Math.min(o.t,b.top);o.r=Math.max(o.r,b.right);o.b=Math.max(o.b,b.bottom);o.txt+=n.textContent;done.set(p,o)}
+ st.remove();return [...done.values()]}"""
+BOXES = r"""
+()=>[...document.querySelectorAll('#root svg path')].filter(p=>/z\s*$/i.test(p.getAttribute('d')||'')&&getComputedStyle(p).fill==='none'&&p.hasAttribute('pathLength')).map((p,i)=>{
+ let o=1,e=p;while(e&&e.id!=='root'){const c=getComputedStyle(e);if(c.visibility==='hidden')o=0;o*=+c.opacity;e=e.parentElement}
+ const r=p.getBoundingClientRect(),d=parseFloat(getComputedStyle(p).strokeDashoffset)||0;return {i,o,d,b:[r.left,r.top,r.right,r.bottom]}})"""
+
+
+def probe(project, sc, only):
+    """layout and box positions, straight from the scene's own page"""
+    from playwright.sync_api import sync_playwright
+    out = {}
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel="chrome"); pg = b.new_page(viewport=dict(width=1920, height=1080))
+        tmp = project / "_motion_probe.html"
+        for s in sc:
+            f = project / "compositions" / f"{s['id']}.html"
+            if (only and s["id"] not in only) or not f.exists(): continue
+            doc = f.read_text(encoding="utf-8"); m = re.search(r"<template[^>]*>(.*)</template>", doc, re.S); body = m.group(1) if m else doc
+            css = '<link rel="stylesheet" href="theme.css">' if (project / "theme.css").exists() else ""
+            tmp.write_text(f'<!doctype html><meta charset="utf-8">{css}<style>body{{margin:0;background:#000}}</style><script src="assets/gsap.min.js"></script>'
+                           f'<div id="root" style="position:relative;width:1920px;height:1080px;overflow:hidden">{body}</div>', encoding="utf-8")
+            pg.goto(tmp.resolve().as_uri(), wait_until="load"); pg.evaluate("document.fonts.ready")
+            d = (s["f1"] - s["f0"]) / 30; tr = []
+            for k in range(int(d * FPS)):
+                pg.evaluate(f"()=>{{const T=window.__timelines&&window.__timelines['{s['id']}'];if(T)T.time({k / FPS})}}")
+                tr.append(pg.evaluate(BOXES))
+            ev = []
+            m = re.search(r"\bE=(\[.*?\]),G=(\[.*?\]),DUR=", doc, re.S)
+            if m:
+                ev = [(e["on"], "in " + e["n"]) for e in json.loads(m.group(1))] + [(e["off"], "out " + e["n"]) for e in json.loads(m.group(1)) if e.get("off")]
+                ev += [(g["on"], g["k"] + " " + g["n"]) for g in json.loads(m.group(2))]
+            m = re.search(r"\bCAM=(\[\[.*?\]\]),E=", doc, re.S); cam = json.loads(m.group(1)) if m else []
+            out[s["id"]] = dict(cam=cam, strips=pg.evaluate(PAGE), boxes=tr, events=sorted(ev))
+        b.close(); tmp.unlink(missing_ok=True)
+    return out
+
+
+def grab(film, t0, t1):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{max(0, t0):.3f}", "-t", f"{t1 - max(0, t0):.3f}", "-i", str(film), "-an", "-vf",
+                        f"fps={FPS},scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+    return np.frombuffer(r, np.uint8).reshape(-1, H, W, 3)
+
+
+def inside(f, b, pad=.05):
+    x0, y0, x1, y1 = [v / 3 for v in b]; dx, dy = (x1 - x0) * pad + 2, (y1 - y0) * pad + 2
+    x0, y0, x1, y1 = int(max(0, x0 + dx)), int(max(0, y0 + dy)), int(min(W, x1 - dx)), int(min(H, y1 - dy))
+    return cv2.resize(cv2.cvtColor(f[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY), (48, 48)).astype(np.float32) if x1 - x0 > 6 and y1 - y0 > 4 else None
+
+
+def same(a, b):
+    """likeness of two small pictures: shape and level"""
+    d = float(np.abs(a - b).mean()); a, b = a - a.mean(), b - b.mean(); n = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    return (float((a * b).sum()) / n if n > 1 else 1.0), d
+
+
+def margins(film, t, b):
+    """px between a held box and what stands out inside it, on the full-size frame: left, top, right, bottom (None: busy ground)"""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(film), "-frames:v", "1", "-vf", "scale=1920:1080", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+    if len(r) != 1920 * 1080 * 3: return None
+    im = np.frombuffer(r, np.uint8).reshape(1080, 1920, 3).astype(int); x0, y0, x1, y1 = [int(v) for v in b]
+    if x0 < 12 or y0 < 12 or x1 > 1908 or y1 > 1068: return None
+    ring = np.concatenate([im[y0 - 12:y0 - 6, x0:x1].reshape(-1, 3), im[y1 + 6:y1 + 12, x0:x1].reshape(-1, 3), im[y0:y1, x0 - 12:x0 - 6].reshape(-1, 3), im[y0:y1, x1 + 6:x1 + 12].reshape(-1, 3)])
+    if ring.std(0).max() > 26: return None
+    c = im[y0 + 7:y1 - 6, x0 + 7:x1 - 6]; ink = np.abs(c - np.median(ring, 0)).max(2) > 70
+    xs, ys = np.where(ink.mean(0) > .02)[0], np.where(ink.mean(1) > .02)[0]
+    return [xs[0] + 7, ys[0] + 7, c.shape[1] - xs[-1] + 6, c.shape[0] - ys[-1] + 6] if len(xs) and len(ys) else None
+
+
+BLACK = {}
+
+
+def scene(a, sc, k, P, words, T0):
+    s = sc[k]; t0, t1 = s["f0"] / 30 - T0, s["f1"] / 30 - T0; bad = []; p = P.get(s["id"], dict(cam=[], strips=[], boxes=[], events=[]))
+    tail = 1.2 if k + 1 < len(sc) else 0; F = grab(a.film, t0, t1 + tail); n = int((t1 - t0) * FPS)
+    add = lambda t, c, m: bad.append((round(t0 + t, 2), s["id"], c, m))
+    for o in p["strips"]:
+        q = o["q"]; over = [round(v) for v in (q[0] - o["l"], o["r"] - q[2]) if v > 3]
+        if over or o["t"] < q[1] - (o["b"] - o["t"]) * .35 or o["b"] > q[3] + (o["b"] - o["t"]) * .35:
+            add(0, "strip-overflow", f"'{o['txt'].strip()[:46]}' sticks out of the ground painted behind it by {over or 'height'} px")
+    for i in range(len(p["boxes"][0]) if p["boxes"] else 0):
+        vis = [j for j, fr in enumerate(p["boxes"]) if fr[i]["o"] > .3 and fr[i]["d"] < .999]
+        if not vis: continue
+        j0, j1 = vis[0], min(vis[-1], n - 1, len(F) - 1)
+        # the hold: until the camera leaves (box size or place changes fast) or the scene fades
+        js = min(j1, j0 + 9); ref = inside(F[js], p["boxes"][js][i]["b"]) if js < len(F) else None
+        if ref is not None:
+            low = []
+            for j in range(j0, js):
+                c = inside(F[j], p["boxes"][j][i]["b"])
+                if c is not None:
+                    r, d = same(c, ref)
+                    if r < .55 and d > 14: low.append(j)
+            if low and low[-1] - j0 >= 4: add(j0 / FPS, "box-early", f"the box starts at {j0 / FPS:.1f} s of the scene, its target is there and still only from {(low[-1] + 1) / FPS:.1f} s")
+        b = p["boxes"][js][i]["b"]
+        if b[0] < 0 or b[1] < 0 or b[2] > 1920 or b[3] > 1080: add(js / FPS, "box-off-frame", f"held box reaches {[round(v) for v in b]}")
+        m = margins(a.film, t0 + js / FPS, b)
+        if m:
+            for x, y, side in ((m[0], m[2], "left / right"), (m[1], m[3], "top / bottom")):
+                if abs(x - y) > max(9, .6 * min(x, y) + 6): add(js / FPS, "box-uneven", f"margins {side} {x} / {y} px")
+    for u, v, x in zip(p["cam"], p["cam"][1:], p["cam"][2:]):
+        i, o = v[4] / u[4], x[4] / v[4]
+        if (i > 1.1 and o < .9 or i < .9 and o > 1.1) and v[0] - u[0] < 3.2 and x[0] - v[0] < 1.6:
+            add(v[0], "zoom-yoyo", f"scale {u[4]:.2f} -> {v[4]:.2f} -> {x[4]:.2f} around {v[0]:.1f} s: one direction, or hold a second in between")
+    if n > 12 and len(F) > 8:                           # the black this scene stands on (None: a picture or a pale ground)
+        m = [np.bincount(f.max(2).ravel(), minlength=256) for f in F[4:n - 4:3]]; v = [int(b.argmax()) for b in m if b.argmax() <= 24 and b[max(0, b.argmax() - 1):b.argmax() + 2].sum() > .45 * W * H]
+        if len(v) > .5 * len(m): BLACK[s["id"]] = (t0, int(np.median(v)))
+    if n > 12:                                          # the ground: the most common dark value of each frame
+        G = F[2:n - 2].reshape(max(0, min(n, len(F)) - 4), -1, 3) if len(F) > 8 else np.zeros((0, 1, 3), np.uint8)
+        lum = [np.median(g[g.max(1) < 40], 0) if (g.max(1) < 40).mean() > .5 else None for g in G]
+        j = 1
+        while j < len(lum):
+            a0, b0 = lum[j - 1], lum[j]
+            if a0 is not None and b0 is not None and np.abs(b0 - a0).max() >= (2 if a0.max() <= 10 else 4):
+                back = next((q for q in range(j + 1, min(j + 16, len(lum))) if lum[q] is not None and np.abs(lum[q] - a0).max() <= 1), None)
+                if back and (back - j) / FPS > .15:
+                    add((j + 2) / FPS, "ground-shift", f"the dark ground goes from {a0.astype(int).tolist()} to {b0.astype(int).tolist()} (blue, green, red) and is back {(back - j) / FPS:.1f} s later"); j = back
+            j += 1
+    if s.get("text") and k + 1 < len(sc) and not sc[k + 1].get("text"):
+        c0 = sc[k + 1]["f0"] / 30 - T0 - t0; say = max([w["end"] for w in words if t0 <= w["start"] - T0 < t0 + c0] or [c0]) - T0 - t0
+        i0 = max(0, int((min(say, c0) - .5) * FPS)); L = F[i0:int((c0 + 2.6) * FPS), :, :, 1].astype(np.float32).reshape(-1, H, W)
+        L = np.concatenate([L[:, :H * 2 // 5], L[:, H * 3 // 5:]], 1).reshape(len(L), -1).mean(1); top, lo = float(L[:4].mean()), float(L.min()); q = (L - lo) / max(top - lo, .1)
+        hi = max([j for j in range(len(q)) if q[j] > .85], default=0); dn = next((j for j in range(hi, len(q)) if q[j] < .15), len(q))
+        j0 = int(c0 * FPS) - i0; B = np.concatenate([F[i0:, :H * 2 // 5], F[i0:, H * 3 // 5:]], 1)[:len(L)].astype(np.int16)     # the frame the card starts on
+        df = np.abs(np.diff(B, axis=0)).mean((1, 2, 3)); near = df[max(0, j0 - 2):j0 + 3]; calm = np.median(df[max(0, j0 - 9):j0 + 12])
+        if len(near) and near.max() > max(1.5, 6 * calm):
+            add(c0, "abrupt-end", f"the card is cut to: everything round it changes by {near.max():.1f} levels in one frame (usually {calm:.2f}). Is the card see-through?")
+        if (dn - hi) / FPS < .6 or i0 / FPS + hi / FPS < say - .05:
+            add(i0 / FPS + hi / FPS, "abrupt-end", f"the picture goes in {(dn - hi) / FPS:.1f} s, from {i0 / FPS + hi / FPS - say:+.1f} s after the last word")
+    ev = [(t, x) for t, x in p["events"] if -.05 <= t <= t1 - t0]
+    if not ev and len(F) > 3:
+        d = np.abs(np.diff(F[..., 1].astype(np.int16), axis=0)).reshape(len(F) - 1, -1).mean(1); thr = np.median(d) * 3 + 1.5
+        ev = [((j + 1) / FPS, "jump") for j in range(len(d)) if d[j] > thr and j / FPS < t1 - t0]
+    rows = []
+    for t, x in ev:
+        if rows and t - rows[-1][0] < .35: rows[-1][1].append(x)
+        else: rows.append([t, [x]])
+    rows.append([t1 - t0 - .75, ["scene end"]])
+    cw, ch = 384, 216
+    for q in range(0, len(rows), 6):
+        im = np.zeros((ch * len(rows[q:q + 6]), cw * 5, 3), np.uint8)
+        for y, (t, x) in enumerate(rows[q:q + 6]):
+            for c, o in enumerate(OFFS if x != ["scene end"] else (0, .25, .5, .75, 1.0)):
+                j = int(round((t + o) * FPS))
+                if 0 <= j < len(F): im[y * ch:(y + 1) * ch, c * cw:(c + 1) * cw] = cv2.resize(F[j], (cw, ch))
+                cv2.putText(im, f"{t0 + t + o:.1f}" + (f"  {s['id']} {', '.join(x)[:60]}" if c == 0 else ""), (c * cw + 5, y * ch + 14), 0, .42, (0, 255, 255), 1, cv2.LINE_AA)
+        cv2.imwrite(str(a.out / f"{s['id']}_{q // 6 + 1:02d}.jpg"), im, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    return bad
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("film", type=Path); ap.add_argument("--project", type=Path, required=True); ap.add_argument("--scenes", type=Path, required=True)
+    ap.add_argument("--words", type=Path); ap.add_argument("--out", type=Path, required=True); ap.add_argument("--only", default="")
+    ap.add_argument("--first", type=float, default=0, help="film second at which this file starts (a preview of one passage)")
+    a = ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True)
+    d = json.loads(a.scenes.read_text(encoding="utf-8")); sc = d.get("scenes") or [dict(id=x["id"], f0=x["start_f"], f1=x["end_f"], text=(x.get("meta") or {}).get("line", "")) for x in d["shots"]] if isinstance(d, dict) else d; only = set(filter(None, a.only.split(",")))
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(a.film)], capture_output=True, text=True).stdout)
+    sc = [s for s in sc if s["f0"] / 30 >= a.first - .02 and s["f0"] / 30 - a.first < dur - .2]
+    words = json.loads(a.words.read_text(encoding="utf-8")) if a.words else []; words = words.get("words", words) if isinstance(words, dict) else words
+    P = probe(a.project, sc, only); bad = []
+    with ThreadPoolExecutor(3) as ex:
+        for r in ex.map(lambda k: scene(a, sc, k, P, words, a.first), [k for k, s in enumerate(sc) if not only or s["id"] in only]): bad += r
+    lo = min((v for _, v in BLACK.values()), default=0)      # one black for the whole film
+    bad += [(round(t, 2), s, "black-level", f"this scene stands on black {v}, the film's black is {lo}: a lighter ground hides under it") for s, (t, v) in BLACK.items() if v > lo + 2]
+    bad.sort(); md = ["# Motion check", "", f"{a.film.name}: {len(bad)} measured faults. Look at every sheet in this folder as well.", "", "| time | scene | check | what |", "|---|---|---|---|"]
+    md += [f"| {int(t // 60)}:{t % 60:04.1f} | {s} | {c} | {m} |" for t, s, c, m in bad]
+    (a.out / "MOTION.md").write_text("\n".join(md) + "\n", encoding="utf-8"); print("\n".join(md[2:])); sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()

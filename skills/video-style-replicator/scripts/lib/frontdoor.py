@@ -5,12 +5,12 @@ Every entry point calls start() first: it applies the shared CPU priority (prior
 throttling off, inherited by every child) and, for a front door with sub-commands, runs the helper module of
 scripts/lib that the first argument names, exactly as `python lib/<module>.py ARGS` would (same argv, same exit code).
 
-    analyze.py   VIDEO --out DIR | <sub> ...   analysis of a reference (step 2)
-    source.py    <sub> ...                     sourcing (step 5)
-    compare.py   REF DRAFT | <sub> ...         style match (steps 7, 9)
-    reframe.py   <sub> ...                     framing of portrait / boxed / screen clips and pushes (steps 6, 7)
-    render_edl.py EDL | captions ...           route A assembly + caption files (step 6)
-    qa_gate.py   FILM | <sub> ...              every automatic check: pre-render audit, post-render gate (7, 9, 10)
+    analyze.py   VIDEO --out DIR | <sub> ...   analysis of a reference (step 1)
+    source.py    <sub> ...                     sourcing (step 3)
+    compare.py   REF DRAFT | <sub> ...         style match (steps 1, 5)
+    reframe.py   <sub> ...                     framing of portrait / boxed / screen clips and pushes (steps 3, 4)
+    render_edl.py EDL | captions ...           route A assembly + caption files (step 4)
+    qa_gate.py   FILM | <sub> ...              every automatic check: pre-render audit, post-render gate (step 5)
 """
 import ast
 import builtins

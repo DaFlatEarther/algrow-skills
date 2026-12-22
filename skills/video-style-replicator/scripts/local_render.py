@@ -1,0 +1,80 @@
+"""local_render.py - render a shot-book film on THIS machine, in parts that run side by side.
+
+    python local_render.py project --out project/renders [--parts 12] [--at-once 3] [--workers 3] [--only 2,5]
+
+First it asks origin_check.py (rule R20): placeholder text filling the frame stops it, nothing else does.
+The film is split at shot starts that no other shot lies over, so a card can light up over the end of the shot before it.
+A short or failed part is made again once. Writes OUT/part1.mp4 ... and project/parts.json for finish_film.py.
+Fewer --at-once leaves the PC usable. Measured on an RTX 4060, 2 min 44 s of film: 12 parts, 3 at once, 3 min 20 s.
+"""
+import argparse, json, os, re, shutil, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / "lib")]
+import origin_check, pod_side
+
+HF = "hyperframes@0.8.162"
+
+
+def frames(f):
+    o = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(f)],
+                       capture_output=True, text=True).stdout.strip().split(",")[0]
+    return int(o) if o.isdigit() else 0
+
+
+def link(src, dst):
+    """the part's folder: the project's files and folders, linked, with its own index.html"""
+    dst.mkdir(parents=True, exist_ok=True)
+    for x in src.iterdir():
+        t = dst / x.name
+        if x.name in ("renders", "parts", "index.html", "stills", "audit", "build", ".hyperframes") or t.exists():
+            continue
+        if x.is_dir() and os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(t), str(x.resolve())], capture_output=True, check=True)
+        elif x.is_dir():
+            t.symlink_to(x.resolve(), target_is_directory=True)
+        else:
+            shutil.copy2(x, t)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project"); ap.add_argument("--out", required=True); ap.add_argument("--parts", type=int, default=12)
+    ap.add_argument("--at-once", type=int, default=3); ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--only", default="", help="part numbers to make again"); ap.add_argument("--fps", type=int, default=30); ap.add_argument("--quality", default="looks")
+    a = ap.parse_args()
+    P, OUT = Path(a.project).resolve(), Path(a.out).resolve()
+    origin_check.require(P)
+    OUT.mkdir(parents=True, exist_ok=True)
+    idx = (P / "index.html").read_text(encoding="utf-8"); clips = []
+    total = round(float(re.search(r'id="stage"[^>]*data-duration="([\d.]+)"', idx).group(1)) * a.fps)
+    for m in pod_side.CLIP_RE.finditer(idx):
+        d = m.group(0); s = round(float(re.search(r'data-start="([\d.]+)"', d).group(1)) * a.fps)
+        clips.append((s, s + round(float(re.search(r'data-duration="([\d.]+)"', d).group(1)) * a.fps), d))
+    cut = pod_side.split_parts(clips, total, a.parts, total)
+    (P / "parts.json").write_text(json.dumps({"fps": a.fps, "total": total / a.fps, "parts": [
+        {"part": k, "t0": x / a.fps, "t1": y / a.fps, "dur": (y - x) / a.fps, "pre": 0} for k, (x, y) in enumerate(cut, 1)]}, indent=1), encoding="utf-8")
+    only = {int(x) for x in a.only.split(",") if x} or set(range(1, len(cut) + 1)); npx = shutil.which("npx"); T = time.time()
+
+    def one(k):
+        x, y = cut[k - 1]; d = OUT / "work" / f"p{k}"; link(P, d); out = OUT / f"part{k}.mp4"
+        (d / "index.html").write_text(pod_side.part_index(idx, clips, x, y, a.fps, x), encoding="utf-8")
+        for go in (1, 2):
+            t0 = time.time(); out.unlink(missing_ok=True)
+            with open(d / f"render{go}.log", "w", encoding="utf-8") as log:
+                rc = subprocess.run([npx, HF, "render", ".", "--fps", str(a.fps), "--quality", a.quality, "--workers", str(a.workers), "--gpu", "--browser-timeout", "180",
+                                     "--output", str(out), "--quiet"], cwd=d, stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PRODUCER_PAGE_NAVIGATION_TIMEOUT_MS="240000")).returncode
+            n = frames(out) if out.exists() else 0
+            print(f"part {k}: {n}/{y - x} frames, {time.time() - t0:.0f} s (exit {rc}, attempt {go})", flush=True)
+            if rc == 0 and abs(n - (y - x)) <= 2:
+                return True
+        return False
+
+    with ThreadPoolExecutor(a.at_once) as ex:
+        ok = list(ex.map(one, sorted(only)))
+    print(f"{sum(ok)} of {len(ok)} parts in {time.time() - T:.0f} s"); sys.exit(0 if all(ok) else 1)
+
+
+if __name__ == "__main__":
+    main()

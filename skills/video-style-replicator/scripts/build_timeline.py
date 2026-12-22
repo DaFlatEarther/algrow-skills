@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-build_timeline.py - the voice-over's word timings + plan.json -> one timed shot list (step 4 -> step 6).
+build_timeline.py - the voice-over's word timings + plan.json -> one timed shot list (steps/2-plan.md).
 
 Every shot is placed on the words it illustrates, so the picture changes with the phrase (gate row 16) and the voice
 chunks are stitched at the SAME offsets the mixer uses (no drift between the cuts and the voice).
@@ -20,7 +20,7 @@ Chunks (a voice-over delivered as one file per chapter or line, the usual TTS ca
   Each chunk's offset = the previous offset + the previous chunk's DECODED length + the gap. The offsets go to
   voice_layout.json, which `mix_audio.py voice` reads: the voice is placed at exactly the times the cuts were planned on.
 
-Plan (plan.json of SKILL.md step 4; a list or {"shots": [...]}), per shot, in film order:
+Plan (plan.json of steps/2-plan.md; a list or {"shots": [...]}), per shot, in film order:
   "id"         unique id
   "anchor"     the first words of the shot's line, matched IN ORDER in the transcript (default: the first 5 words of
                "line"); with chunks, "chapter": k limits the search to chunk k
@@ -36,7 +36,7 @@ Timing rules:
   - cut on the phrase: when the next anchored shot would start more than `linger` s after this shot's phrase ends
     (a pause), the cut moves to line_end + `cut_after` (unless "same_topic_next": true) - the picture never lingers
     on an idea that is over (qa_gate: linger);
-  - the last shot runs `tail` s past the last word: by default fade + black + 0.4 s, so the ending can fade 3-4 s to
+  - the last shot runs `tail` s past the last word: by default fade + black + 1.6 s: the picture holds, then fades to
     true black and hold about 1 s of black (finish_film.py / mix_audio.py use the same --fade / --black);
   - shots shorter than `min_shot` are reported (a text-free shot under 0.4 s reads as a stray frame).
 
@@ -138,7 +138,7 @@ def build(plan, words, fps=30.0, lead=0.06, linger=1.0, cut_after=0.5, card_afte
           black=1.0, min_shot=0.4):
     shots_in = plan["shots"] if isinstance(plan, dict) else plan
     if tail is None:
-        tail = fade + black + 0.4
+        tail = fade + black + 1.6           # 1.5 s of held picture after the last word (SKILL.md R14), then the fade
     total = round((words[-1]["end"] if words else 0.0) + tail, 3)
     fr = lambda x: round(round(x * fps) / fps, 4)
     shots, missing, pos = [], [], 0
@@ -226,7 +226,7 @@ def main():
     ap.add_argument("--linger", type=float, default=1.0, help="max picture time after a phrase ends (s)")
     ap.add_argument("--cut-after", type=float, default=0.5, help="where the cut moves to after a long pause (s past the phrase)")
     ap.add_argument("--card-after", type=float, default=0.25, help="a card in a pause starts this long after the last word")
-    ap.add_argument("--tail", type=float, help="s after the last word (default fade + black + 0.4)")
+    ap.add_argument("--tail", type=float, help="s after the last word (default fade + black + 1.6)")
     ap.add_argument("--fade", type=float, default=3.5, help="the ending's fade to black (s); same value for finish_film / mix_audio")
     ap.add_argument("--black", type=float, default=1.0, help="black held after the fade (s)")
     ap.add_argument("--min-shot", type=float, default=0.4)

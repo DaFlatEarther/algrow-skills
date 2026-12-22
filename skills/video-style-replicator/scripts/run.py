@@ -14,9 +14,9 @@ count. Nothing is trusted from memory or from a summary: delete a file and its s
 
 Jobs
   pack  a channel or video -> a reusable HyperFrames style pack: every recurring device rebuilt as a composition,
-        a rendered demo reel, two rounds of side-by-side comparison, the `analyze.py done` gate.
-  film  a reference + new content -> a finished video that passed the pre-render audit, the post-render gate and
-        the by-eye review.
+        a rendered proof reel, one review with one fix pass, the `analyze.py done` gate. Guide: steps/1-pack.md
+  film  a reference + new content -> a finished video that passed the check before the render, the gate and
+        the by-eye review. Guides: steps/2-plan.md to steps/6-deliver.md
 
 Paths (relative to --dir unless absolute; change them with `start --set key=path`): reap, style, build, project,
 audit, out, final, qa, review. `run.py status` prints them.
@@ -30,7 +30,8 @@ Evidence files the agent writes by hand (the script checks them, so they cannot 
   style/style.json      `type_roles` ({role: {font, weight, case, size_pct_h, colour, effect}}) + theme.css --font-<role>
   style/BREAKDOWN.md    one `### <device id>` section per device with its trigger, entrance and exit
   style/COMPARE.md      `## Round 1` and `## Round 2`, each naming every device id with a verdict (match / close /
-                        different). Final row: - id: match | seconds | scene | motion | delta (references/pack-fidelity.md)
+                        different). Round 1 = the review, Round 2 = after the one fix pass (steps/1-pack.md).
+                        Final row: - id: match | seconds | scene | motion | delta
   review/DISMISSED.md   one line per automatic flag judged false, with the image that was looked at:
                         `- halo 16.03: card fade-in, not a glow (look/chk_misc.jpg)` or `- part2 B3: ... (audit/part2/x.jpg)`
   review/BYEYE.md       the by-eye pass: every cut sheet and reference pair named, then `## Findings`; a finding marked OPEN blocks
@@ -123,7 +124,8 @@ def inv_state(st):
     return ij, labels, ents, errs, outs
 
 
-CORE_MAX = 10   # quality first: at most this many devices built per round; the rest wait in style/BACKLOG.md
+CORE_MAX = 4    # per BUILDER batch (forked builders, 3-4 devices each); the pack itself has no device cap: it covers every
+                # distinct recurring device of the inventory, built in parallel batches, each proven against its reference
 
 
 def proven(style, d):
@@ -135,13 +137,13 @@ def proven(style, d):
 
 
 def c_backlog(st):
-    """every device found is built at the same level: the parked ones come back round after round until none is left"""
+    """every device found is built at the same level: the parked ones are built too, until none is left"""
     left = sorted(backlog(st) - {d["id"] for d in (jload(P(st, "style") / "style.json") or {}).get("devices", [])})
     if not left:
         return [], []
     return [f"{len(left)} devices still parked in BACKLOG.md: {', '.join(left[:15])}{' ...' if len(left) > 15 else ''}. "
-            f"Build the next {min(CORE_MAX, len(left))} the same way (look, real content, proof, compare), then the next round"], \
-        [f"move up to {CORE_MAX} ids from BACKLOG.md into style.json (pack sync), then run.py status: the rebuild / proof / reel / "
+            f"Build them the same way (look, real content, proof, compare): a film never starts on a partial pack"], \
+        [f"move the ids from BACKLOG.md into style.json in batches of {CORE_MAX} per parallel builder (pack sync), then run.py status: the rebuild / proof / reel / "
          f"compare steps open again for them",
          "only the user can stop early: run.py waive backlog --user-said \"<their words>\""]
 
@@ -211,6 +213,75 @@ def is_dismissed(rows, check, t=None, tag=None):
                 continue
         return ok
     return None
+
+
+# ------------------------------------------------------------------------------ finish rules (SKILL.md "Finish rules")
+# measured by stills_check.py (rules / check / pack), judged by eye in the byeye sheet
+def rules_left(text, dis, tags=lambda row: []):
+    """the open blockers of a finish-rules table: a row is closed by a line `- <check> <seconds>: why (image)` (or a tag of
+    the row: its number, its device) that names an existing image"""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^\|\s*(B\d+)\s*\|\s*(\d+):([\d.]+)\s*\|\s*([\w-]+)\s*\|\s*(.*?)\s*\|\s*$", line)
+        if not m:
+            continue
+        n, t, check, detail = m.group(1), int(m.group(2)) * 60 + float(m.group(3)), m.group(4), m.group(5)
+        got = [is_dismissed(dis, check, t=t)] + [is_dismissed(dis, check, tag=g) for g in tags((n, t, check, detail))]
+        if True in got:
+            continue
+        out.append((n, t, check, detail, False in got))
+    return out
+
+
+def c_finish_pack(st):
+    """every device obeys the finish rules on its own proof, before any film uses it: style/proof/FINISH.md"""
+    style = P(st, "style")
+    f, t = style / "proof" / "FINISH.md", read(style / "proof" / "FINISH.md")
+    run = f"{S}/stills_check.py pack {style}"
+    if not t:
+        return [f"no {f}: {run}"]
+    src = list((style / "pack" / "compositions").glob("*.html")) + list((style / "pack").rglob("*.py")) + \
+        [style / "pack" / "theme.css"] + [h for r in (style, style / "pack") for h in r.glob("proof*/*/project/compositions/*.html")]
+    miss = [f"a device changed after proof/FINISH.md: {run}"] if mtime(f) < newest(src) - 1 else []
+    m = re.search(r"finish rules: (\d+) of (\d+) devices measured", t)
+    if not m or m.group(1) != m.group(2):
+        n = re.search(r"NOT MEASURED: (.*)", t)
+        miss.append(f"proof/FINISH.md: not every device was measured ({n.group(1)[:200] if n else 'run it again'})")
+    dis = [(line, any((style / "proof" / e).exists() or (Path(st["dir"]) / e).exists() for e in re.findall(r"\(([^()]+\.(?:jpg|jpeg|png|webp))\)", line)))
+           for line in read(style / "proof" / "DISMISSED.md").splitlines() if line.strip().startswith("-")]
+    for n, _, check, detail, bad in rules_left(t, dis, lambda q: [q[3].split(":")[0] + " "]):
+        miss.append(f"{check} | {detail[:170]}" + (" | its dismissal names no existing image" if bad else
+                    f" | fix the device, or `- {detail.split(':')[0]} {check}: why (image)` in proof/DISMISSED.md"))
+    return miss
+
+
+def c_finish_eyes(st):
+    """the by-eye sheet: an answer for every shot and every rule no check can judge, nothing left OPEN"""
+    f = P(st, "review") / "FINISH_BYEYE.md"
+    run = f"{S}/stills_check.py byeye {P(st, 'project')} --out {f}"
+    if not f.exists():
+        return [f"{f} missing: {run}, then answer every cell while looking at the pair sheets"]
+    head, blank, open_, low, ids = None, [], [], [], set()
+    for line in read(f).splitlines():
+        c = [x.strip() for x in line.strip().strip("|").split("|")] if line.strip().startswith("|") else []
+        if c and c[0] == "shot":
+            head = c
+        elif head and len(c) >= len(head) - 1 and re.match(r"\d+:\d\d", c[1]):
+            ids.add(c[0])
+            for h, v in zip(head[4:], c[4:]):
+                if h == "note":
+                    continue
+                if not v:
+                    blank.append(c[0])
+                elif v.upper().startswith("OPEN"):
+                    open_.append(f"{c[0]} {h}: {v[:90]}")
+                elif h.startswith("R11") and (not re.match(r"[1-5]\b", v) or int(v[0]) < 4):
+                    low.append(f"{c[0]} {h} = {v[:20]}: fix it or replace the device")
+    miss = [f"FINISH_BYEYE.md: {len(set(blank))} shots not fully answered ({', '.join(sorted(set(blank))[:8])}...)"] if blank else []
+    want = {r["id"] for r in (jload(P(st, "project") / "shots.json") or {}).get("shots", []) if r.get("id")}
+    if want - ids:
+        miss.append(f"FINISH_BYEYE.md lacks {len(want - ids)} shots ({', '.join(sorted(want - ids)[:8])}): {run} (it keeps the answers)")
+    return miss + [f"open in FINISH_BYEYE.md: {x}" for x in open_ + low]
 
 
 # ----------------------------------------------------------------------------------------------------------- checks
@@ -381,6 +452,65 @@ def c_measure(st):
                   f"{S}/analyze.py channel style --out {reap}"]
 
 
+def c_dna(st):
+    style = P(st, "style")
+    fp, t, miss = jload(style / "fingerprint.json"), read(style / "DNA.md"), []
+    if not isinstance(fp, dict) or not fp.get("range"):
+        miss.append(f"{style / 'fingerprint.json'} missing: measure whole videos of the one era you copy")
+    if not t:
+        miss.append(f"{style / 'DNA.md'} missing: the channel as a whole (era, worlds, pace, type, camera, never), before any device")
+    else:
+        for h in ("Era", "Worlds", "Pace", "Type", "Finish", "Camera", "Scenes", "Never", "Voice and script"):
+            if not re.search(rf"^##\s+{h}", t, re.M | re.I):
+                miss.append(f"DNA.md has no `## {h}` section")
+        n = len(re.findall(r"^###\s+\S+.*@\s*\d", t, re.M))
+        if n < 6:
+            miss.append(f"DNA.md storyboards {n} real scenes (`### name VIDEO@m:ss-m:ss`): at least 6, 8 to 12 is better")
+        if "TODO" in t:
+            miss.append("DNA.md still has TODO")
+    return miss, [f"{S}/fingerprint.py measure VIDEO... --out {style / 'fingerprint.json'}", f"{S}/fingerprint.py sheet VIDEO --out ... (the whole film as one timeline)",
+                  "steps/1-pack.md, section 2: the channel as a whole"]
+
+
+def c_motion(st):
+    f, rv = P(st, "final"), P(st, "review")
+    m = rv / "motion" / "MOTION.md"
+    if not m.exists():
+        return [f"{m} missing: what goes wrong only while things move"], [f"{S}/motion_check.py {f} --project {P(st, 'project')} --scenes {P(st, 'project') / 'shots.json'} --words {P(st, 'build') / 'words.json'} --out {rv / 'motion'}"]
+    miss = []
+    if mtime(m) < mtime(f):
+        miss.append("MOTION.md is older than the film: it takes under a minute, run it on every render")
+    dis = dismissed(st)
+    for t, sid, chk in re.findall(r"^\|\s*(\d+:[\d.]+)\s*\|\s*(\S+)\s*\|\s*([\w-]+)\s*\|", read(m), re.M):
+        s = int(t.split(":")[0]) * 60 + float(t.split(":")[1])
+        if not is_dismissed(dis, chk, t=s):
+            miss.append(f"{chk} at {t} ({sid}): fix it, or dismiss it in review/DISMISSED.md as `- {chk} {s:.2f}: why (sheet looked at)`")
+    seen = re.search(r"^##\s*Motion\b(.*?)(?=^##\s|\Z)", read(rv / "BYEYE.md"), re.M | re.S | re.I)
+    for p in sorted((rv / "motion").glob("*.jpg")):
+        if not seen or p.stem.rsplit("_", 1)[0] not in seen.group(1):
+            miss.append(f"BYEYE.md `## Motion` says nothing about {p.name}: look at the sheet, write what you saw")
+            if len(miss) > 12:
+                break
+    return miss, ["look at every sheet of review/motion: a row per event, 0.1 s before it to 1.1 s after it. steps/5-check-and-render.md"]
+
+
+def c_feel(st):
+    f, rv, style = P(st, "final"), P(st, "review"), P(st, "style")
+    j, b, miss = jload(rv / "fingerprint.json"), read(rv / "BLIND.md"), []
+    dis = dismissed(st)
+    if not isinstance(j, dict):
+        miss.append(f"{rv / 'fingerprint.json'} missing: is the film as a whole inside the channel's range?")
+    else:
+        if mtime(rv / "fingerprint.json") < mtime(f) and not fix_pass(st):
+            miss.append("fingerprint.json is older than the film")
+        for k in j.get("out", []):
+            if not is_dismissed(dis, "fingerprint", tag=k) and not re.search(rf"^-\s*fingerprint\s+{k}\s*:\s*(\S+\s+){{4,}}", read(rv / "DISMISSED.md"), re.M):
+                miss.append(f"fingerprint {k} is out of the channel's range: fix the scenes behind it, or `- fingerprint {k}: why` in DISMISSED.md")
+    if not re.search(r"verdict\s*:", b, re.I):
+        miss.append(f"{rv / 'BLIND.md'} missing or without a `Verdict:` line: a fresh reviewer sorts unlabelled strips, ours and theirs")
+    return miss, [f"{S}/fingerprint.py gate {f} --ref {style / 'fingerprint.json'} --out {rv / 'fingerprint.json'}", f"{S}/fingerprint.py blind {f} --ref REFERENCE.mp4 --out {rv / 'blind'}"]
+
+
 def c_look(st):
     style = P(st, "style")
     bd = style / "BREAKDOWN.md"
@@ -410,7 +540,7 @@ def c_look(st):
                     f"(analyze.py seq / zoom / motion / text font) before describing it")
     return miss, [f"{S}/analyze.py seq {reap} v1_w1 NAME:START:DUR --out {reap}/style/seq",
                   f"{S}/analyze.py zoom {reap} v1_w1 T --out {reap}/style/zoom",
-                  f"then write {bd} (one ### section per device id)"]
+                  f"then write {bd} (one ### section per device id, with its usage entry: trigger, needs, not when). steps/1-pack.md"]
 
 
 def c_pack_init(st):
@@ -459,7 +589,7 @@ def c_spec(st):
         miss.append("style.json still has TODO (fonts, triggers)")
     if not st.get("confirmed", {}).get("spec"):
         miss.append("the user has not been told the feasibility: tell them, then `run.py confirm spec --how \"...\"`")
-    return miss, [f"fill {sm} from references/style-spec-template.md + references/feasibility.md",
+    return miss, [f"steps/1-pack.md; fill {sm} from references/style-spec-template.md + references/feasibility.md",
                   "tell the user which devices match, which are substitutes, which cannot be made",
                   f"{S}/run.py confirm spec --how \"told the user in chat: ...\""]
 
@@ -468,10 +598,10 @@ def hf_check(pack):
     if not shutil.which("npx"):
         return "npx missing: cannot check the pack"
     try:
-        r = subprocess.run("npx hyperframes check --json", shell=True, cwd=str(pack), capture_output=True, text=True,
+        r = subprocess.run("npx hyperframes@0.8.162 check --json", shell=True, cwd=str(pack), capture_output=True, text=True,
                            timeout=240)
     except subprocess.TimeoutExpired:
-        return "npx hyperframes check timed out"
+        return "npx hyperframes@0.8.162 check timed out"
     try:
         rep = json.loads(r.stdout[r.stdout.index("{"):])
     except Exception:
@@ -483,7 +613,7 @@ def hf_check(pack):
                 if f.get("severity") == "error":
                     errs.append(f"{part}: {f.get('selector', '')} {f.get('message', '')[:100]}")
         tail = errs[:5] or (r.stdout + r.stderr).strip().splitlines()[-6:]
-        return "npx hyperframes check failed: " + " | ".join(tail)
+        return "npx hyperframes@0.8.162 check failed: " + " | ".join(tail)
     return None
 
 
@@ -495,10 +625,7 @@ def c_rebuild(st):
     comps = [pack / d["template"] for d in sj.get("devices", [])]
     have = {d["id"] for d in sj.get("devices", [])}
     # quality first: at most CORE_MAX devices IN PROGRESS (no passing proof yet) per round; proven ones stay in style.json
-    open_ = [d["id"] for d in sj.get("devices", []) if not proven(style, d)]
-    if len(open_) > CORE_MAX:
-        miss.append(f"{len(open_)} devices in progress: quality first, build at most {CORE_MAX} at a time (the most frequent / "
-                    f"most characteristic first) and leave the rest in {style / 'BACKLOG.md'} (`- ID: why later`)")
+    # no cap on the pack size: every recurring device is built (parallel batches of CORE_MAX per builder), each proven
     for i in devices_of(st)[0]:
         if i not in have:
             miss.append(f"device {i} has no composition yet: build it, or park it in BACKLOG.md (`- {i}: why later`)")
@@ -521,8 +648,8 @@ def c_rebuild(st):
                 miss.append(err)
             else:
                 cache["hfcheck"] = key
-    return miss, [f"rewrite every {pack}/compositions/*.html from its ref/<id>.jpg (layout, colours, font, entrance/hold/exit)",
-                  f"cd {pack} && npx hyperframes check --json"]
+    return miss, [f"build every device from its ref/<id>.jpg (layout, colours, font, entrance/hold/exit) into {pack}/compositions/. steps/1-pack.md",
+                  f"cd {pack} && npx hyperframes@0.8.162 check --json"]
 
 
 def c_proof(st):
@@ -556,10 +683,11 @@ def c_proof(st):
                         f"what still differs` written after watching side_by_side.mp4 and worst.jpg")
     if sj.get("devices"):
         miss.extend(asset_rows(style / "ASSETS.md"))
-    return miss, [f"{S}/compare.py device {style / 'pack'} --scene compositions/<id>.html --out {style / 'proof' / '<ID>' / 'ours'}",
+        miss.extend(c_finish_pack(st))
+    return miss, [f"{S}/stills_check.py pack {style}  (finish rules on every device)", f"{S}/compare.py device {style / 'pack'} --scene compositions/<id>.html --out {style / 'proof' / '<ID>' / 'ours'}",
                   f"{S}/compare.py diff <reference video> --ref-from S --ref-to S <ours>/clip.mp4 --mode device --box x,y,w,h "
                   f"--out {style / 'proof' / '<ID>'}",
-                  "LOOK at side_by_side.mp4 + worst.jpg, fix the biggest difference, score again; references/pack-fidelity.md"]
+                  "LOOK at side_by_side.mp4 + worst.jpg; one fix pass on the biggest differences, then refresh the score once. steps/1-pack.md, references/comparing.md"]
 
 
 def c_reel(st):
@@ -578,7 +706,7 @@ def c_reel(st):
         miss.append("mapped sound events but no audio stream. Mix the cues or record the user request in style/SILENT.md")
     if not any(style.glob("*reel*.jpg")):
         miss.append(f"no reel sheet: {S}/analyze.py reel <render> --out {style / 'reel_sheet.jpg'} - then LOOK at it")
-    return miss, [f"npx hyperframes render {pack} -o {pack / 'renders' / 'reel.mp4'}  (on the render host)",
+    return miss, [f"npx hyperframes@0.8.162 render {pack} -o {style / 'reel_picture.mp4'}, then add the sounds  (steps/1-pack.md section 4)",
                   f"{S}/analyze.py reel {pack / 'renders' / 'reel.mp4'} --out {style / 'reel_sheet.jpg'}"]
 
 
@@ -587,7 +715,7 @@ def c_recordings(st):
     pack=st["job"]=="pack"
     target=(max((style/"pack"/"renders").glob("*.mp4"),key=mtime,default=None)
             if pack else P(st,"final"))
-    todo=["references/recorded-audio.md: rebuild from credited source recordings and check the final audio receipt"]
+    todo=["references/recorded-audio.md: every sound is a credited recording; mix again if needed, then check the receipt"]
     if not target or not target.is_file():
         return ["render the video before verifying the audio sources"],todo
     try:
@@ -602,7 +730,7 @@ def c_reel_fidelity(st):
     style, reap = P(st, "style"), P(st, "reap")
     latest = max((style / "pack" / "renders").glob("*.mp4"), key=mtime, default=None)
     todo = ["mark each device interval in style/reel_marks.json and compare the current proof",
-            "references/film-fidelity.md and references/pack-fidelity.md"]
+            "references/comparing.md: what the comparison reads and what it cannot tell"]
     if not latest:
         return ["render the pack proof before checking motion"], todo
     marks = jload(style / "reel_marks.json")
@@ -637,7 +765,7 @@ def c_compare(st):
     miss.extend(pack_review.rounds(read(cm), ids, duration(latest) if latest else None))
     return miss, [f"{S}/analyze.py pack sheet {style} --frames <stills of the reel, one per device>",
                   f"{S}/analyze.py pair <ref frames> <reel render> --out {style / 'pair.jpg'}",
-                  f"write {cm}: ## Round 1, fix, re-render, ## Round 2 (see references/pack-fidelity.md)"]
+                  f"write {cm}: ## Round 1 = the review, one fix pass, ## Round 2 = the verdicts after it (steps/1-pack.md)"]
 
 
 def c_done_gate(st):
@@ -685,7 +813,7 @@ def c_film_spec(st):
                 miss.append(f"labelled device {i}: no `### {i}` section in STYLE.md / BREAKDOWN.md")
     if not st.get("confirmed", {}).get("spec"):
         miss.append("the user has not been told the feasibility: `run.py confirm spec --how ...`")
-    return miss, ["references/style-spec-template.md, references/feasibility.md", f"{S}/run.py confirm spec --how \"...\""]
+    return miss, ["steps/2-plan.md; references/style-spec-template.md, references/feasibility.md", f"{S}/run.py confirm spec --how \"...\""]
 
 
 def c_plan(st):
@@ -703,7 +831,9 @@ def c_plan(st):
                 miss.append("no reference beats assigned. Inspect the shot plan and measured examples before sourcing")
         except (ValueError,TypeError,KeyError) as exc:
             miss.append(f"reference mapping: {exc}")
-    return miss, [f"{S}/analyze.py VOICE --transcribe", f"{S}/build_timeline.py ...", f"{S}/analyze.py camera plan ..."]
+    return miss, [f"{S}/analyze.py VOICE --transcribe", f"{S}/build_timeline.py ...", "steps/2-plan.md: devices are chosen from their usage entries (trigger, needs, not when)",
+                  "a line that names real things (features, places, products, changes) shows those things; a list card only "
+                  "where the reference uses one for that kind of line (SKILL.md, finish rule R13)"]
 
 
 def fidelity_targets(st, save_map=False):
@@ -720,9 +850,38 @@ def fidelity_targets(st, save_map=False):
     return jobs
 
 
+def fix_pass(st):
+    """route C: ONE end review (gate + pair sheet + fresh reviewer) and ONE fix pass. After the fix pass the film is newer
+    than the review; that is complete when review/BYEYE.md has a `## Fix pass` section naming the fixed shots' stills
+    (existing image files, newer than the reviewed render's gate). No gate re-run, no second review."""
+    if not shotbook_route(st):
+        return False
+    t = read(P(st, "review") / "BYEYE.md")
+    m = re.search(r"^##\s*Fix pass\s*$(.*?)(?=^##\s|\Z)", t, re.M | re.S | re.I)
+    if not m:
+        return False
+    rv = P(st, "review")
+    imgs = [rv / x for x in re.findall(r"([\w./-]+\.(?:jpg|png))", m.group(1))]
+    imgs = [x for x in imgs if x.is_file()]
+    return bool(imgs) and min(mtime(x) for x in imgs) >= mtime(P(st, "qa")) - 1
+
+
 def c_fidelity(st):
+    if shotbook_route(st):
+        fold, movie = P(st, "review") / "fidelity", P(st, "final")
+        sheets = sorted(fold.glob("pairs_*.jpg")) if fold.exists() else []
+        if not movie.is_file():
+            return ["the shots' reference pairs need the final render"], []
+        if not sheets:
+            return [f"no pair sheet of the final film ({fold}/pairs_*.jpg)"], [
+                f"{S}/stills_check.py check {P(st, 'project')} --video {movie} --out {fold}  (ours vs reference, "
+                "every shot, from the final frames)"]
+        if min(mtime(x) for x in sheets) < mtime(movie) and not fix_pass(st):
+            return ["the final pair sheet is older than the film: make it again from the final render (or list the "
+                    "fixed shots' stills in BYEYE.md `## Fix pass`: one review + one fix pass is complete)"], []
+        return [], []
     todo = ["check build/reference-beats.json against the narration and the measured sequences",
-            "references/film-fidelity.md: restore the missing content and motion, render again, inspect the pairs"]
+            "references/comparing.md: restore the missing content and motion in the one fix pass, inspect the pairs"]
     try:
         jobs = fidelity_targets(st, save_map=True)
     except ValueError as exc:
@@ -751,7 +910,7 @@ def c_sourcing(st):
     miss.extend(asset_rows(d / "ASSETS.md"))
     return miss, [f"{S}/source.py capture yt|page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
                   "ASSETS.md: one line per visual, `- SHOT: real|capture|alt|rebuilt|procedural | URL or file | what it "
-                  "shows` (rebuilt / procedural: add `searched: what you tried`), references/real-assets.md"]
+                  "shows` (rebuilt / procedural: add `searched: what you tried`). steps/3-source.md"]
 
 
 ASSET_KINDS = ("real", "capture", "alt", "rebuilt", "procedural")
@@ -787,12 +946,12 @@ def c_build(st):
     rep = jload(pr / "build_report.json")
     miss = []
     if rep is None:
-        miss.append(f"{pr / 'build_report.json'} missing (hf_build.py)")
+        miss.append(f"{pr / 'build_report.json'} missing (hf_build.py, or shotbook.py book for route C)")
     elif rep.get("blocking"):
         miss.append(f"build_report.json has blockers: {', '.join(list(rep['blocking'])[:6])}")
     if not (pr / "parts.json").exists() and not (pr / "index.html").exists():
         miss.append("no built project (parts.json / index.html)")
-    return miss, [f"{S}/hf_build.py ...  (exit 0 = no blocker)"]
+    return miss, [f"{S}/shotbook.py book ...  (exit 0 = no blocker), steps/4-build.md; route B: hf_build.py, references/other-routes.md"]
 
 
 def parts_of(st):
@@ -803,16 +962,37 @@ def parts_of(st):
     return [pr / "index.html"]
 
 
+def shotbook_route(st):
+    """route C (shotbook.py): one hand-built sub-composition per shot, each paired with its reference moment"""
+    rep = jload(P(st, "project") / "build_report.json") or {}
+    return rep.get("route") == "shotbook"
+
+
 def c_audit(st):
     rows = dismissed(st)
     au = P(st, "audit")
     miss = []
     parts = parts_of(st)
+    route_c = shotbook_route(st)
     for i, ph in enumerate(parts, 1):
-        md = next((p for p in (au / f"part{i}" / "FINISH_AUDIT.md", au / "FINISH_AUDIT.md") if p.exists()), None)
+        # route C: the stills check (stills_check.py, one snapshot pass) replaces the Chrome audit
+        names = ((au / "STILLS.md",) if route_c else ()) + (au / f"part{i}" / "FINISH_AUDIT.md", au / "FINISH_AUDIT.md")
+        md = next((p for p in names if p.exists()), None)
         if not md:
-            miss.append(f"no audit for {ph.name} ({au}/part{i}/FINISH_AUDIT.md)")
+            miss.append(f"no audit for {ph.name} ({au}/STILLS.md: stills_check.py check)" if route_c
+                        else f"no audit for {ph.name} ({au}/part{i}/FINISH_AUDIT.md)")
             continue
+        if route_c and md.name == "STILLS.md":
+            t = read(md)
+            m = re.search(r"finish rules: (\d+) of (\d+) shots measured", t)
+            if not m or m.group(1) != m.group(2):
+                miss.append("STILLS.md: the finish rules were not measured on every shot: run stills_check.py check again")
+            if "MISSING stills" in t:
+                miss.append("STILLS.md: stills missing, snapshot every time of `stills_check.py times`")
+            for sheet in sorted(au.glob("pairs_*.jpg")):
+                if mtime(sheet) < mtime(ph):
+                    miss.append(f"{sheet.name} is older than the project: run stills_check.py again")
+                    break
         if mtime(md) < mtime(ph):
             miss.append(f"{ph.name} changed after its audit: audit it again")
         for line in read(md).splitlines():
@@ -824,19 +1004,33 @@ def c_audit(st):
             m = re.match(r"^\|\s*(B\d+)\s*\|\s*([\d:.]+)\s*\|\s*([\w-]+)\s*\|", line)
             if m:
                 ok = is_dismissed(rows, m.group(3), tag=f"part{i} {m.group(1)}")
+                if ok is None:                              # by check and time: a row's number changes at each run
+                    mi, _, se = m.group(2).rpartition(":")
+                    ok = is_dismissed(rows, m.group(3), t=int(mi or 0) * 60 + float(se))
                 if ok is None:
                     miss.append(f"part{i} {m.group(1)} {m.group(3)} at {m.group(2)}: fix it, or dismiss it in review/DISMISSED.md "
-                                f"as `- part{i} {m.group(1)} {m.group(3)}: why (image looked at)`")
+                                f"as `- {m.group(3)} <seconds>: why (image looked at)`")
                 elif not ok:
                     miss.append(f"part{i} {m.group(1)}: the dismissal names no existing image - look at the frame and cite it")
-    return miss, [f"{S}/qa_gate.py audit {P(st, 'project')} --out {au} [--part N]  (on the render host)"]
+    if route_c:
+        return miss, [f"{S}/stills_check.py rules {P(st, 'project')}  (finish rules, no stills needed: fix these first)",
+                      f"{S}/stills_check.py times {P(st, 'project')}  -> snapshot those times (steps/5-check-and-render.md) -> "
+                      f"{S}/stills_check.py check {P(st, 'project')} --stills DIR; look at audit/pairs_*.jpg"]
+    return miss, [f"{S}/qa_gate.py audit {P(st, 'project')} --out {au} [--part N]  (route B, references/other-routes.md)"]
+
+
+def c_origin(st):
+    if not shotbook_route(st):
+        return [], []
+    import origin_check
+    return [f"{s} {r}: {w}" for s, r, stop, w in origin_check.check(Path(st["dir"])) if stop], [f"{S}/origin_check.py check .  (steps/5-check-and-render.md, section 1b)"]
 
 
 def c_render(st):
     f = P(st, "final")
     miss = []
     if not f.exists():
-        return [f"{f} missing"], ["render the parts on the render host, then finish_film.py"]
+        return [f"{f} missing"], ["steps/5-check-and-render.md: render, then finish_film.py (or pod_pipeline.py render)"]
     if mtime(f) < newest(parts_of(st)):
         miss.append("the film is older than the project: re-render")
     tl = jload(P(st, "project") / "timeline.json") or jload(P(st, "build") / "timeline.json") or {}
@@ -846,7 +1040,7 @@ def c_render(st):
         miss.append(f"{f.name} is not playable")
     elif want and abs(float(want) - got) > 0.2:
         miss.append(f"{f.name} is {got:.2f} s, the timeline is {float(want):.2f} s")
-    return miss, ["finish_film.py ..."]
+    return miss, ["steps/5-check-and-render.md: render, then finish_film.py"]
 
 
 def c_gate(st):
@@ -855,8 +1049,9 @@ def c_gate(st):
     if not j:
         return [f"{q} missing"], [f"{S}/qa_gate.py {f} --project {P(st, 'project')} --timeline ... --voice ... --music ..."]
     miss = []
-    if mtime(q) < mtime(f):
-        miss.append("qa_gate.json is older than the film: run the gate again")
+    if mtime(q) < mtime(f) and not fix_pass(st):
+        miss.append("qa_gate.json is older than the film: run the gate again (route C: or list the fixed shots' stills "
+                    "in BYEYE.md `## Fix pass`; no gate re-run after the one fix pass)")
     if not j.get("complete", True) or j.get("errors"):
         miss.append(f"the gate did not complete: {j.get('errors')}")
     rows = dismissed(st)
@@ -871,7 +1066,7 @@ def c_gate(st):
                             f"as `- {c['check']} {float(t):.2f}: why (image looked at)`")
             elif not ok:
                 miss.append(f"{c['check']} at {float(t):.2f}: the dismissal names no existing image")
-    return miss, ["look at every hit (frames around it), fix the real ones in the builder, dismiss the false ones with evidence"]
+    return miss, ["look at every hit (frames around it): the real ones go into the one fix pass, the false ones into review/DISMISSED.md with an image. steps/5-check-and-render.md, references/editing-qa.md"]
 
 
 def c_byeye(st):
@@ -880,23 +1075,43 @@ def c_byeye(st):
     t = read(by)
     miss = []
     if not t:
-        return [f"{by} missing: the by-eye pass of references/editing-qa.md"], ["view every cut sheet, the shot sheet, part starts; listen"]
+        return [f"{by} missing: the by-eye pass of steps/5-check-and-render.md"], ["view every cut sheet, the shot sheet, part starts; listen"]
     if mtime(by) < mtime(P(st, "final")):
         miss.append("BYEYE.md is older than the film")
     sheets = sorted((q.parent / "cut_strips").glob("*.jpg")) if (q.parent / "cut_strips").exists() else []
     for s in sheets:
         if s.name not in t and s.stem not in t:
             miss.append(f"BYEYE.md does not mention {s.name}: view it")
-    for i, job in enumerate(fidelity_targets(st)):
-        name = f"{i:03d}-{job['device']}.jpg"
-        if name not in t:
-            miss.append(f"compare review/fidelity/{name} by eye for content, timing and emphasis, name it in BYEYE.md")
+    if shotbook_route(st):
+        fold = rv / "fidelity"
+        for sh in sorted(fold.glob("pairs_*.jpg")) if fold.exists() else []:
+            if sh.name not in t:
+                miss.append(f"BYEYE.md does not mention fidelity/{sh.name}: compare ours with the reference, shot by shot")
+        fr = rv / "FRESH_REVIEW.md"
+        ft = read(fr)
+        if not ft:
+            miss.append(f"{fr} missing: one fresh reviewer (a new agent that never saw the build) watches the final "
+                        "film's frames and the pair sheet, and lists what a viewer would notice")
+        else:
+            if mtime(fr) < mtime(P(st, "final")) and not fix_pass(st):
+                miss.append("FRESH_REVIEW.md is older than the film: the fresh review is of the delivered render "
+                            "(or one fix pass after it, its stills listed in BYEYE.md `## Fix pass`)")
+            for line in ft.splitlines():
+                if re.search(r"\bOPEN\b", line):
+                    miss.append(f"open fresh-review finding: {line.strip()[:120]}")
+    else:
+        for i, job in enumerate(fidelity_targets(st)):
+            name = f"{i:03d}-{job['device']}.jpg"
+            if name not in t:
+                miss.append(f"compare review/fidelity/{name} by eye for content, timing and emphasis, name it in BYEYE.md")
+    if shotbook_route(st):
+        miss.extend(c_finish_eyes(st))
     if not re.search(r"^##\s*Findings", t, re.M | re.I):
         miss.append("BYEYE.md has no `## Findings` section")
     for line in t.splitlines():
         if re.search(r"\bOPEN\b", line):
             miss.append(f"open finding: {line.strip()[:120]}")
-    return miss, [f"write {by}"]
+    return miss, [f"write {by}", f"{S}/stills_check.py byeye {P(st, 'project')} --out {rv / 'FINISH_BYEYE.md'}  (one row per shot to answer)"]
 
 
 def c_deliver(st):
@@ -913,6 +1128,7 @@ STEPS = {
              ("reference", "Reference: 2-3 videos fetched (windows)", c_reference),
              ("sweep", "Sweep: 8+ whole videos at low resolution (most watched + picks)", c_sweep),
              ("measure", "Measure: analysis, devices, CHANNEL_STYLE.md", c_measure),
+             ("dna", "The channel as a whole: one era, fingerprint, worlds, storyboarded scenes (DNA.md)", c_dna),
              ("inventory", "Inventory: every group of moments labelled (LABELS.md)", c_inventory),
              ("pack-init", "Style pack generated (style.json, reel, one composition per device)", c_pack_init),
              ("look", "Look: every device zoomed and described in BREAKDOWN.md", c_look),
@@ -923,8 +1139,8 @@ STEPS = {
              ("reel", "Demo reel rendered after the last edit + reel sheet", c_reel),
              ("recordings", "Verify music and effects against source recordings", c_recordings),
              ("fidelity", "Compare every rendered device interval with its reference", c_reel_fidelity),
-             ("compare", "Compare: side-by-side per device, two rounds in COMPARE.md", c_compare),
-             ("backlog", "Every device found is built: BACKLOG.md empty (round after round)", c_backlog),
+             ("compare", "Compare: every device side by side, review + verdicts after the fix pass in COMPARE.md", c_compare),
+             ("backlog", "Every device found is built: BACKLOG.md empty", c_backlog),
              ("done-gate", "Final gate: analyze.py done passes", c_done_gate)],
     "film": [("setup", "Setup: tools present", c_setup),
              ("intake", "Intake: reference, content, output recorded", c_intake),
@@ -935,13 +1151,16 @@ STEPS = {
              ("spec", "Spec: STYLE.md + feasibility told to the user", c_film_spec),
              ("plan", "Script, voice-over word timings, plan, timeline", c_plan),
              ("sourcing", "Sourcing: picks + CREDITS.md", c_sourcing),
-             ("build", "Build: hf_build with no blocker", c_build),
-             ("audit", "Pre-render audit: every part, every blocker fixed or dismissed with evidence", c_audit),
+             ("build", "Build: shotbook.py book (or hf_build.py) with no blocker", c_build),
+             ("audit", "Check before the render: stills + pair sheet (route B: browser audit)", c_audit),
+             ("origin", "No placeholder filling the frame (R20)", c_origin),
              ("render", "Render: final film, newer than the project, right length", c_render),
              ("recordings", "Verify music and effects against source recordings", c_recordings),
              ("fidelity", "Compare planned reference beats with the final frames", c_fidelity),
              ("gate", "Post-render gate: every blocker fixed or dismissed with evidence", c_gate),
-             ("byeye", "By-eye review: every cut sheet viewed, no open finding", c_byeye),
+             ("motion", "In motion: every arrival, box and scene end looked at frame by frame", c_motion),
+             ("feel", "Does it feel like the channel: fingerprint in range, blind test", c_feel),
+             ("byeye", "By-eye review: cut sheets, pair sheets, one fresh reviewer, no open finding", c_byeye),
              ("deliver", "Deliver: film, STYLE.md, CREDITS.md", c_deliver)],
 }
 
@@ -980,7 +1199,7 @@ def show(st, res, verbose_key=None):
         except (ValueError, TypeError, KeyError):
             beats = []
         if beats:
-            print("Reference beats (build/reference-beats.json), see references/film-fidelity.md:")
+            print("Reference beats (build/reference-beats.json), see references/comparing.md:")
             for beat in beats[:12]:
                 print(f"  {beat['shot']} {beat['start']:.2f}-{beat['end']:.2f}s: {beat['device']}  {beat['trigger']}")
     target = next((r for r in res if r[0] == verbose_key), None) if verbose_key else first_open
@@ -1040,7 +1259,7 @@ def cmd_waive(a):
     keys = [k for k, _, _ in STEPS[st["job"]]]
     if a.step not in keys:
         sys.exit(f"unknown step {a.step}: {', '.join(keys)}")
-    if a.step in ("setup", "done-gate", "gate", "audit", "render", "recordings", "fidelity"):
+    if a.step in ("setup", "done-gate", "gate", "audit", "render", "recordings", "fidelity", "dna", "motion", "feel"):
         sys.exit(f"{a.step} cannot be waived: it is what proves the result works")
     if len(a.user_said.split()) < 3:
         sys.exit("quote the user's own words (what they said that allows skipping this step)")

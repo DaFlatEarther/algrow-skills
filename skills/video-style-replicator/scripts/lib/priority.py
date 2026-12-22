@@ -77,8 +77,13 @@ def apply(name=None):
     try:
         if os.name == "nt":
             import ctypes
-            h = ctypes.windll.kernel32.GetCurrentProcess()
-            ctypes.windll.kernel32.SetPriorityClass(h, cls)
+            from ctypes import wintypes
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = wintypes.HANDLE
+            k.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            k.SetPriorityClass.restype = wintypes.BOOL
+            h = k.GetCurrentProcess()
+            k.SetPriorityClass(h, cls)
             unthrottle(h)
         elif hasattr(os, "setpriority"):
             cur = os.getpriority(os.PRIO_PROCESS, 0)
@@ -89,6 +94,66 @@ def apply(name=None):
     _state["applied"] = lv
     subprocess.Popen = _Popen
     return lv
+
+
+def descendants(pid):
+    """the pids below a process (Windows)"""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t),
+                    ("module", wintypes.DWORD), ("threads", wintypes.DWORD), ("parent", wintypes.DWORD), ("base", ctypes.c_long),
+                    ("flags", wintypes.DWORD), ("exe", ctypes.c_char * 260)]
+    k = ctypes.WinDLL("kernel32")
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.Process32First.argtypes = k.Process32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    h, e, kids = k.CreateToolhelp32Snapshot(2, 0), Entry(), {}
+    e.dwSize = ctypes.sizeof(Entry)
+    ok = k.Process32First(h, ctypes.byref(e))
+    while ok:
+        kids.setdefault(e.parent, []).append(e.pid)
+        ok = k.Process32Next(h, ctypes.byref(e))
+    k.CloseHandle(h)
+    out, todo = [], [pid]
+    while todo:
+        for c in kids.get(todo.pop(), []):
+            if c not in out and c != pid:
+                out.append(c)
+                todo.append(c)
+    return out
+
+
+def guard_tree(proc, every=.5):
+    """a browser starts its own children, and Windows puts each of them in efficiency mode when its class is below normal (a
+    page then takes a minute instead of a second). While `proc` (a Popen) runs, a thread keeps every process below it at the
+    applied level with that throttling off. No-op elsewhere"""
+    if os.name != "nt" or not _state["applied"] or _state["applied"] == "normal":
+        return
+    import ctypes
+    import threading
+    import time
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    def loop():
+        while proc.poll() is None:
+            try:
+                for c in descendants(proc.pid):
+                    h = k.OpenProcess(0x0200, False, c)          # PROCESS_SET_INFORMATION
+                    if h:
+                        k.SetPriorityClass(h, LEVELS[_state["applied"]][0])
+                        unthrottle(h)
+                        k.CloseHandle(h)
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(every)
+    threading.Thread(target=loop, daemon=True).start()
 
 
 lower_self = apply                                      # older name
