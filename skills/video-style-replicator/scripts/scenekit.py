@@ -107,8 +107,8 @@ function drawEls(t,c){for(const e of E){const el=get(e.n);if(!el)continue;
   else if(e.i==='swing'){const v=1-Math.pow(1-pct(t,e.on,e.on+Math.max(1.05,e.d)),3.4);o=pct(t,e.on,e.on+.14);dy=720*(1-v);sw=1-v;s*=.88+.12*v;}
   else if(e.i==='pop'){o=Math.min(1,ui*4);s*=ui<.55?.6+.46*(1-Math.pow(1-ui/.55,3)):1.06-.06*mid(ui,.55,1);}}
  if(e.off!==null&&t>e.off){const q=mid(t,e.off,e.off+e.od);o*=1-q;b=Math.max(b,14*q);}
- o*=e.o;if(o<=.002){el.style.visibility='hidden';continue;}
- const p=[e.p[0],e.p[1]+dy,e.p[2]];const q=screen(c,p);if(q[2]<60){el.style.visibility='hidden';continue;}
+ o*=e.o;if(o<=.002){el.style.visibility='hidden';el.style.opacity=0;continue;}
+ const p=[e.p[0],e.p[1]+dy,e.p[2]];const q=screen(c,p);if(q[2]<60){el.style.visibility='hidden';el.style.opacity=0;continue;}
  if(e.f)b=Math.max(b,Math.min(9,Math.max(0,Math.abs(q[2]-q[3])/q[3]-.16)*e.f));
  el.style.visibility='visible';el.style.opacity=o.toFixed(3);el.style.filter=b>.35?'blur('+(Math.round(b*2)/2)+'px)':'none';
  el.style.transform='translate3d('+(p[0]-e.w/2).toFixed(2)+'px,'+(p[1]-e.h/2).toFixed(2)+'px,'+p[2]+'px) '+(e.bb?'rotateZ('+(-c[6]).toFixed(3)+'deg) rotateY('+(-c[5]).toFixed(3)+'deg) rotateX('+(-c[4]).toFixed(3)+'deg) ':'')+'rotateX('+(e.r[0]+24*sw).toFixed(3)+'deg) rotateY('+(e.r[1]+28*sw).toFixed(3)+'deg) rotateZ('+e.r[2]+'deg) scale('+s.toFixed(4)+')';}
@@ -199,7 +199,7 @@ class Scene:
     def el(self, inner, x=0, y=0, z=0, w=100, h=100, on=0.0, off=None, enter='blur', dur=.55, out=.4, rx=0, ry=0, rz=0, s=1.0, o=1.0, bb=False, dof=22, name=None, style=''):
         """anything (your own HTML, w x h px, centred on x, y, z). Returns its name."""
         self.n += 1; name = name or f'e{self.n}'
-        self.els.append(f'<div data-part="{name}" style="position:absolute;left:0;top:0;width:{w}px;height:{h}px;transform-origin:50% 50%;visibility:hidden;{style}">{inner}</div>')
+        self.els.append(f'<div data-part="{name}" style="position:absolute;left:0;top:0;width:{w}px;height:{h}px;transform-origin:50% 50%;visibility:hidden;opacity:0;{style}">{inner}</div>')
         self.E.append(dict(n=name, p=[x, y, z], r=[rx, ry, rz], w=w, h=h, on=round(on, 3), off=None if off is None else round(off, 3), i=enter, d=dur, od=out, s=s, o=o, bb=bb, f=dof))
         return name
 
@@ -246,6 +246,7 @@ class Scene:
         img = asset(img); W0, H0 = Image.open(AS / img).size; k = w / (crop[2] - crop[0]); h = (crop[3] - crop[1]) * k
         inner = f'<img src="assets/{img}" style="position:absolute;left:{-crop[0] * k:.2f}px;top:{-crop[1] * k:.2f}px;width:{W0 * k:.2f}px;height:{H0 * k:.2f}px;filter:brightness({dim})">'
         for n, it in enumerate(bars):
+            if melts(ACCENT, Image.open(AS / img).convert('RGB').crop([round(v) for v in it[0]]).resize((1, 1), Image.BOX).getpixel((0, 0))): print(f'WARN {self.sid}: the marker {ACCENT} melts into the ground it lies on: another marker colour')
             (x0, y0, x1, y1), t = it[0], it[1]; i = self._id('b'); d = max(.28, min(.9, (x1 - x0) * k / 1500))
             inner += (f'<div data-part="{i}" style="position:absolute;left:{(x0 - crop[0]) * k - 7:.1f}px;top:{(y0 - crop[1]) * k - 4:.1f}px;width:{(x1 - x0) * k + 14:.1f}px;height:{(y1 - y0) * k + 8:.1f}px;'
                       f'background:{ACCENT};mix-blend-mode:{"multiply" if light else "lighten"};opacity:0"></div>'); self.anim('wipe', i, t, it[2] if len(it) > 2 else d)
@@ -296,6 +297,19 @@ class Scene:
             body += f'<g data-part="{j}" style="opacity:0"><path d="M{-wd * 5} {-wd * 2.6}L0 0L{-wd * 5} {wd * 2.6}" transform="translate({ex} {ey}) rotate({ang})" fill="none" stroke="{color}" stroke-width="{wd * 1.1}" stroke-linecap="round" stroke-linejoin="round"/></g>'; self.anim('fade', j, on + d * .9, .12)
         return self.el(f'<svg width="{w}" height="{h}" style="position:absolute;left:0;top:0;overflow:visible;{gl}">{body}</svg>', x, y, z, w, h, enter='none', dof=kw.pop('dof', 10), **kw)
 
+    def pin(self, name, x, y, w, h, rz=0.0, on=0.0, inset=18, z=20, color=None):
+        """a pin near the top edge of a card (centre x, y, size w x h, tilt rz): its place follows the card's tilt and is kept under `name` for thread()"""
+        a = math.radians(rz); r = h / 2 - inset; self.pins = getattr(self, 'pins', {}); self.pins[name] = (x + r * math.sin(a), y - r * math.cos(a)); c = color or ACCENT
+        return self.el(f'<div style="position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 36% 30%,rgba(255,255,255,.75) 0%,{c} 40%,{c} 62%,rgba(0,0,0,.45) 130%);box-shadow:6px 12px 10px rgba(0,0,0,.5)"></div>', *self.pins[name], z, 34, 34, on=on, enter='fade', dur=.12, dof=0)
+
+    def thread(self, p, q, on, d=.42, color=None, wd=8, z=17):
+        """a thread from pin p to pin q: it starts and ends at the pins' own centres, under their heads, with a turn round each"""
+        (x0, y0), (x1, y1) = self.pins[p], self.pins[q]; c = color or ACCENT; L = math.hypot(x1 - x0, y1 - y0); w, h = abs(x1 - x0) + 120, abs(y1 - y0) + 160; X, Y = min(x0, x1) - 60, min(y0, y1) - 60; i = self._id('l'); turn = ''
+        for (x, y), t in (((x0, y0), on), ((x1, y1), on + d - .06)):
+            j = self._id('l'); turn += f'<circle data-part="{j}" cx="{x - X:.1f}" cy="{y - Y:.1f}" r="19.5" fill="none" stroke="{c}" stroke-width="{wd - 1}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>'; self.anim('draw', j, t, .14)
+        self.anim('draw', i, on, d); body = f'<path data-part="{i}" data-role="connector" d="M{x0 - X:.1f} {y0 - Y:.1f}Q{(x0 + x1) / 2 - X:.1f} {(y0 + y1) / 2 - Y + L * .035:.1f} {x1 - X:.1f} {y1 - Y:.1f}" pathLength="1" fill="none" stroke="{c}" stroke-width="{wd}" stroke-dasharray="1" stroke-dashoffset="1"/>{turn}'
+        return self.el(f'<svg width="{w:.0f}" height="{h:.0f}" style="position:absolute;left:0;top:0;overflow:visible;filter:drop-shadow(7px 14px 6px rgba(0,0,0,.5))">{body}</svg>', X + w / 2, Y + h / 2, z, round(w), round(h), on=-1, enter='none', dof=0)
+
     def box(self, w, h, x, y, z=6, on=0.0, label=None, name='', **kw):
         """a pointing box in space round a target centred on x, y (w x h = target + the same margin on 4 sides, rule R15: `on` = when the
         target is whole and still), with an optional read-out"""
@@ -328,6 +342,15 @@ class Scene:
         if self.over:
             p = PROJECT / 'compositions' / f'{self.sid}.html'; p.write_text(p.read_text(encoding='utf-8').replace('overflow:hidden;background:#000">', 'overflow:hidden">', 1).replace('<div class="sc">', '<div class="sc" style="background:none">', 1), encoding='utf-8')
         print(self.sid, f'{self.d:.1f} s', len(self.E), 'elements', len(self.K), 'camera keys')
+
+
+def melts(color, ground, least=40):
+    """True when a marker or accent colour is too close to the ground it lies on (red on a red room): Lab distance under `least`"""
+    def lab(c):
+        r = [((v / 255 + .055) / 1.055) ** 2.4 if v > 10 else v / 255 / 12.92 for v in c]; m = ((.4124, .3576, .1805), (.2126, .7152, .0722), (.0193, .1192, .9505)); f = [(lambda q: q ** (1 / 3) if q > .008856 else 7.787 * q + 16 / 116)(sum(a * b for a, b in zip(k, r)) / n) for k, n in zip(m, (.9505, 1, 1.089))]
+        return 116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])
+    rgb = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)] if isinstance(c, str) else list(c)[:3]
+    return math.dist(lab(rgb(color)), lab(rgb(ground))) < least
 
 
 def cutclip(name, path, ss, dur, crop=None, size=(1920, 1080), fps=30):

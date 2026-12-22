@@ -17,6 +17,13 @@ python $S/lib/priority.py npx.cmd hyperframes@0.8.162 render project ...    # Wi
 `--workers` sets how many Chrome windows render at once: 2 or 3 on a laptop. If the machine slows down for its user,
 lower the workers, not the quality.
 
+**Someone is using the PC.** Never more than 14 Chrome windows in all. When its user says it lags, do not stop the render: give its processes the
+lowest priority, keep four fast threads for the user's own programs (`psutil.Process.nice`, `cpu_affinity`), and render the next parts one at a time.
+Nothing heavy runs next to a render: no picture finish, no second encode. Checks on finished parts are fine.
+
+**The encode must be on the graphics card.** `local_render.py` prints it for each part. HyperFrames falls back to the processor in silence when its
+two-second test of the card is late; `lib/gpu_probe.mjs` gives the test more time.
+
 **Speed.** `--gpu` encodes with the graphics card. `--browser-gpu` draws with it: a still then takes about 10 s, against
 several minutes when Chrome draws in software.
 

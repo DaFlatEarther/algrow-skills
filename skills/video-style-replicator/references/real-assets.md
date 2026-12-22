@@ -43,6 +43,13 @@ Without `--yt`, `source.py real` sends nothing to YouTube: subject videos come f
 
 Never use other creators' commentary or re-uploads as if they were the subject's own footage.
 
+## Cut-outs
+
+A person or an object taken out of its photo is only as good as the model that cuts it. The default of `rembg` (u2net) eats hair, hands and thin
+parts: use BiRefNet, `rembg i -m birefnet-general-lite IN.jpg OUT.png` (people and things; `birefnet-portrait` for a face with difficult hair).
+One at a time: each run takes about 4 GB of memory. Look at every result on a bright colour before using it, and check the edge of the shoulders
+and the hair. A photo already cropped through the chin or the forehead is not used as a cut-out.
+
 ## Logos
 
 - A real brand on screen shows its real, current logo. Never redraw it in type. An old logo only when the line is about

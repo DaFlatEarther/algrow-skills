@@ -122,6 +122,8 @@ blur. Record what you tried.
 - [real assets](../references/real-assets.md): brand logos, official media, posts and their rules.
 - [youtube access](../references/youtube-access.md): the connection is blocked, or you plan a film over 20 minutes.
 - [3d](../references/3d.md): the style needs 3D models of vehicles, ships or objects.
+- [3d documentary](../references/3d-documentary.md): the channel tells events with small 3D scenes (figures, streets, rooms,
+  opened buildings). The engine is ready in `assets/threejs/`.
 
 ## What good looks like
 

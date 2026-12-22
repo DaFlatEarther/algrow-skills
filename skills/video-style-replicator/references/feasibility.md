@@ -23,7 +23,7 @@ result before building.
 If a HyperFrames skill is installed, look in its registry: many devices exist as ready blocks to start from.
 
 ## T3: specialist tools (say so plainly)
-- 3D models are easy to get ([3D](3d.md)); animating, lighting and rendering them at the reference's quality is T3 (Blender), or a simpler T2 look in Three.js.
+- 3D models are easy to get ([3D](3d.md)); animating, lighting and rendering them at the reference's quality is T3 (Blender), or a simpler T2 look in Three.js. Clay-style documentary scenes with simple figures are T2 and ready to use ([3D documentary](3d-documentary.md))
 - Photoreal or detailed 3D animation (Blender / Cinema 4D), character animation, hand-drawn animation
 - After Effects plug-in looks (Element 3D, Particular, Saber) at full quality
 - A live presenter, a studio set, drone shots, anything that needs a camera

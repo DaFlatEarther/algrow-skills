@@ -16,6 +16,7 @@ Skill IDs use the pack name `algrow`, e.g. `algrow:video-production-engine`.
 ## Make a video
 | Skill | What it makes |
 |---|---|
+| `video-style-replicator` | Reverse-engineers a channel (pace, worlds, effects, camera, sound) into a reusable style pack, then makes a video on another subject in that style. Runs in Claude Code; start with its `SKILL.md` and `REQUIREMENTS.md` |
 | `channel-style-video` | A new video in any YouTube channel's editing style (study, build, match check, second opinion), as a finished MP4 |
 | `video-production-engine` | The general flow for any faceless / documentary video: story, pictures, build, fix loop, render |
 | `visual-editing` | What the viewer sees and when, from the meaning of each sentence |

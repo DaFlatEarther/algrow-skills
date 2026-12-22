@@ -1,0 +1,2 @@
+- `AnimationLibrary_Godot_Standard.gltf/.bin`: Universal Animation Library by Quaternius, CC0 1.0. No credit needed.
+- `three`, `esbuild` and `gsap` are installed by `scene3d.py new` from npm, under their own licences.

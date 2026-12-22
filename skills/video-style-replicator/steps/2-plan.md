@@ -29,6 +29,9 @@ Compare the two numbers it prints with `Voice and script` in `DNA.md`: within ab
 gets the channel's rhythm. A voice that speaks fast and then stops for long breaks the rhythm of every scene, whatever the pictures do: say so and
 ask for another take or voice before building.
 
+To make a pause longer, split the recording in the middle of a real silence (measure the level: below -50 dB for 0.1 s or more), never at a
+time taken from the transcript: those times are off by up to 0.3 s, and a split inside a word makes the voice stutter.
+
 **2. Read the pack** before writing any shot: `$STYLE/DNA.md` first (the worlds, the pace, the storyboarded scenes, what
 the channel never does), then `$STYLE/pack/README.md` (when, needs, not when, for every device) and
 sections 2 to 4 of `$STYLE/STYLE.md` (pace, shot mix, camera). Note four numbers: the median shot length with its p10
@@ -39,11 +42,19 @@ and p90, the share of each shot type, the pace of the first 30 seconds, and how 
 
 - **World** and length. The lengths and the share of each world follow the `Pace` and `Worlds` sections. If the channel stays
   15 seconds in one dark room, so does the film: a new line adds something to the room, it does not change the room.
+- **Materials** with their seconds: `footage 9, pages 4`. Then `python $S/materials_check.py $STYLE/DNA.md build/SCENES.md` compares the film with
+  the channel and stops on a material the channel does not have (3D above all), too little footage, or too many built places (rule R21).
 - **Recipe**: which storyboarded scene of `DNA.md` it is built like. Two scenes in a row never use the same recipe.
 - **Additions**: what appears on which spoken word, one line each. Times are given as words, never as seconds, so a new
   voice only moves the clock.
 - **Camera**: one path through the whole scene, one direction at a time.
 - **From** (helps, not required): the reference moment it is built after, `- From: VIDEO@9:32 | C67 | what is kept`, with the pack device or `custom`.
+
+**Density does not fall with length.** About five scene ideas a minute (a new thing to look at, not a new effect), or the channel's own number when
+`Pace` gives one. A 10-minute film needs about 50 of them: when the list is short, find more real pictures, do not stretch the scenes you have.
+
+**Check the facts of the script** before the voice is made: every number, date and quote on screen has a source written in the scene, and a line
+without one is changed or dropped.
 
 Then read the list as a viewer: could these be scenes of the channel's next video? A channel that cuts to a new picture every
 two seconds gets scenes of one or two shots; that is also a pace, and `fingerprint.json` says which one it is.

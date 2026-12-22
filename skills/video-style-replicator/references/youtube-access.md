@@ -21,14 +21,17 @@ Typical cost: a reap of 6 videos is 60 to 120 requests, a sweep of 10 whole vide
 ## The built-in pacing
 
 - 2 to 6 seconds between search and lookup requests, 0.3 to 1 s between media ranges.
-- Budgets per connection, kept across runs: 300 API requests an hour and 1,500 a day (`BROLL_YT_PER_HOUR`,
+- Budgets per connection, kept across runs: 150 API requests an hour and 450 a day (`BROLL_YT_PER_HOUR`,
   `BROLL_YT_PER_DAY`); 1,200 media ranges an hour and 6,000 a day (`BROLL_YT_MEDIA_PER_HOUR`, `BROLL_YT_MEDIA_PER_DAY`).
-  They are a hard stop, not a safe target.
+  They are a hard stop, not a safe target. The day counts over all projects on that connection.
 - The first bot check or 429 stops the connection at once; the run goes on with other sources. A 403 on a stream is
   usually an expired link and gets one fresh lookup; three in a row count as a block.
 - Results are cached: searches for 14 days, lookups until the link expires.
 
 Run one reap or one library at a time. Do not raise the budgets to go faster, and do not retry around a block.
+
+**When a block stops the reap, tell the user at once** and give the choice: send the missing files (or a folder of them), name proxies they
+own (below), or let the connection rest. Do not wait for hours in silence and do not swap the reference for another channel.
 
 ## Speed
 
@@ -59,6 +62,7 @@ So 8 MB ranges, 4 at a time, and no gain beyond (`BROLL_YT_STREAMS`, or `--strea
 ## Proxies
 
 Optional and never needed. `BROLL_PROXIES="http://user:pass@host:port,..."`, or a file named in `BROLL_PROXIES_FILE`:
-each is its own lane with its own budget. Fixed residential-provider addresses vary a lot (of four tested, one passed
+one per line, `http://user:pass@host:port` or `host:port:user:pass`; each is its own lane with its own budget. `BROLL_NO_DIRECT=1`
+leaves the home connection out while it rests. Use only proxies the user gave for this, read them from their file, never print or copy them. Fixed residential-provider addresses vary a lot (of four tested, one passed
 everything, the others were refused after 1 to 5 lookups), so test each. Proxies are for spreading a large job, not for
 getting round a block or an access rule.

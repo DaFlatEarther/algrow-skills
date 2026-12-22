@@ -254,6 +254,11 @@ def cmd_voice(a):
     else:
         chunks, total = [(Path(a.inp), 0.0)], float(a.total or 0)
     xs = [load(f) for f, _ in chunks]
+    for (f, _), x in zip(chunks, xs):                                     # a cut inside a word is heard as a stutter
+        k = int(.03 * SR); ref = np.percentile(np.abs(x), 95) + 1e-9
+        for side, e in (("starts", x[:k]), ("ends", x[-k:])):
+            if len(chunks) > 1 and len(e) and np.sqrt(np.mean(e ** 2)) > .06 * ref:
+                print(f"  WARNING {f.name} {side} inside a word: cut it again in the middle of the nearest silence")
     Ls = [lufs(x) for x in xs]
     med = float(np.median([L for L in Ls if L > -70])) if any(L > -70 for L in Ls) else a.target
     gains = [float(np.clip(med - L, -a.max_gain, a.max_gain)) if L > -70 else 0.0 for L in Ls]

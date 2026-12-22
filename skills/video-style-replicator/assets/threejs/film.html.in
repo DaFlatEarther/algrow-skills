@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>film</title><script src="assets/gsap.min.js"></script>
+<style>@font-face{font-family:Manrope;src:url(assets/fonts/Manrope.ttf);font-weight:200 800}html,body{margin:0;padding:0;background:#000;width:1920px;height:1080px;overflow:hidden}#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:#000}#gl{position:absolute;left:0;top:0;width:1920px;height:1080px}#layer{position:absolute;inset:0;overflow:hidden;font-family:Manrope}</style></head>
+<body><main id="stage" data-composition-id="main" data-start="0" data-width="1920" data-height="1080" data-fps="30" data-duration="__DUR__"><canvas id="gl" width="1920" height="1080"></canvas><div id="layer"></div></main>
+<script src="assets/main.js"></script><script>
+const T0=__T0__;let F=null,last=0;window.__timelines=window.__timelines||{};const tl=gsap.timeline({paused:true});tl.set({},{},__DUR__);window.__timelines["main"]=tl;
+window.ready=APP.init(document.getElementById('gl'),document.getElementById('layer')).then(f=>{F=f;F(T0+last)});window.renderAt=t=>F(t);
+window.__hf=window.__hf||{};window.__hf.buildReady=window.__hf.buildReady||{};window.__hf.buildReady["three"]=window.ready;
+window.addEventListener('hf-seek',e=>{last=e.detail.time;if(F)F(T0+last)});
+</script></body></html>

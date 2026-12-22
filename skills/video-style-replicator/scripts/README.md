@@ -21,7 +21,10 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 | `origin_check.py` | rule R20: blocks placeholder text copied over the frame, hints for the rest | 2, 5 |
 | `local_render.py` | the film on this machine, in parts side by side | 5 |
 | `fingerprint.py` | the film as a whole against the channel: `measure`, `gate`, `sheet`, `blind` | 1, 5 |
+| `materials_check.py` | the scene list against the channel's shares of footage, pages, people and 3D | 2 |
+| `edge_check.py` | every line of text against the frame edges through the whole camera move, before any render | 5 |
 | `motion_check.py` | arrivals, boxes, scene ends and grounds, frame by frame | 5 |
+| `picture_check.py` | pictures that go dark at once, an older layer in a fade, a picture shown twice | 5 |
 | `pod_pipeline.py` | clips, stills and render on a rented GPU host | 4, 5 |
 | `finish_film.py` | the look, the fade and the sound on the rendered film | 5 |
 | `qa_gate.py` | every automatic check of the finished film (below) | 5 |

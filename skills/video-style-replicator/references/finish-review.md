@@ -15,20 +15,28 @@ card or a circle is right when the reference does it, and a fault when it is acc
 2. **Frames and insets.** Footage inside a TV, phone, laptop or window fills the screen exactly: no gap, no bezel covered,
    no black bars, no vertical clip in a landscape screen. Its subject is visible and centred.
 3. **Boxes, circles, underlines, highlights.** They hug their target with an even margin. None cuts through it, misses it or
-   leaves a large gap. They stay on it while the page moves.
+   leaves a large gap. They stay on it while the page moves. **Their colour stands out from the ground**: no red marker on a
+   red room, no accent letters on a ground of the same colour. Change the marker or the ground.
 4. **Arrows and leaders.** The tip lands on the thing it names, not short, not past, not on a neighbour. The shaft comes
    from empty space and does not cross the subject. The head follows the line's direction. Lines draw on; they do not pop
-   in whole. A label sits in empty space, not on the subject.
+   in whole. A label sits in empty space, not on the subject. **A thread or string starts and ends at the centre of its pin**,
+   under the pin's head: compute the pin from the card's place, size and tilt (`Scene.pin`, `Scene.thread`), never by hand.
 5. **Text.** Readable on a phone. Nothing cut by the frame, by a card's edge or by a crop: captured pages show whole lines.
    Even margins inside cards. No text over other text. Enough contrast with what is behind it. Held long enough: about 1 s
-   per 3 words, 3.5 s for a card with figures.
+   per 3 words, 3.5 s for a card with figures. **A sentence that follows the voice stays 0.3 s or more after its last word,
+   and the next picture waits for it.** Time its exit on the end of its own last word, never on the start of the next one. No
+   room in the voice: open a breath of 0.3 to 0.5 s there (cut in a measured silence).
 6. **Entrances and exits.** Everything arrives and leaves with a movement, unless the whole shot cuts. Nothing jumps
    between two frames. Nothing leaves before it could be read, and no part of a graphic drops away while the rest stays.
-7. **Cuts.** No black frame, no stray frame of another scene. No fragment shorter than a second between two related shots. No
+7. **Cuts.** No black frame, no stray frame of another scene. No picture that shows before its card or its line arrives. No fragment shorter than a second between two related shots. No
    zoom that ends in an unrelated cut. A date or a title is followed directly by what it announces.
 8. **Repetition.** The same effect, entrance, clip or background coming back too soon.
 9. **Level of finish.** An effect clearly rougher than the others. A plain dark rectangle with default type. A flat object
    without shadow or thickness. Something floating, or poking through something else.
+    **No person and no picture is cut in two.** A cut-out shows a whole head at least: hair, chin and neck, then the
+    shoulders or more. The line where it ends is under the frame's bottom edge or behind something solid (a desk, a card),
+    never in the open. A picture that is painted only halfway (its top is there, the rest is missing) was photographed
+    before it had loaded: take the still again, and look at that moment in the finished film.
 10. **Real things.** Logos, icons and screens are the real ones, current for the period, unaltered and sharp. No invented
     title typeface for a brand.
 11. **Movement.** Smooth, with no steps. Objects keep their proportions and move as real ones do. The camera never pushes the

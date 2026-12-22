@@ -32,6 +32,15 @@ too small to read? Does the device suit this line? Read the picture against the 
 `- text-cut 41.9: a street sign in the footage, not our title (project/stills/at-41.9s.png)`: the check, the second in the
 film, the reason, the image.
 
+Stills miss a line that leaves the frame between two of them, because the camera keeps pushing in. `edge_check.py` follows every line of text
+through the whole move and names the ones cut by an edge or too close to it (about a minute for 34 scenes in 5 parallel runs, no render):
+
+```bash
+python $S/edge_check.py project all --step .3 --margin 5        # or S01,S06,S11 ...: split the scenes over 4-5 runs at once
+```
+
+A calendar or a card that the camera crosses on purpose is a false alarm; a sentence, a number or a headline is not.
+
 Fix everything in one go, in the shot files or in the device, book again, take the stills of the fixed shots only into
 the same folder, and look at them. Run `check` once more, because `run.py` wants `STILLS.md` newer than the project;
 do not go through all the sheets again.
@@ -92,7 +101,8 @@ reference does not have. They are applied here and not in the pages, so they nev
 This is for every render that leaves your hands: the film, but also a preview of 20 seconds. It takes about a minute.
 
 ```bash
-python $S/motion_check.py out/final.mp4 --project project --scenes project/shots.json --words build/words.json --out review/motion
+python $S/motion_check.py out/final.mp4 --project project --scenes project/shots.json --words build/words.json --voice audio/voice.wav --out review/motion
+python $S/picture_check.py out/final.mp4        # rule R23; a film rendered in parts: give every part, in order
 ```
 
 It measures what goes wrong only while things move (rules R15 to R18) and makes sheets with one row per event: each arrival,

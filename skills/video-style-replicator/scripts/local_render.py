@@ -38,6 +38,9 @@ def link(src, dst):
             shutil.copy2(x, t)
 
 
+PROBE = (Path(__file__).resolve().parent / "lib" / "gpu_probe.mjs").as_uri()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project"); ap.add_argument("--out", required=True); ap.add_argument("--parts", type=int, default=12)
@@ -64,9 +67,10 @@ def main():
             t0 = time.time(); out.unlink(missing_ok=True)
             with open(d / f"render{go}.log", "w", encoding="utf-8") as log:
                 rc = subprocess.run([npx, HF, "render", ".", "--fps", str(a.fps), "--quality", a.quality, "--workers", str(a.workers), "--gpu", "--browser-timeout", "180",
-                                     "--output", str(out), "--quiet"], cwd=d, stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PRODUCER_PAGE_NAVIGATION_TIMEOUT_MS="240000")).returncode
+                                     "--output", str(out), "--quiet"], cwd=d, stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PRODUCER_PAGE_NAVIGATION_TIMEOUT_MS="240000", NODE_OPTIONS=(os.environ.get("NODE_OPTIONS", "") + " --import " + PROBE).strip())).returncode
             n = frames(out) if out.exists() else 0
-            print(f"part {k}: {n}/{y - x} frames, {time.time() - t0:.0f} s (exit {rc}, attempt {go})", flush=True)
+            slow = n and b"x264 - core" in out.open("rb").read(40_000_000)      # the encode fell back to the processor
+            print(f"part {k}: {n}/{y - x} frames, {time.time() - t0:.0f} s (exit {rc}, attempt {go}), encoded on the {'CPU: slower, close other programs that use the card' if slow else 'GPU'}", flush=True)
             if rc == 0 and abs(n - (y - x)) <= 2:
                 return True
         return False

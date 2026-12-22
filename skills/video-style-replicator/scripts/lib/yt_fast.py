@@ -17,7 +17,7 @@ How it stays fast and quiet (see references/youtube-access.md for the why):
   5. one ffmpeg cut, video only.
 
 Pacing: every YouTube request goes through its connection's pacer (random gaps, BROLL_YT_GAP="2,6" seconds for the API,
-BROLL_YT_GAP_MEDIA="0.3,1.0" for stream bytes) and its budget (API: BROLL_YT_PER_HOUR, default 300; BROLL_YT_PER_DAY,
+BROLL_YT_GAP_MEDIA="0.3,1.0" for stream bytes) and its budget (API: BROLL_YT_PER_HOUR, default 150; BROLL_YT_PER_DAY,
 default 1500; stream byte ranges: BROLL_YT_MEDIA_PER_HOUR 1200 / BROLL_YT_MEDIA_PER_DAY 6000, or counted with the API when
 BROLL_YT_SHARED_BUDGET=1, the old way), kept across runs. Each request is logged (one JSON line, with its bytes and
 seconds) in <state dir>/youtube_requests.jsonl.
@@ -66,9 +66,10 @@ CHUNK = int(float(os.environ.get("BROLL_YT_CHUNK_MB") or 8) * (1 << 20))   # byt
 STREAMS = max(1, int(os.environ.get("BROLL_YT_STREAMS") or 4))
 REST_S = 3600                           # a bot check lasts about an hour: retrying sooner only extends it
 REST_MAX = 12 * 3600
-PER_HOUR = int(os.environ.get("BROLL_YT_PER_HOUR") or 300)   # requests one connection may send per hour. Measured from a
-#   home IP: ~1200 in 27 minutes passed, then the IP got the bot check about an hour later. 300/h stays far below.
-PER_DAY = int(os.environ.get("BROLL_YT_PER_DAY") or 1500)
+PER_HOUR = int(os.environ.get("BROLL_YT_PER_HOUR") or 150)   # requests one connection may send per hour. Measured from a
+#   home IP: ~1200 in 27 minutes passed, then the IP got the bot check about an hour later. Another day the check came after 495 requests, another after 260 in 2 h 27:
+#   150/h and 450/day stay below all three.
+PER_DAY = int(os.environ.get("BROLL_YT_PER_DAY") or 450)
 # Stream byte ranges (googlevideo, not the API) have their own budget, so a fast library download in 8 MB ranges does
 # not eat the API budget and stall the lookups. The bot check comes from the API side (search / watch / player).
 # BROLL_YT_SHARED_BUDGET=1: the old way, media requests counted in the API budget above.
@@ -281,6 +282,7 @@ class Lane:
         return time.time() >= self.rest_until
 
     def rest(self, why, secs=None):
+        why = re.sub(r"//[^/@\s]+@", "//", str(why))        # an error can quote the proxy address: no credentials in logs
         if "hourly budget" in str(why) or "daily budget" in str(why):   # not a block: wait only until the budget frees up
             self.rest_until = max(time.time() + 60, getattr(self, "budget_free", 0))
             print(f"  youtube lane {self.name}: {str(why)[:90]}")
@@ -365,13 +367,23 @@ class Lane:
             self._visitor = v
 
 
+def proxy_url(line):
+    """"host:port:user:pass" or "host:port", as most sellers write them -> the http:// address requests wants"""
+    if "://" in line:
+        return line
+    p = line.split(":", 3)
+    if len(p) == 4:
+        return f"http://{urllib.parse.quote(p[2], safe='')}:{urllib.parse.quote(p[3], safe='')}@{p[0]}:{p[1]}"
+    return "http://" + line
+
+
 def load_lanes(path=None):
     items = [p.strip() for p in (os.environ.get("BROLL_PROXIES") or "").split(",") if p.strip()]
     f = path or os.environ.get("BROLL_PROXIES_FILE")
     if f and Path(f).exists():
         items += [ln.strip() for ln in Path(f).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
     lanes = [] if os.environ.get("BROLL_NO_DIRECT") and items else [Lane(None)]
-    return lanes + [Lane(p) for p in dict.fromkeys(items)]
+    return lanes + [Lane(proxy_url(p)) for p in dict.fromkeys(items)]
 
 
 class LanePool:

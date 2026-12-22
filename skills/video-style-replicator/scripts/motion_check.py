@@ -2,7 +2,7 @@
 """motion_check.py - what stills hide: things that are wrong only at the moment they arrive, or at a scene's end.
 Run it on every render, previews included, BEFORE anybody sees the clip.
 
-  motion_check.py FILM.mp4 --project PROJECT --scenes scenes.json [--words words.json] --out review/motion [--only S02,S05]
+  motion_check.py FILM.mp4 --project PROJECT --scenes scenes.json [--words words.json --voice voice.wav] --out review/motion [--only S02,S05]
 
 It writes MOTION.md (measured faults, exit 1 when there are any) and one sheet per scene, `<scene>_NN.jpg`: a row per event
 (something arrives, a box is drawn, a scene ends) with the frames 0.1 s before and 0.1 / 0.3 / 0.6 / 1.1 s after it. LOOK AT
@@ -17,6 +17,11 @@ EVERY SHEET: the measures catch these faults, your eyes catch the rest.
   ground-shift     the dark ground gets darker or lighter for a moment and comes back (a blur filter without
                    color-interpolation-filters="sRGB", a glow or a grade that switches on during a move)
   black-level      a dark scene or card that stands on a lighter black than the rest of the film
+  text-cut-short   a sentence on screen leaves less than 0.3 s after its last word is said (needs --words)
+  word-cut         the next scene arrives before the last word of this one is finished (needs --words; --voice, the voice alone on
+                   the film's clock, gives the real end of the word: a transcript is off by up to 0.3 s)
+  frozen           the picture does not change at all for 1.5 s or more (a broken join or a stuck clip; a real hold keeps a drift)
+  black-gap        0.7 s or more of black inside the film (a part rendered without its scene)
   zoom-yoyo        the camera pushes in and pulls out again (or the reverse) without a hold between the two
 
 scenes.json (or the project's shots.json): {"scenes": [{"id", "f0", "f1", "text"}]} in frames; an empty text = a silent card. Compositions made with
@@ -191,19 +196,72 @@ def scene(a, sc, k, P, words, T0):
     return bad
 
 
+def stuck(film, first, dur):
+    """the whole film, not scene by scene: pictures that stand still and black holes. Both came from a join that looked fine on stills"""
+    def rd(t):
+        b = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{t:.3f}", "-t", "30", "-i", str(film), "-an", "-vf", f"fps={FPS},scale=320:180", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+        F = np.frombuffer(b, np.uint8).reshape(-1, 180, 320).astype(np.int16); return F.mean((1, 2)), [float((np.abs(y - x) > 2).mean()) for x, y in zip(F, F[1:])] + [1.0] * bool(len(F))
+    with ThreadPoolExecutor(4) as ex: R = list(ex.map(rd, np.arange(0, dur, 30)))
+    lum = np.concatenate([r[0] for r in R]); mv = np.concatenate([r[1] for r in R]); bad = []
+    for name, on, least, say in (("black-gap", lum < 2.5, .7, "of black"), ("frozen", (mv < .0004) & (lum >= 2.5), 1.5, "without any movement")):
+        k = 0
+        for i, v in enumerate(list(on) + [False]):
+            if v: k += 1; continue
+            if k / FPS >= least and not (name == "black-gap" and (i >= len(on) - 5 or i - k < 3)): bad.append((round(first + (i - k) / FPS, 2), "film", name, f"{k / FPS:.1f} s {say}"))
+            k = 0
+    return bad
+
+
+def word_ends(words, voice):
+    """the end of every word; with the voice, the start of the silence that follows it when there is one"""
+    E = [w["end"] for w in words]
+    if not voice: return E
+    b = subprocess.run(["ffmpeg", "-v", "error", "-i", str(voice), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
+    x = np.frombuffer(b, np.int16).astype(np.float32) / 32768; n = len(x) // 160; q = 20 * np.log10(np.sqrt((x[:n * 160].reshape(n, 160) ** 2).mean(1)) + 1e-6) < -45
+    run, k = [], 0
+    for i, v in enumerate(list(q) + [False]):
+        if v: k += 1
+        else:
+            if k >= 8: run.append(((i - k) / 100, i / 100))
+            k = 0
+    for i, e in enumerate(E):
+        c = [a for a, z in run if words[i]["start"] + .05 < a and a - .35 < e < z + .35]
+        if c: E[i] = min(c, key=lambda a: abs(a - e))
+    return E
+
+
+def spoken(texts, sc, words, E):
+    """texts that leave, and scenes that change, before the words are finished"""
+    nm = lambda v: re.sub(r"[^a-z0-9]", "", v.lower()); N = [nm(w.get("word") or w.get("w") or "") for w in words]; bad = []
+    for sid, t in texts:
+        q = [nm(v) for v in t["text"].split()]; q = [v for v in q if v][-3:]
+        hit = [i + len(q) - 1 for i in range(len(N) - len(q) + 1) if q and N[i:i + len(q)] == q]
+        hit = [i for i in hit if t["start"] - 4 < words[i]["start"] < t["end"] + 2]
+        if hit:
+            i = min(hit, key=lambda i: abs(E[i] - t["end"])); h = t["end"] - E[i]
+            if h < .28: bad.append((round(t["end"], 2), sid, "text-cut-short", f"'{t['text'][-40:]}' leaves {h:+.2f} s after its last word is said: hold it 0.3 s or more, and open a breath in the voice if there is no room"))
+    for s, n in zip(sc, sc[1:]):
+        t = n["f0"] / 30; own = [i for i, w in enumerate(words) if s["f0"] / 30 - .1 <= w["start"] < t - .05]
+        if own and n.get("text") and t < E[own[-1]] - .1: bad.append((round(t, 2), s["id"], "word-cut", f"the next scene arrives {E[own[-1]] - t:.2f} s before '{words[own[-1]].get('word') or words[own[-1]].get('w')}' is finished"))
+    return bad
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("film", type=Path); ap.add_argument("--project", type=Path, required=True); ap.add_argument("--scenes", type=Path, required=True)
-    ap.add_argument("--words", type=Path); ap.add_argument("--out", type=Path, required=True); ap.add_argument("--only", default="")
+    ap.add_argument("--words", type=Path); ap.add_argument("--voice", type=Path, help="the voice alone, on the film's clock"); ap.add_argument("--out", type=Path, required=True); ap.add_argument("--only", default="")
     ap.add_argument("--first", type=float, default=0, help="film second at which this file starts (a preview of one passage)")
     a = ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True)
     d = json.loads(a.scenes.read_text(encoding="utf-8")); sc = d.get("scenes") or [dict(id=x["id"], f0=x["start_f"], f1=x["end_f"], text=(x.get("meta") or {}).get("line", "")) for x in d["shots"]] if isinstance(d, dict) else d; only = set(filter(None, a.only.split(",")))
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(a.film)], capture_output=True, text=True).stdout)
     sc = [s for s in sc if s["f0"] / 30 >= a.first - .02 and s["f0"] / 30 - a.first < dur - .2]
     words = json.loads(a.words.read_text(encoding="utf-8")) if a.words else []; words = words.get("words", words) if isinstance(words, dict) else words
-    P = probe(a.project, sc, only); bad = []
+    P = probe(a.project, sc, only); bad = stuck(a.film, a.first, dur)
     with ThreadPoolExecutor(3) as ex:
         for r in ex.map(lambda k: scene(a, sc, k, P, words, a.first), [k for k, s in enumerate(sc) if not only or s["id"] in only]): bad += r
+    if words:
+        T = [(x["id"], t) for x in (json.loads(p.read_text(encoding="utf-8")) for p in sorted((a.project / "build/shots").glob("*.json"))) for t in (x.get("meta") or {}).get("texts") or []]
+        bad += [b for b in spoken(T, sc, words, word_ends(words, a.voice)) if not only or b[1] in only]
     lo = min((v for _, v in BLACK.values()), default=0)      # one black for the whole film
     bad += [(round(t, 2), s, "black-level", f"this scene stands on black {v}, the film's black is {lo}: a lighter ground hides under it") for s, (t, v) in BLACK.items() if v > lo + 2]
     bad.sort(); md = ["# Motion check", "", f"{a.film.name}: {len(bad)} measured faults. Look at every sheet in this folder as well.", "", "| time | scene | check | what |", "|---|---|---|---|"]

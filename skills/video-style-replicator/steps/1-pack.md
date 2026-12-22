@@ -78,6 +78,9 @@ python $S/fingerprint.py sheet A.mp4 --out reap/style/timeline_1.jpg --from 0 --
 `style/DNA.md` with these sections:
 
 - `## Era`: which videos, which look, what was left out and why.
+- `## Materials`: what the pictures are made of, one line each with its share of the time, read on the sheets of whole videos: `- footage: 40 %`,
+  `- pages: 20 %` (posts, articles, documents), `- people: 15 %` (cut-outs, hanging cards), `- sentence: 10 %`, `- place: 15 %` (built from real
+  pictures), `- 3d: none`. The plan of every film is checked against it (rule R21), so write `3d: none` when the channel has none.
 - `## Worlds`: the 3 to 6 grounds the channel lives in (black grid floor, dark desktop with floating windows, pale studio...), each
   with exact colours, light, what stands in it, and its share of the film's time.
 - `## Pace`: worlds per minute, how long it stays, how often something is *added* inside a world, black gaps, how a chapter opens.

@@ -178,6 +178,24 @@ in brackets are rows of `stills_check.py`, which measures them before the render
   looks best with the real thing it is about. A new effect starts from a real moment of the reference and keeps its look and how many things it shows;
   when the pack already has that moment, start from that device. Where the channel was lazy, keep its style and do better.
   A drawn window or a scene of pure type is fine when it is clean: **do not redo a scene that already looks good.**
+- **R21 Same materials as the channel** [`materials_check.py`, before anything is built]: the film is made of what the reference is made of,
+  in the same shares: footage, photos and cut-outs, typed pages, sentences, built places. **3D only when the reference is made in 3D.** A faceless
+  channel that lives on footage, articles and cut-outs gets no 3D sets, no modelled objects, no Three.js and no Blender, even though the tools are
+  here and even when a line would make a nice 3D scene. That a tool exists is never a reason to use it. A small object with some depth (boxes
+  with a brand logo on them, a sign, a stack of cards) is fine when it is clean and could be on the channel: what is refused is a whole
+  scene built in 3D where the channel would show footage, an article or a person.
+- **R22 Every fact gets a real scene, nothing hangs**: no cards on a cord, with pegs, tilted or swinging, even where the channel has a scene like
+  that (what looks cheap in the reference is done better, R20). An article is read on its own full-frame page, the marker on the voice; an amount
+  becomes things you can count (one pile = 100 million, one figure = 50 people, a tower twice as high, a check written word by word); a person fills
+  the frame. The next article gets another layout. What does hold something touches it: a string starts on the letter or the edge it is tied to.
+  Words at the edge of a camera move are either whole or out of the frame, never cut in half.
+  A line written on an object (a check, a form, a sign, a label) is measured and sized to end before its rule, box or edge does, and never
+  touches the box next to it: compute the size from the measured width, do not pick it by eye.
+- **R23 Clean light and clean layers** [`picture_check.py`, on every rendered part]: a picture never goes dark right after it arrives; it arrives
+  dark already, or stays clear 1.3 s or more and dims over 0.8 s or more. A shot lasts until the next one is fully in, so no older layer shows in
+  the fade. A banner or a channel logo is cropped out of the source, not hidden under a strip that fades before the clip does.
+- **R24 One source, one place** [`materials_check.py --built` lists them]: a clip or a photo is used in one scene of the film. Two moments of one clip
+  back to back in the same scene are fine; the same trading floor in three chapters is not. Spread the sourced files over the scenes at the plan.
 <!-- FINISH RULES: END -->
 
 ## Hard rules
