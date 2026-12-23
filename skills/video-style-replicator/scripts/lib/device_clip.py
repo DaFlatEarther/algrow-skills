@@ -17,7 +17,8 @@ HyperFrames 0.8.162 has no time-range render: `render` always renders the whole 
 browser session per batch, all frames in one batch by default), then encodes the PNGs with ffmpeg.
 
 Writes:
-  DIR/frames/f_00000.png ...   one PNG per frame (frame i = project time start + i/fps)
+  DIR/frames/f_00000.png ...   one PNG per frame (frame i = project time start + i/fps), deleted at the end
+                               unless --keep-frames
   DIR/clip.mp4                 H.264, crf 14, at --fps
   DIR/clip.json                project, times, fps, size, seconds per frame, the compare.py diff command to run
   with --ref: DIR/ref.mp4      the reference from --ref-at for the same duration, at the clip's fps and size
@@ -269,6 +270,7 @@ def main():
     ap.add_argument("--crf", type=int, default=14)
     ap.add_argument("--cores", type=int, default=4)
     ap.add_argument("--keep-copy", action="store_true", help="keep the temporary project copy")
+    ap.add_argument("--keep-frames", action="store_true", help="keep DIR/frames (deleted once clip.mp4 is made)")
     ap.add_argument("--force", action="store_true", help=f"allow more than {MAX_S:g} s / {MAX_FRAMES} frames")
     a = ap.parse_args()
 
@@ -376,6 +378,9 @@ def main():
                     "match_diff": (f"python compare.py diff \"{a.ref}\" --ref-from {a.ref_at:g} "
                                    f"--ref-to {a.ref_at + n / fps:.3f} \"{out / 'clip.mp4'}\" --build-from 0 "
                                    f"--box X,Y,W,H --out DIR")})
+    if not a.keep_frames:                          # 100 MB for a 3 s device: they are in clip.mp4 now
+        shutil.rmtree(fdir)
+        res["frames_dir"] = None
     (out / "clip.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     print(f"{n} frames in {t_snap:.1f} s ({t_snap / n:.2f} s/frame, mostly the browser start)")
     print(f"-> {out / 'clip.mp4'}" + (f"  {out / 'side_by_side.mp4'}  {out / 'pairs.jpg'}" if a.ref else ""))

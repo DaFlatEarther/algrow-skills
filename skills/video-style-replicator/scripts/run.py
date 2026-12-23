@@ -11,6 +11,7 @@ count. Nothing is trusted from memory or from a summary: delete a file and its s
     python run.py confirm STEP --how "..."              # steps that need the user (feasibility): how they were told
     python run.py waive STEP --user-said "..."          # skip a step ONLY when the user said so (their words, quoted)
     python run.py review [--dir ...]                    # pack: sheets for a reviewer who did not build the devices
+    python run.py clean [--dir ...]                     # a finished pack: delete the whole videos (1-3 GB)
     python run.py finish  [--dir ...]                   # exit 0 and RUN_REPORT.md only when every step is DONE
 
 Jobs
@@ -1279,6 +1280,18 @@ def cmd_review(a):
     print("Tell it nothing about the devices or what you think of them. Then run.py check review.")
 
 
+def cmd_clean(a):
+    """delete what a finished pack needs no more: the whole videos, and frames of proofs that are in their clips by now"""
+    st = load(a.dir)
+    if st["job"] == "pack" and any(r[2] == "OPEN" for r in evaluate(st)) and not a.anyway:
+        sys.exit("the pack is not finished: its videos are still needed (--anyway deletes them all the same)")
+    gone = [P(st, "reap") / "full"] + [f for f in (P(st, "style") / "proof").glob("*/ours/frames") if (f.parent / "clip.mp4").is_file()]
+    size = sum(x.stat().st_size for d in gone if d.is_dir() for x in d.rglob("*") if x.is_file())
+    for d in gone:
+        shutil.rmtree(d, ignore_errors=True)
+    print(f"deleted {size / 1e9:.1f} GB: the whole videos and leftover frames. The pack, its proofs, the 360p videos and the sharp clips stay")
+
+
 def told(st):
     """a pack's plain numbers for the user: what was measured, what was only accepted by eye"""
     style = P(st, "style")
@@ -1335,6 +1348,9 @@ def main():
     c = sub.add_parser("check")
     c.add_argument("step")
     c.add_argument("--dir", default=".")
+    k = sub.add_parser("clean")
+    k.add_argument("--dir", default=".")
+    k.add_argument("--anyway", action="store_true")
     f = sub.add_parser("confirm")
     f.add_argument("step")
     f.add_argument("--how", required=True)
@@ -1345,7 +1361,7 @@ def main():
     w.add_argument("--dir", default=".")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    {"start": cmd_start, "status": cmd_status, "check": cmd_status, "finish": cmd_finish, "review": cmd_review,
+    {"start": cmd_start, "status": cmd_status, "check": cmd_status, "finish": cmd_finish, "review": cmd_review, "clean": cmd_clean,
      "confirm": cmd_confirm, "waive": cmd_waive}[a.cmd](a)
 
 

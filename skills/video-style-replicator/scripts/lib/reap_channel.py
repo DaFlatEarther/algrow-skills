@@ -13,6 +13,7 @@
     python analyze.py channel sweep --out DIR [--sweep-n 10] [--top 3] [--cover 1] [--height 360] [--plan-only]   # whole videos, low res
     python analyze.py channel sweep --out DIR FILE [FILE ...]                  # the same from files on disk (nothing copied)
     python analyze.py channel inventory --out DIR                              # lib/inventory.py: every moment, grouped -> LABELS.md
+    python analyze.py channel full --out DIR [VIDEO_ID ...]                    # the sweep's videos whole, at 1080p -> full/
     python analyze.py channel clip --out DIR VIDEO_ID@MM:SS [...] [--dur 8]    # 720p+ clips, each from 1 s before its moment (or ID@MM:SS-MM:SS)
 
 A style is what REPEATS across a channel's videos, so the skill studies several videos, not one:
@@ -57,6 +58,7 @@ A style is what REPEATS across a channel's videos, so the skill studies several 
            attribute. -> inventory/inventory.json, INDEX_*.jpg, groups/G*.jpg, categories/*.jpg, LABELS.md, CATEGORIES.md.
   clip     720p+ clips of moments of the sweep (the inventory shows VIDEO_ID@MM:SS on every tile), for font and texture
            work on a device the hi-res windows did not catch. Give all moments in ONE call: they download side by side.
+           Cut from full/<id>.mp4 when that is there, without a download.
            ID@4:12 starts 1 s before 4:12 and lasts --dur; ID@4:12-4:20 is exactly those seconds. hd/clips.json says
            which seconds each file holds. Three failures in a row stop the call.
 
@@ -791,8 +793,6 @@ def clip(a):
     """short 720-1080p clips of moments of any video of the channel (inventory items seen at low resolution): for fonts,
     texture and fine edges. hd/<id>_<start>-<end>.mp4 (seconds of the video), video only; hd/clips.json says exactly
     which second of the video each file starts at. Several at once when the connection allows it (yt_fast.AT_ONCE)."""
-    import threading
-    from concurrent.futures import ThreadPoolExecutor, as_completed
     import yt_fast
     out = _out(a)
     hd = out / "hd"
@@ -805,25 +805,88 @@ def clip(a):
             print(f"  {dest} (already there)")
         else:
             todo.append((vid, start, end, dest))
-    at_once = getattr(yt_fast, "AT_ONCE", 1)
-    pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=at_once)
-    stop, lock, failed, in_a_row, t0 = threading.Event(), threading.Lock(), [], 0, time.time()
+    local = [job for job in todo if (out / "full" / f"{job[0]}.mp4").exists()]
+    for vid, start, end, dest in local:                  # the whole video is here: cut to the frame, at once
+        whole = out / "full" / f"{vid}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{start:.3f}", "-i", str(whole), "-t", f"{end - start:.3f}", "-an",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", str(dest)], check=True)
+        index[dest.name] = {"video": vid, "from": round(start, 3), "to": round(start + _probe(dest)[0], 3), "height": _height(whole)}
+        print(f"  {dest}: seconds {start:.1f} to {index[dest.name]['to']:.1f}, cut from {whole}", flush=True)
+    if local:
+        (hd / "clips.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
 
-    def one(vid, start, end, dest):
+    def one(lane, vid, start, end, dest):
+        info = dict(yt_fast.lookup(vid, lane))
+        raw = dest.with_suffix(".part.mp4")
+        got = yt_fast.window(info, lane, start, end - start, raw)
+        remux(raw, dest)
+        return {"video": vid, "from": round(got, 3), "to": round(got + _probe(dest)[0], 3), "height": info.get("height")}
+
+    def done(job, got):
+        index[job[3].name] = got
+        (hd / "clips.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
+        return f"{job[3]}: seconds {got['from']:.1f} to {got['to']:.1f} of the video ({got['height']}p)"
+    _side_by_side(a, [job for job in todo if job not in local], one, done, lambda job: f"{job[0]}@{job[1]:g}")
+
+
+def _height(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    return int(r.stdout.strip().split(",")[0] or 0) or None
+
+
+def full(a):
+    """the videos the sweep studies, whole and sharp (1080p): full/<id>.mp4. Fonts, textures and fine edges are read off
+    these, and `clip` cuts from them, so nothing is fetched moment by moment. Start it right after `pick`, in the
+    background. 1 to 3 GB: `run.py clean` deletes them when the pack is saved."""
+    import yt_fast
+    out = _out(a)
+    fdir = out / "full"
+    fdir.mkdir(exist_ok=True)
+    if a.files:
+        videos = [{"id": f.strip()} for f in a.files]
+    else:
+        pj = _j(out / "picks.json")
+        if not pj:
+            sys.exit("no picks.json: run `analyze.py channel pick URL --out DIR` first, or give VIDEO_IDs")
+        videos = sweep_videos(out, pj, a.sweep_n, a.top)
+    for part in fdir.glob("*.part.mp4"):
+        part.unlink()
+    todo = [(v["id"], fdir / f"{v['id']}.mp4") for v in videos if not (fdir / f"{v['id']}.mp4").exists()]
+    if _free_gb(out) < a.min_free_gb + 0.3 * len(todo):
+        sys.exit(f"not enough disk for {len(todo)} whole videos: {_free_gb(out):.1f} GB free")
+
+    def one(lane, vid, dest):
+        info = dict(yt_fast.lookup(vid, lane))
+        raw = dest.with_suffix(".part.mp4")
+        yt_fast.window(info, lane, 0.0, float(info.get("duration") or 0) or 36000.0, raw)
+        remux(raw, dest)
+        return dest.stat().st_size
+
+    _side_by_side(a, todo, one, lambda job, size: f"{job[1]}: {size / 1e6:.0f} MB", lambda job: job[0])
+    print(f"full: {len(list(fdir.glob('*.mp4')))} whole videos in {fdir}")
+
+
+def _side_by_side(a, todo, one, done, name):
+    """one(lane, *job) for every job, as many at once as the connection allows (yt_fast.AT_ONCE); done(job, result) says what
+    came. Three failures in a row stop the rest: the reason is shared then. Exits when any failed; finished files stay"""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import yt_fast
+    if not todo:
+        return
+    at_once = min(getattr(yt_fast, "AT_ONCE", 1), len(todo))
+    pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=at_once)
+    stop, failed, in_a_row, t0 = threading.Event(), [], 0, time.time()
+
+    def work(job):
         if stop.is_set():
             return None
         lane = pool.take()
         if lane is None:
             raise yt_fast.Blocked("YouTube is resting on every connection: try again in about an hour")
         try:
-            info = dict(yt_fast.lookup(vid, lane))
-            raw = dest.with_suffix(".part.mp4")
-            got = yt_fast.window(info, lane, start, end - start, raw)
-            remux(raw, dest)
-            with lock:
-                index[dest.name] = {"video": vid, "from": round(got, 3), "to": round(got + _probe(dest)[0], 3), "height": info.get("height")}
-                (hd / "clips.json").write_text(json.dumps(index, indent=1), encoding="utf-8")
-            return index[dest.name]
+            return one(lane, *job)
         except yt_fast.Blocked as e:
             lane.rest(str(e))
             raise
@@ -831,25 +894,25 @@ def clip(a):
             pool.give(lane)
 
     with ThreadPoolExecutor(at_once) as ex:
-        jobs = {ex.submit(one, *job): job for job in todo}
+        jobs = {ex.submit(work, job): job for job in todo}
         for n, f in enumerate(as_completed(jobs), 1):
-            vid, start, _, dest = jobs[f]
+            job = jobs[f]
             try:
                 got = f.result()
-                if got:
+                if got is not None:
                     in_a_row = 0
-                    print(f"  [{n}/{len(todo)}, {time.time() - t0:.0f} s] {dest}: seconds {got['from']:.1f} to {got['to']:.1f} of the video ({got['height']}p)", flush=True)
+                    print(f"  [{n}/{len(todo)}, {time.time() - t0:.0f} s] {done(job, got)}", flush=True)
             except yt_fast.Blocked as e:
                 stop.set()
-                failed.append(f"{vid}@{start:g}: {str(e)[:160]}")
-            except Exception as e:  # noqa: BLE001  one clip that fails does not cost the others
-                failed.append(f"{vid}@{start:g}: {str(e)[:160]}")
+                failed.append(f"{name(job)}: {str(e)[:160]}")
+            except Exception as e:  # noqa: BLE001  one that fails does not cost the others
+                failed.append(f"{name(job)}: {str(e)[:160]}")
                 print(f"  [{n}/{len(todo)}] FAILED {failed[-1]}", flush=True)
                 in_a_row += 1
                 if in_a_row >= 3:
-                    stop.set()               # not one bad clip: the reason is shared, so the rest would fail too
+                    stop.set()
     if failed:
-        sys.exit(f"{len(failed)} clip(s) failed" + (", stopped there (finished ones are kept)" if stop.is_set() else "") + ":\n  " + "\n  ".join(failed))
+        sys.exit(f"{len(failed)} download(s) failed" + (", stopped there (finished ones are kept)" if stop.is_set() else "") + ":\n  " + "\n  ".join(failed))
 
 
 def _tsec(s):
@@ -961,10 +1024,10 @@ def style(a):
 
 def main():
     # a video ID can start with a dash (-AbCdEfGhIj): with a space before it argparse does not take it for an option
-    sys.argv[1:] = [f" {x}" if re.match(r"-[A-Za-z0-9_-]{10}@\d", x) else x for x in sys.argv[1:]]
+    sys.argv[1:] = [f" {x}" if re.match(r"-[A-Za-z0-9_-]{10}@\d|-[A-Za-z0-9_][A-Za-z0-9_-]{9}$", x) else x for x in sys.argv[1:]]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["all", "pick", "plan", "fetch", "local", "analyze", "devices", "style", "words",
-                                     "sweep", "inventory", "clip"])
+                                     "sweep", "inventory", "clip", "full"])
     ap.add_argument("url", nargs="?", help="the channel link (pick / all)")
     ap.add_argument("files", nargs="*", help="video files (local)")
     ap.add_argument("--out", required=True)
@@ -992,9 +1055,9 @@ def main():
     ap.add_argument("--inv-fps", type=float, default=10.0, help="inventory: frames a second read (default 10)")
     ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept)")
     a = ap.parse_intermixed_args()         # the files may come after the options, on every Python
-    if a.step in ("local", "sweep", "clip"):
+    if a.step in ("local", "sweep", "clip", "full"):
         a.files = ([a.url] if a.url else []) + a.files
-        if not a.files and a.step != "sweep":
+        if not a.files and a.step not in ("sweep", "full"):
             sys.exit("give the video files" if a.step == "local" else "give VIDEO_ID@MM:SS")
     sys.stdout.reconfigure(encoding="utf-8")
     import priority                       # heavy work: keep the computer usable (children follow the level)
@@ -1029,6 +1092,8 @@ def main():
         sweep(a)
     if a.step == "clip":
         clip(a)
+    if a.step == "full":
+        full(a)
     if a.step == "inventory":
         inventory(a)
 

@@ -43,6 +43,7 @@ them", however good each effect is.
 
 ```bash
 python $S/analyze.py channel pick "CHANNEL_URL" --out reap --n 6     # the videos that did best for their age
+python $S/analyze.py channel full --out reap                         # the videos to study, whole at 1080p: in the background
 python $S/analyze.py channel fetch --out reap --audio                # short windows at 720p or more: sharp frames
 python $S/analyze.py channel sweep --out reap --plan-only            # what the next line will cost
 python $S/analyze.py channel sweep --out reap                        # 10 whole videos at 360p: nothing is missed
@@ -56,6 +57,10 @@ For files on disk, replace pick and fetch with `analyze.py channel local FILE...
 sweep: `analyze.py channel sweep --out reap FILE...`. Run the downloads and the inventory in the background and look at
 the first sheets meanwhile. If YouTube blocks the connection, read [youtube access](../references/youtube-access.md);
 finished videos are kept.
+
+Start `full` as soon as `pick` is done and go on: it takes the longest, and nothing before the fonts needs it. It is 1 to 3 GB,
+deleted at the end (section 6). `full` and the sweep download side by side. Never fetch the effects one by one: that once took
+111 minutes for 153 clips that were mostly not needed.
 
 The windows give you sharp frames. The sweep and the inventory are the real extraction: an effect used twice per video
 rarely falls inside a window.
@@ -141,13 +146,16 @@ write `"full_frame": "why"` instead; the reviewer sees that reason and can refus
 python $S/analyze.py motion reap/sweep/VIDEO_ID_0.mp4 --from 252.3 --to 254 --box x,y,w,h --out reap/style/motion/D07
 ```
 
-**A sharp clip only where the sweep is not enough**: to name a font, or to see a texture or a fine edge. Ask for all of them in
-one call, in the background, and build meanwhile:
+**The sharp picture only where the sweep is not enough**: to name a font, or to see a texture or a fine edge. Read it off the
+whole video in `reap/full/`, at the same second as in the sweep:
 
 ```bash
+python $S/analyze.py text font reap/full/VIDEO_ID.mp4 --at 253.3 --box x,y,w,h --text "EXACT WORDS" --out reap/style/font/D07
 python $S/analyze.py channel clip --out reap VIDEO_ID@4:12.3-4:15.6 VIDEO_ID@9:03 ...   # -> reap/hd/, clips.json has the seconds
-python $S/analyze.py text font CLIP.mp4 --at 1 --box x,y,w,h --text "EXACT WORDS" --out reap/style/font/D07
 ```
+
+`clip` cuts from `reap/full/` at once when the video is there, and downloads only when it is not. Give it every moment in one
+call. Make a clip of the moments a film will be compared with: the whole videos are deleted with the pack's end, clips stay.
 
 How to read the curves, and the tools for lighting, sound and camera paths: [measuring](../references/measuring.md).
 
@@ -305,6 +313,8 @@ the user can accept it.
    (`analyze.py frames REEL --at T --span 0.6 --fps 30`). `finish` tells the user that nobody listened to it; leave that in.
 5. `python $S/analyze.py done style --reap reap`, then `python $S/run.py finish --dir .`. It prints what to tell the user: how many
    effects are the same, how many close, how many were outside a limit and accepted by eye. Give them those numbers as they are.
+6. `python $S/run.py clean --dir .` deletes the whole videos, 1 to 3 GB. In the Algrow app saving the kit does it, so not before
+   that. The pack, its proofs, the 360p videos and the clips stay. To add a device later, run `channel full VIDEO_ID` again.
 
 ## What good looks like
 
