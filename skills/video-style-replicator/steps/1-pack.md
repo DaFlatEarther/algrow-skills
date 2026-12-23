@@ -315,7 +315,13 @@ the user can accept it.
 
 ## Common mistakes
 
-- **Building the common devices and parking the rest.** The film then repeats itself. Build them all before the film.
+- **What reviewers send back most** (83 rebuilds of one channel compared with their originals). Look for these before you call a device done:
+  - *It stops too early.* The original still drifts, grows or sharpens for up to a second after ours has parked. Read the last third of the strip.
+  - *It is too clean.* The glow, lens blur, motion smear, dark corners or glitch is weaker or missing. That is often what the effect is.
+  - *A part is missing*: the exit, the second icon, the marker stroke, the flash it opens with. List what is in the strip, then tick it off.
+  - *It starts wrong*: something is already there in our first frame that arrives in the original, or the other way round.
+  - *The camera or the lean goes the other way.*
+- **Building a few and parking the rest.** The film then repeats itself. Build all the job was started for before the film.
 - **A trigger that names the look** ("retro TV effect") instead of the moment. The planner cannot use it.
 - **Forgetting shapes.** Vertical footage in a landscape screen is one of the most visible faults. State it in
   `not_when`.
