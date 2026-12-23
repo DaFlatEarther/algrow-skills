@@ -5,10 +5,10 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 
 | Entry point | What it does | Step |
 |---|---|---|
-| `run.py` | the job checklist: `start`, `status`, `check`, `confirm`, `waive`, `finish` | all |
+| `run.py` | the job checklist: `start`, `status`, `check`, `review`, `confirm`, `waive`, `finish` | all |
 | `doctor.py` | which tools are installed | setup |
 | `analyze.py` | measures videos, takes a channel apart, creates the pack (below) | 1, 2 |
-| `compare.py` | scores a device or a film against the reference: `device`, `diff`, `stats` | 1, 5 |
+| `compare.py` | scores a device or a film against the reference: `prove`, `device`, `diff`, `stats` | 1, 5 |
 | `build_timeline.py` | plan + word timings -> timed shots | 2 |
 | `mix_audio.py` | `voice` levels the narration, `mix` makes the soundtrack, `report` measures it | 2, 5 |
 | `source.py` | finds and checks material (below) | 1, 3 |

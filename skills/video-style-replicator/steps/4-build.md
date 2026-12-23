@@ -27,7 +27,7 @@ import sys; sys.path[:0] = ["<skill_dir>/scripts", "../<slug>-pack/style/pack/de
 from shotbook import *
 from d07 import tv_frame
 sb = Book("project", fps=30)
-REF = "../<slug>-pack/reap/hd/VIDEO_252.mp4"
+REF = "../<slug>-pack/reap/hd/VIDEO_251-259.mp4"
 
 # a device from the pack
 tv_frame(sb, "s014", 1245, 1347, "s014", clip_in=0.3, ref=(REF, 4.0, "412,180,1096,720"),

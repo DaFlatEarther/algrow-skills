@@ -191,7 +191,7 @@ def snap_batch(exe, proj, times, outdir, a, log):
                            errors="replace", env=env)
         log.write(" ".join(cmd[:6]) + f" ... ({len(times)} times, try {attempt})\n{r.stdout}\n{r.stderr}\n")
         log.flush()
-        if r.returncode and attempt == 1 and "timeout" in (r.stdout + r.stderr).lower():
+        if r.returncode and attempt == 1 and re.search(r"time(d )?[ -]?out", r.stdout + r.stderr, re.I):
             print("  snapshot timed out (busy PC?): one retry with a 4x longer --timeout")
             i = cmd.index("--timeout")
             cmd[i + 1] = str(4 * int(cmd[i + 1]))

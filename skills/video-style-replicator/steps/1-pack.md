@@ -19,11 +19,18 @@ style/camera.json, style/sfx_map.json     camera presets; which sound lands on w
 style/pack/devices/<id>.py                one function per device: content in, shot out
 style/pack/compositions/<name>.html       each device filled with real content (what is proven and rendered)
 style/pack/assets/, style/pack/README.md  icons, fonts, textures; the table of devices
-style/proof/<ID>/, style/proof/PROOF.md   the comparison of each device with its reference moment
+style/proof/<ID>/                         each device measured against its reference moment
+style/review/, style/proof/PROOF.md       what a reviewer who did not build them said about each device
 ```
 
-Target: about 1 hour. The hour never decides which devices are built. If the machine is slow, the pack takes longer
-and you say so.
+**Size and time.** A pack is the 40 effects the channel uses most, unless the user wants all of them (a busy channel has 80 or
+more): say so once, when you start, and start with `--effects all` if they do. The rarer ones you found go in `style/BACKLOG.md`
+as `- D31: seen twice`, so they can be added later. Never promise a time before you have one: after the first batch, tell the user how long a batch took and how many are left.
+Once the user has decided something, do it and do not ask again.
+
+**Never wait with nothing to do.** Start downloads, the inventory and renders with your tool's own background option (never
+`nohup ... &` inside a call: it dies with the call), and go on with what is on disk. Do not end your turn on a wait while
+other work is possible. Give every download a time limit, and search in named folders, never from `/`.
 
 ## 1. Take the channel apart
 
@@ -112,18 +119,37 @@ after each of them add the shot book's base classes and one `@font-face` per fon
 python -c "import sys; sys.path[:0]=['$S','$S/lib']; import shotbook; open('style/pack/theme.css','a',encoding='utf-8').write(shotbook.BASE_CSS)"
 ```
 
-For every device, zoom on its best example before you write anything about it:
+Look inside the biggest groups before you label them: the largest often hold several different effects.
 
+**Study every device from the sweep's videos.** They are on disk, whole, and good enough for timing, layout and movement.
+Nothing is downloaded for this. Give each device its exact moment in `style.json`, then cut the frames of all of them at once:
+
+```json
+{"id": "D07", "moment": "VIDEO_ID@4:12.3-4:15.6"}
+```
 ```bash
-python $S/analyze.py channel clip --out reap VIDEO_ID@4:12 --dur 8      # a sharp clip -> reap/hd/
-python $S/analyze.py frames CLIP.mp4 --at 4 --span 2 --fps 15 --out reap/style/zoom/D07   # entry, hold and exit
-python $S/analyze.py motion CLIP.mp4 --from 3.2 --to 5.0 --box x,y,w,h --out reap/style/motion/D07
-python $S/analyze.py text font CLIP.mp4 --at 4 --box x,y,w,h --text "EXACT WORDS" --out reap/style/font/D07
+python $S/compare.py prove style --frames-only     # -> reap/style/zoom/D07/: strip.jpg, frame_*.jpg, and box.jpg with a grid
 ```
 
-`frames` must cover the pictures just before and after the device, in one continuous sequence: later checks compare
-your render with `reap/style/zoom/<ID>/`. How to read the curves, and the tools for lighting, sound and camera paths:
-[measuring](../references/measuring.md).
+The moment is what your rebuild will play, from the last picture before the effect to the first one after it. Read the
+strip: does it start and end there? Then read the effect's **box** off `box.jpg` (`[x, y, w, h]`, shares of the frame) and write
+it beside the moment. The box holds the effect in all its positions, with a little room, and as little else as possible: footage
+behind it drowns the movement you want to measure. When the whole picture is the effect (a transition, a camera move, a scene),
+write `"full_frame": "why"` instead; the reviewer sees that reason and can refuse it.
+
+```bash
+python $S/analyze.py motion reap/sweep/VIDEO_ID_0.mp4 --from 252.3 --to 254 --box x,y,w,h --out reap/style/motion/D07
+```
+
+**A sharp clip only where the sweep is not enough**: to name a font, or to see a texture or a fine edge. Ask for all of them in
+one call, in the background, and build meanwhile:
+
+```bash
+python $S/analyze.py channel clip --out reap VIDEO_ID@4:12.3-4:15.6 VIDEO_ID@9:03 ...   # -> reap/hd/, clips.json has the seconds
+python $S/analyze.py text font CLIP.mp4 --at 1 --box x,y,w,h --text "EXACT WORDS" --out reap/style/font/D07
+```
+
+How to read the curves, and the tools for lighting, sound and camera paths: [measuring](../references/measuring.md).
 
 Write, from what you saw:
 
@@ -147,7 +173,8 @@ wrong shape. The plan (step 2) chooses devices only from these entries, so write
 the channel. In `style.json`, each device gets three fields next to the measured ones:
 
 ```json
-{"id": "D07", "name": "d07_tv_frame", "template": "compositions/d07_tv_frame.html", "per_min": 0.4, "duration_s": 3.1,
+{"id": "D07", "name": "d07_tv_frame", "template": "compositions/d07_tv_frame.html", "per_min": 0.4, "duration_s": 3.3,
+ "moment": "VIDEO_ID@4:12.3-4:15.6", "box": [0.2, 0.15, 0.6, 0.7],
  "trigger": "the line says something was shown on television or announced on stage",
  "needs": {"footage": "4:3 or 16:9 landscape, 3 s without a cut, subject centred", "text": "none, or a caption of up to 5 words",
            "data": "the date of the broadcast", "min_s": 2.5},
@@ -171,17 +198,17 @@ script yet, so check them yourself. Repeat the entries in `style/pack/README.md`
 
 `run.py` checks: `rebuild`, `proof`.
 
-Build **every** device of the inventory, as well as the variants that differ in layout or motion. Start with the
+Build **every** device the job was started for (`--effects`), as well as the variants that differ in layout or motion. Start with the
 hardest frequent one: it shows whether your fonts, textures and motion reach the channel's level. With subagents, give
 each builder 3 or 4 devices, their zoom strips and this section; two builders never edit the same file. Devices waiting
-their turn go in `style/BACKLOG.md` as `- D31: why later`. The file must be empty at the end.
+their turn go in `style/BACKLOG.md` as `- D31: why later`.
 
 **Write the device as a function**, so the film calls exactly what you proved:
 
 ```python
 # style/pack/devices/d07.py
 from shotbook import layer, vid
-def tv_frame(book, sid, a, b, clip, clip_in=0.0, ref=("reap/hd/VIDEO_252.mp4", 4.0, "0,0,1920,1080"), **meta):
+def tv_frame(book, sid, a, b, clip, clip_in=0.0, ref=("reap/sweep/VIDEO_0.mp4", 252.3, "0,0,640,360"), **meta):
     """D07. When: something was shown on television. Needs: landscape footage, 3 s. Not when: vertical footage."""
     s = (b - a) / book.fps
     body = layer("scr", "", vid(clip, "v", 0, s, clip_in, "width:100%;height:100%"), "position:absolute;left:412px;top:180px;width:1096px;height:720px;overflow:hidden")
@@ -211,35 +238,54 @@ subject and movement), found as in step 3 of the film. Note each asset in `style
 (`- D07: real | URL or file | what it shows`). A device proven on grey boxes has not been proven: most of its faults
 appear with real text lengths and real pictures.
 
-**Prove it once.** Render it alone at the reference's frame rate, score it, and watch it:
+**No real, identifiable person as sample content** on an effect that accuses, mocks, crosses out or hides somebody (a bar over
+the eyes, a red cross, a "liar" stamp), and no private person's name, comment or picture on any effect. The user publishes
+these samples without looking twice. Use a public-domain portrait, an object, a drawn character or the user's own material.
+
+**Build in batches of about 10, the most used first, and prove each batch before the next.** One command renders, scores and
+checks what changed, several devices at once, and tries a failed render again by itself:
 
 ```bash
-python $S/compare.py device style/pack --scene compositions/d07_tv_frame.html --fps 30 --out style/proof/D07/ours
-python $S/compare.py diff REF.mp4 --ref-from 3.2 --ref-to 6.3 style/proof/D07/ours/clip.mp4 --mode device \
-  --box x,y,w,h --out style/proof/D07          # add --curves-only when your words differ from the reference's
+python $S/compare.py prove style                  # every device without a proof of its composition as it is now
+python $S/compare.py prove style --only D07,D12   # these
+python $S/stills_check.py pack style --only D07   # box, screen, text and card faults, measured in the page
 ```
 
-Look at `style/proof/D07/side_by_side.mp4` and `worst.jpg`. Fix the differences a viewer would see, largest first: the
-wrong font weight, a flat texture, a move that starts late. Then render and score once more, because `run.py` wants a
-score newer than the composition, and write the line in `style/proof/PROOF.md`:
+It says, for each device, what a viewer would notice: "the reference moves at 1.40 s and the build does not", "300 ms late".
+Look at `style/proof/D07/worst.jpg` and the strips, fix the largest difference first, run it again. Three answers need care:
 
-```
-- D07: close | frame, texture, caption and 12-frame fade match | the screen glow is weaker | off-ok: element ink: the caption uses other words than the reference
-```
+- **"no move stands out"**: the box holds too much footage, or the effect really has no clean move. Tighten the box first.
+- **A number outside its limit that you believe is right** (other words, another clip inside the screen): leave it. You cannot
+  excuse it yourself; the reviewer decides.
+- **Lost movement, colour or detail**: always fixed. The finished reel is held to the same check.
 
-Then check the finish rules on it. A fault left in a device returns in every shot that uses it:
-
-```bash
-python $S/stills_check.py pack style --only D07      # box, screen, text and card faults, measured in the page
-```
-
-A bar that stays OFF because the content differs gets an `off-ok: <bar>: <reason of 6 words or more>`. A device that
-still reads as a *different* effect is not close: rebuild it from the frames instead of tuning it. What each bar means:
+A device that reads as a *different* effect is rebuilt from the frames, not tuned. What each number means:
 [comparing](../references/comparing.md).
 
-## 5. One reel, one review
+## 5. A second opinion
 
-`run.py` checks: `reel`, `recordings`, `fidelity`, `compare`, `backlog`, `done-gate`.
+`run.py` checks: `review`, `excused`.
+
+You built these, so you see what you meant. Somebody else has to look:
+
+```bash
+python $S/run.py review --dir .        # -> style/review/round-1/: a sheet per device, in random order, and ANSWERS.md
+```
+
+Give the folder to an agent that built nothing here, with only the sentence the command prints. Do not name the devices,
+explain a number or say what you think of them. A few sheets pair two effects that do not belong together: a reviewer who
+passes one was not looking, and the round does not count. Without subagents, start a fresh session for it, or do it yourself from the sheets only
+and say so in the report. Never fill in the answers from a script or from your build notes.
+
+Then `run.py check review` lists what came back. Rebuild what is "different", prove it, and run `review` again: only devices
+without a good verdict on their present build are asked about. A device sent back twice goes out as it is, with its difference in the
+report to the user, and in its `not_when` when that difference matters on some lines. When the same number is outside its limit on more than half of
+the pack, `excused` stays open whatever the reviewer accepted: the moments, the boxes or your movement are wrong. If they are not, only
+the user can accept it.
+
+## 6. One reel
+
+`run.py` checks: `reel`, `recordings`, `fidelity`, `backlog`, `done-gate`. Make it once, when every device has its verdict.
 
 1. Run `npx hyperframes@0.8.162 check --json` in `style/pack`, then `python $S/stills_check.py pack style` (every device,
    -> `style/proof/FINISH.md`), and fix what they report. `run.py` wants that file newer than the last device edit and every
@@ -253,24 +299,12 @@ still reads as a *different* effect is not close: rebuild it from the frames ins
    ```
    The newest MP4 in `style/pack/renders/` is the one checked. If the user asked for a silent reel, quote them in
    `style/SILENT.md`.
-3. Write the exact interval of each device in `style/reel_marks.json`: `{"D07": {"start": 12.4, "end": 15.5}}`. Save one
-   settled still per device as `style/stills/D07.png`, then:
-   ```bash
-   python $S/analyze.py pack sheet style --frames style/stills      # -> style/compare/D07.jpg, reference above yours
-   python $S/run.py check fidelity --dir .                          # -> review/fidelity/, movement compared
-   ```
-4. Watch the reel at normal speed and read the pairs. Write the verdicts in `style/COMPARE.md` as Round 1. Fix
-   everything marked different in one pass, render the reel again, refresh the stills, and write Round 2 from the fixed
-   devices. There is no third round.
-   ```
-   ## Round 1
-   - D07: different - the frame hides the subject's face
-   ## Round 2
-   - D07: close | 13.1 | landscape footage fills the screen, face centred | same 12-frame fade | glow slightly weaker
-   ```
-   Round 2 needs all five fields (verdict, second in the reel, content, motion, difference left; `none` for a match),
-   and one line for every device.
-5. `python $S/analyze.py done style --reap reap`, then `python $S/run.py finish --dir .`.
+3. Write the exact interval of each device in `style/reel_marks.json`: `{"D07": {"start": 12.4, "end": 15.5}}`, then
+   `python $S/run.py check fidelity --dir .` (-> `review/fidelity/`, each device in the reel against its moment).
+4. You see still frames and hear nothing. Look at the reel sheet, and at a dense strip of each join between two devices
+   (`analyze.py frames REEL --at T --span 0.6 --fps 30`). `finish` tells the user that nobody listened to it; leave that in.
+5. `python $S/analyze.py done style --reap reap`, then `python $S/run.py finish --dir .`. It prints what to tell the user: how many
+   effects are the same, how many close, how many were outside a limit and accepted by eye. Give them those numbers as they are.
 
 ## What good looks like
 
@@ -287,12 +321,14 @@ still reads as a *different* effect is not close: rebuild it from the frames ins
   `not_when`.
 - **Copying the channel's base footage, corner logo or intro as a device.** Those belong to the channel.
 - **A page navigation timeout** in `check`, `compare.py device` or `render` on a busy machine: set
-  `PRODUCER_PAGE_NAVIGATION_TIMEOUT_MS=240000`, and put a copy of GSAP in `style/pack/assets/gsap.min.js` with
-  `index.html` pointing at it, so no page waits for the network.
+  `PRODUCER_PAGE_NAVIGATION_TIMEOUT_MS=240000`. (`pack init` puts GSAP in `style/pack/assets/`, so no page waits for the network.)
+- **Too much at once.** `prove` picks how many devices run side by side from the computer's cores. Do not start a second one, or a
+  render, beside it.
+- **Saying more than was checked.** "None of your projects use it" needs a look in every place projects live.
 
 ## Done when
 
-`run.py finish --dir .` prints FINISHED: every labelled device is in `style.json` with its usage entry and has a line in
-`PROOF.md`, `BACKLOG.md` is empty, and the user knows what will not match. If the job was only the pack, deliver
+`run.py finish --dir .` prints FINISHED: every labelled device is in `style.json` with its usage entry, its moment and its box, a
+reviewer who did not build it called it the same or close, what is left in `BACKLOG.md` is beyond the size the job was started for, and the user knows what will not match. If the job was only the pack, deliver
 `style/` with the reel and the list of remaining differences. Otherwise start the film job and open
 [2-plan.md](2-plan.md).

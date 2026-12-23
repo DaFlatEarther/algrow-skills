@@ -35,10 +35,12 @@ compare/<id>.jpg = the reference montage on top, the render below. Judge them by
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 import cv2
@@ -316,6 +318,23 @@ def write_theme(out, st):
     (out / "pack" / "theme.css").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+GSAP = "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"
+
+
+def own_gsap(out):
+    """pack/assets/gsap.min.js, so no page waits for the network: the copy VSR_GSAP names, else downloaded once.
+    -> what index.html loads (the web address when neither worked)"""
+    f = out / "pack" / "assets" / "gsap.min.js"
+    if not f.exists():
+        try:
+            named = os.environ.get("VSR_GSAP")
+            f.write_bytes(Path(named).read_bytes() if named else urllib.request.urlopen(GSAP, timeout=30).read())
+        except OSError as e:
+            print(f"no copy of GSAP ({e}): the pages load it from the web. Put one at {f} and point index.html at it")
+            return GSAP
+    return "assets/gsap.min.js"
+
+
 TEMPLATE = """<!-- {id} {looks}: measured median {dur} s, {per_min} per minute, in {videos} videos.
      Reference: ../../ref/{id}.jpg - rebuild THAT look here (layout, colours, font, how it enters and leaves).
      Variables: title, label, image. Keep ids prefixed with "{name}-". -->
@@ -368,7 +387,7 @@ def write_demo(out, st):
 <html>
   <head>
     <meta charset="utf-8">
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <script src="{own_gsap(out)}"></script>
     <link rel="stylesheet" href="theme.css">
     <style> body {{ margin: 0; background: var(--bg); }} </style>
   </head>
@@ -423,8 +442,12 @@ def sheet(a):
     st_dir = Path(a.style)
     frames = Path(a.frames)
     (st_dir / "compare").mkdir(exist_ok=True)
-    for ref in sorted((st_dir / "ref").glob("*.jpg")):
-        did = ref.stem
+    ids = [d["id"] for d in json.loads((st_dir / "style.json").read_text(encoding="utf-8")).get("devices", [])]
+    refs = {i: st_dir / "ref" / f"{i}.jpg" for i in ids}
+    none = [i for i, r in refs.items() if not r.exists()]
+    for did, ref in refs.items():
+        if did in none:
+            continue
         got = next((p for p in [frames / f"{did}.png", frames / f"{did}.jpg", frames / f"{did.lower()}.png"] if p.exists()), None)
         if not got:
             print(f"  {did}: no render still in {frames}")
@@ -437,6 +460,8 @@ def sheet(a):
                     (255, 255, 255), 1, cv2.LINE_AA)
         cv2.imwrite(str(st_dir / "compare" / f"{did}.jpg"), np.vstack([head, r, np.hstack([g, pad])]))
         print(f"  compare/{did}.jpg")
+    if none:
+        sys.exit(f"no reference picture in {st_dir / 'ref'} for {', '.join(none)}: these have no comparison")
 
 
 def sync(a):
