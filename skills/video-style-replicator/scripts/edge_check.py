@@ -32,6 +32,7 @@ def main():
             if self.path == '/_edge': b = PAGE.encode(); self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
             else: super().do_GET()
     http.server.ThreadingHTTPServer.handle_error = lambda *x: None          # the browser drops videos it no longer needs
+    http.server.ThreadingHTTPServer.request_queue_size = 512      # the default of 5 refuses files when several pages load at once
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=str(root))); threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_playwright() as p:
         try: b = p.chromium.launch(channel='chrome')

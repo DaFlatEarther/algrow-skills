@@ -72,9 +72,18 @@ is `look`, `moves` and `why`. When you cannot answer the third, the movement is 
   while it is still fast looks like a mistake.
 - Consecutive shots about one thing follow each other directly.
 
+Before the first scene, read [transitions](../references/transitions.md): both pictures move, and `$S/transitions_pairs.py` shows every change before the render.
 Designed transitions go in `transition_in` (`whip`, `glitch`, `light_leak`, `tilt`), at the reference's rate.
 `cut` is the default. An entrance style that returns in more than a quarter of the shots becomes visible: vary it with
 the pack's other entrances.
+
+Motion blur for scenekit scenes is made between the local render of step 5 and `finish_film.py`, which then takes `--renders project/renders_blur` (the rented host
+adds the look by itself, so this join is not for its films):
+
+```bash
+python $S/motion_blur.py . && python $S/motion_blur_check.py project/renders      # look at every line with <<<
+python $S/motion_blur.py join project/renders project/renders_blur
+```
 
 **5. Write the sound cues** as you build: `audio/cues.json`, a list of `["file-stem", film_second, duration, volume]`.
 Follow `style/sfx_map.json` (which event gets which sound) and use recorded files only. A sound lands on the frame

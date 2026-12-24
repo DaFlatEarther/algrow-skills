@@ -29,14 +29,12 @@ A reason must have at least 3 words: it is printed in the report for the reviewe
 import hashlib
 import json
 import sys
-import tempfile
 import math
 import os
 import re
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -84,33 +82,6 @@ def _key(project, sid, salt):
     return h.hexdigest()
 
 
-@contextmanager
-def one_browser():
-    """one probing browser at a time on this machine, whoever asks (several builders check their shots at once); the lock
-    is the system's own, so it is free again when its process ends, however it ends"""
-    f = open(Path(tempfile.gettempdir()) / "vsr_shot_probe.lock", "a+")
-    try:
-        t0, said = time.time(), False
-        while time.time() - t0 < 1200:
-            try:
-                if os.name == "nt":
-                    import msvcrt
-                    f.seek(0)
-                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if not said:
-                    print("waiting for another shot probe on this machine", file=sys.stderr, flush=True)
-                    said = True
-                time.sleep(1)
-        yield
-    finally:
-        f.close()
-
-
 def geometry_many(items, jobs=2):
     """measured geometry of shots: items = [(name, project, out, ids)] -> {name: (geo {id: g}, failed {id: why})}. Only shots
     whose page or pictures changed are opened again (OUT/_geometry.json); one browser serves every project"""
@@ -135,7 +106,7 @@ def geometry_many(items, jobs=2):
         for attempt in range(3):                                             # a page that failed, or a browser that died: again
             tmp.unlink(missing_ok=True)
             lst.write_text(json.dumps([dict(key=f"{n}\t{s}", project=str(p.resolve()), id=s) for n, p, s in todo]), encoding="utf-8")
-            with one_browser():
+            with priority.slot("vsr_shot_probe"):                                # one probing browser at a time on this machine
                 r = subprocess.Popen(["node", str(HERE / "shot_probe.mjs"), str(lst), str(tmp), "--jobs", str(min(jobs, len(todo)))], text=True, encoding="utf-8",
                                      errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
                 priority.guard_tree(r)                                       # Chrome's own children too, or a page takes a minute

@@ -71,10 +71,10 @@ the aspect ratio and length, and where the film can be rendered (this machine, o
 S=<skill_dir>/scripts                      # <skill_dir> is the folder of this file; on Windows write it as C:/...
 pip install -r $S/requirements.txt
 python $S/doctor.py                        # OK / MISSING lines; REQUIREMENTS.md says what each tool is for
-python $S/run.py start --dir work/<slug>-pack --job pack --ref CHANNEL_URL
+python $S/run.py start --dir work/<slug>-pack --job pack --ref CHANNEL_URL     # also keeps the computer awake (--no-awake: not)
 python $S/run.py start --dir work/<slug>-film --job film --ref CHANNEL_URL --content "voice.mp3" \
   --output 16:9,10min --set reap=../<slug>-pack/reap --set style=../<slug>-pack/style
-python $S/run.py status --dir DIR          # what is done, the next step, its commands
+python $S/run.py status --dir DIR          # what is done, the minutes per step, the next step, its commands
 python $S/run.py check STEP --dir DIR      # one step in detail
 python $S/run.py review --dir DIR          # a pack: sheets for a reviewer who built none of it
 python $S/run.py finish --dir DIR          # prints FINISHED only when every step has its evidence
@@ -110,9 +110,11 @@ EDL) or B (`--size 1080x1920`), and tell the user that the pack's landscape devi
 - **Route B, automatic builder** (`hf_build.py`): use it for a long film that is mostly footage with standard titles
   and cards, where writing each shot by hand adds nothing.
 
-One agent does the steps in order. With subagents, split the pack's devices and the film's shots between builders; the
-step files say where. "Give it to a fresh reviewer" means an agent that has seen neither the build nor your opinion of
-it. Without subagents, review it yourself from the images only.
+**When you have a tool that starts subagents, use it.** You lead: you do the steps in order, hand out the pack's devices and the
+film's shots to builders working side by side, and never wait on a download. For the pack, [Who does what](steps/1-pack.md#who-does-what)
+says who starts when, how many, and what each brief holds. "Give it to a fresh reviewer" means an agent that has seen neither the
+build nor your opinion of it. Without subagents, keep the same order, run searches and downloads in the background while you
+build, and review from the images only.
 
 ## How checking works
 
@@ -130,8 +132,8 @@ the film and mostly return the same warnings.
 
 **Time.** The pack has its own budget of about 1 hour, and devices are never dropped to meet it: on a slow machine it
 takes longer and you say so. When a film passes its budget, stop adding: finish what is open, do the one review, and
-write what was left out in `TIMES.md` and in the report. Log start and end times in `TIMES.md` as you go, so the next
-estimate rests on something.
+write what was left out in `TIMES.md` and in the report. `run.py status` prints the minutes of each step: look at a slow one
+while it happens, and keep the numbers in `TIMES.md`, so the next estimate rests on something.
 
 ## Finish rules
 
@@ -151,8 +153,10 @@ in brackets are rows of `stills_check.py`, which measures them before the render
 - **R4 Layers**: no picture flashes by inside a shot, no card waits empty. Both read as mistakes [short-layer, empty-card].
 - **R5 Meaning** (eyes): a viewer who hears the line understands why this picture or effect is there.
 - **R6 Text** is never cut by a card, a crop or the frame, captured pages included [text-cut, picture-text-cut].
-- **R7 Subject** (eyes): centred, whole and visible from the first frame to the last.
-- **R8 Labels** stay, still, until the cut: nothing drops away while its picture remains [label-leaves, label-moving].
+- **R7 Subject** (eyes): centred, whole and visible from the first frame to the last. A cut-out whose photo is itself cropped (a machine without its
+  feet, a person cut at the waist) keeps that cropped edge out of the frame for the whole move, first and last frame included, or gets another photo.
+- **R8 Labels** stay, still, until the cut: nothing drops away while its picture remains [label-leaves, label-moving]. No object ever covers a label
+  or its box, also at the end of a camera move.
 - **R9 Logos** (eyes) are the clean official mark on a clean ground, with nothing across them.
 - **R10 Cards** keep a margin round their text of about a third of the letter height, left and right [card-margin].
 - **R11 Level** (eyes): next to the reference, nobody would call the effect sloppy. If one honest rework does not get it
@@ -179,6 +183,8 @@ in brackets are rows of `stills_check.py`, which measures them before the render
   show the story's real logos, pages and clips rather than stand-ins, and never copy one thing to fill the frame. A date, a number or a name
   looks best with the real thing it is about. A new effect starts from a real moment of the reference and keeps its look and how many things it shows;
   when the pack already has that moment, start from that device. Where the channel was lazy, keep its style and do better.
+  People are never plain black silhouettes, and a place is never a drawn section or schematic when real pictures or footage of such a place exist:
+  a corridor, a laboratory and a city from the air beat a diagram of a building. With no picture of the person, show the thing, the words or the place.
   A drawn window or a scene of pure type is fine when it is clean: **do not redo a scene that already looks good.**
 - **R21 Same materials as the channel** [`materials_check.py`, before anything is built]: the film is made of what the reference is made of,
   in the same shares: footage, photos and cut-outs, typed pages, sentences, built places. **3D only when the reference is made in 3D.** A faceless
@@ -195,9 +201,15 @@ in brackets are rows of `stills_check.py`, which measures them before the render
   touches the box next to it: compute the size from the measured width, do not pick it by eye.
 - **R23 Clean light and clean layers** [`picture_check.py`, on every rendered part]: a picture never goes dark right after it arrives; it arrives
   dark already, or stays clear 1.3 s or more and dims over 0.8 s or more. A shot lasts until the next one is fully in, so no older layer shows in
-  the fade. A banner or a channel logo is cropped out of the source, not hidden under a strip that fades before the clip does.
+  the fade. Bad news is told by the words, the picture and the sound, never by a lamp that goes out or flickers over the scene. A banner or a channel logo is cropped out of the source, not hidden under a strip that fades before the clip does.
 - **R24 One source, one place** [`materials_check.py --built` lists them]: a clip or a photo is used in one scene of the film. Two moments of one clip
   back to back in the same scene are fine; the same trading floor in three chapters is not. Spread the sourced files over the scenes at the plan.
+- **R25 Transitions are camera moves on both sides** [`transitions_find.py` on the reference first, `transitions_pairs.py` before rendering]: the old
+  picture is already flying when the new one takes over, with the same move and true motion blur (`motion_blur.py`); never two readable pictures at
+  once, no plain dissolve unless the channel uses it, no visible device (torn hole, burn) more than twice a film. A chapter card dims its mark
+  before its title comes, and never shows both bright. How: `references/transitions.md`.
+- **R26 Highlights sit on the words**: a highlight on a page is one block exactly over the page's own words (same letters, size, line breaks), never the
+  sentence typed again beside them. A label's box and words are uncovered together: an empty box is a fault. A name label is on or under its person.
 <!-- FINISH RULES: END -->
 
 ## Hard rules
@@ -225,4 +237,5 @@ in brackets are rows of `stills_check.py`, which measures them before the render
 
 The job is finished when `run.py finish` prints FINISHED; paste its checklist in your reply. If you must stop earlier
 (a missing tool, a decision only the user can make), paste `run.py status`, say what is left, and do not call the work
-finished.
+finished. `finish` lets the computer sleep again; when you stop earlier, run `python $S/lib/awake.py stop --dir DIR` (it ends by
+itself after 6 hours).

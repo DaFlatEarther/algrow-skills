@@ -33,7 +33,23 @@ Use actual recordings to replace the entire soundtrack, even when the picture re
     python $S/lib/recorded_audio.py picture.mp4 audio-sources.json final.mp4
     python $S/lib/recorded_audio.py final.mp4
 
+## Choosing the music
+
+A tag ("dark", "tense") does not say whether a track holds under a voice for minutes. Measure the candidates next to the
+channel's own clips (6 or more, with their sound), then listen to the ones that fit, under the voice:
+
+    python $S/mix_audio.py music a.mp3 b.mp3 c.mp3 --ref "../<slug>-pack/reap/sweep/*.mp4"
+
+It refuses tracks with holes, a quiet start or big swings, drones where the channel's music has a beat, and tracks darker or
+brighter than the channel's bed. It also prints how far that bed sits under the voice. `lib/music_fit.py` explains each number.
+
 ## Narrated film
+
+**Order: voice, music, mix, voice check, and only then the final render.** `mix` ends with the check: the voice at least 4 dB
+above music plus effects in every 0.4 s of speech, the music 15 dB under it over any 5 s, nothing near its level in the pauses.
+On a FAIL it names the seconds and writes no receipt, so finish_film.py refuses the mix. Lower that cue or the music and mix
+again. For stems made elsewhere: `python $S/mix_audio.py check STEMS_DIR`.
+
 
 Pass --audio-sources build/audio-sources.json to mix_audio.py mix. Include the prepared voice, every music track and every original effect file resolved from the cue list. The mixer checks the input list, writes the mix receipt and preserves the existing level and ducking controls. finish_film.py verifies that receipt before accepting the mix and writes the new receipt beside the MP4.
 

@@ -32,6 +32,39 @@ Once the user has decided something, do it and do not ask again.
 `nohup ... &` inside a call: it dies with the call), and go on with what is on disk. Do not end your turn on a wait while
 other work is possible. Give every download a time limit, and search in named folders, never from `/`.
 
+## Who does what
+
+If you have a tool that starts subagents, use it. One agent alone took 4 hours for 88 devices, half of it waiting for
+clips and photo searches.
+
+| Who | When | What |
+|---|---|---|
+| one background command | right after `pick` | the videos to study, whole at 1080p (`channel full`): every sharp picture is then on disk |
+| the lead (you) | from the start | sweep and inventory in the background; the labels, `DNA.md`, `pack init`, the `moment` of every device; tells the user what will not match; hands out the work and merges it |
+| one agent for pictures, one for sounds | at the same time | real pages, photos and footage into `style/pack/assets/<ID>_*`: the hardest device first, then one device of each builder in turn; the recordings of `sfx_map.json` and the music bed |
+| the lead | next | the hardest frequent device. It settles the shared fonts and colours |
+| builders, one per 6 to 10 devices, 8 at most (then more devices each) | then, all in one go | study, build and prove their own devices (sections 3 and 4) |
+| fresh reviewers, one for each line `run.py review` prints, all in one go | when every device is proven, before the reel | compare devices they did not build with the originals (section 5) |
+
+**Limits.** `compare.py prove`, `compare.py device` and `stills_check.py` wait for their turn by themselves (2 to 4 browsers on the machine): start
+them in the background, always with `--only` and your own ids, and write the next device meanwhile. Two agents never edit the same file.
+Only the lead writes `style.json`, `theme.css`, `index.html` and the shared `.md` files, and runs `run.py`, `pack sync` and `hyperframes`.
+
+**The brief of a builder** holds: its device ids, each with its reference moment; the shared fonts, colours and
+textures, to use and not to change; sections 3 and 4 of this file; the finish rules of `SKILL.md`. It builds the devices whose
+pictures are there first, and looks for one itself only when nothing else is left. It may write `style/pack/devices/<id>.py`,
+`style/pack/compositions/<name>.html`, `style/pack/assets/<ID>_*`, `reap/style/*/<ID>/`, `style/proof/<ID>/`,
+`style/parts/<ID>.json` (its entry for `style.json`: `moment`, `box` or `full_frame`, `trigger`, `needs`, `not_when`) and `style/parts/<ID>.md`
+(its BREAKDOWN, STYLE and ASSETS lines, under three headings). `prove` reads the moment and the box from the part while it is there. The lead
+merges the parts with a script and then deletes them: `run.py` reads only `style.json`. A builder says what is left over, never that a
+number outside its limit is fine: that is the reviewer's to say.
+
+**Without subagents**, keep this order: downloads, pictures and sounds run in the background while you build, and the review of section 5
+comes before the reel.
+
+- If the user has the videos, use them: `local`, `sweep FILE...`, `clip --from FOLDER`.
+- `run.py status` prints the minutes of each step. Look at a slow step while it is slow.
+
 ## 1. Take the channel apart
 
 `run.py` checks: `reference`, `sweep`, `measure`, `dna`, `inventory`.
@@ -52,6 +85,19 @@ python $S/analyze.py channel devices --out reap
 python $S/analyze.py channel style --out reap                        # -> reap/style/CHANNEL_STYLE.md
 python $S/analyze.py channel inventory --out reap                    # every moment, grouped -> reap/inventory/
 ```
+
+**With Algrow, download everything at once.** Inside the Algrow app the commands above already do it: go on with them. Outside it, when you
+have Algrow's `download_video` tool, use it instead of `full`, `fetch` and the sweep's own download. Right after `pick`, ask for the 10 videos to study (the picks, then the bench, in `reap/picks.json`), each one whole, twice:
+`quality: "360p"` for the sweep and `"1080p"` for everything sharp. Send all the requests together, never one after the other, 28 a
+minute at most. Save them as `ref/360/VIDEO_ID.mp4` and `reap/full/VIDEO_ID.mp4`, then:
+
+```bash
+python $S/analyze.py channel local reap/full/*.mp4 --out reap      # the windows
+python $S/analyze.py channel sweep --out reap ref/360/*.mp4       # start it as soon as the small files are there
+```
+
+Every sharp clip is then cut on this machine, with no other download. Details and limits:
+[youtube access](../references/youtube-access.md). Without Algrow, go on with the commands above.
 
 For files on disk, replace pick and fetch with `analyze.py channel local FILE... --out reap`, and give the files to the
 sweep: `analyze.py channel sweep --out reap FILE...`. Run the downloads and the inventory in the background and look at
@@ -152,10 +198,12 @@ whole video in `reap/full/`, at the same second as in the sweep:
 ```bash
 python $S/analyze.py text font reap/full/VIDEO_ID.mp4 --at 253.3 --box x,y,w,h --text "EXACT WORDS" --out reap/style/font/D07
 python $S/analyze.py channel clip --out reap VIDEO_ID@4:12.3-4:15.6 VIDEO_ID@9:03 ...   # -> reap/hd/, clips.json has the seconds
+python $S/analyze.py channel clip --out reap --list style/style.json     # or: the moment of every device and 2 more examples
 ```
 
 `clip` cuts from `reap/full/` at once when the video is there, and downloads only when it is not. Give it every moment in one
-call. Make a clip of the moments a film will be compared with: the whole videos are deleted with the pack's end, clips stay.
+call (`--list FILE`: one a line). `@4:12-4:15` is exactly those seconds; `@9:03` alone is 8 s with that moment in the middle. On `MISMATCH` (the
+sweep shows another picture at that time), look at the clip before you use it. Make a clip of the moments a film will be compared with: the whole videos are deleted with the pack's end, clips stay.
 
 How to read the curves, and the tools for lighting, sound and camera paths: [measuring](../references/measuring.md).
 
@@ -207,9 +255,8 @@ script yet, so check them yourself. Repeat the entries in `style/pack/README.md`
 `run.py` checks: `rebuild`, `proof`.
 
 Build **every** device the job was started for (`--effects`), as well as the variants that differ in layout or motion. Start with the
-hardest frequent one: it shows whether your fonts, textures and motion reach the channel's level. With subagents, give
-each builder 3 or 4 devices, their zoom strips and this section; two builders never edit the same file. Devices waiting
-their turn go in `style/BACKLOG.md` as `- D31: why later`.
+hardest frequent one: it shows whether your fonts, textures and motion reach the channel's level. Then the builders start.
+Devices waiting their turn go in `style/BACKLOG.md` as `- D31: why later`.
 
 **Write the device as a function**, so the film calls exactly what you proved:
 
@@ -250,7 +297,8 @@ appear with real text lengths and real pictures.
 the eyes, a red cross, a "liar" stamp), and no private person's name, comment or picture on any effect. The user publishes
 these samples without looking twice. Use a public-domain portrait, an object, a drawn character or the user's own material.
 
-**Build in batches of about 10, the most used first, and prove each batch before the next.** One command renders, scores and
+**Build in batches of about 10, the most used first, and prove each batch before the next.** Builders working side by side each do so with
+their own devices. One command renders, scores and
 checks what changed, several devices at once, and tries a failed render again by itself:
 
 ```bash
@@ -299,7 +347,7 @@ the user can accept it.
    -> `style/proof/FINISH.md`), and fix what they report. `run.py` wants that file newer than the last device edit and every
    row closed: fixed, or dismissed in `style/proof/DISMISSED.md` as `- D07 box-fit: why (D07/worst.jpg)`.
 2. Order `style/pack/index.html` so that every device plays once at its real duration, on one subject. Render it and
-   add the sounds from recordings ([recorded audio](../references/recorded-audio.md) has the manifest format):
+   add the sounds, which the sounds agent has ready by now, from recordings ([recorded audio](../references/recorded-audio.md) has the manifest format):
    ```bash
    npx hyperframes@0.8.162 render style/pack --fps 30 --output style/reel_picture.mp4
    python $S/lib/recorded_audio.py style/reel_picture.mp4 style/audio-sources.json style/pack/renders/reel.mp4
@@ -338,8 +386,8 @@ the user can accept it.
 - **Copying the channel's base footage, corner logo or intro as a device.** Those belong to the channel.
 - **A page navigation timeout** in `check`, `compare.py device` or `render` on a busy machine: set
   `PRODUCER_PAGE_NAVIGATION_TIMEOUT_MS=240000`. (`pack init` puts GSAP in `style/pack/assets/`, so no page waits for the network.)
-- **Too much at once.** `prove` picks how many devices run side by side from the computer's cores. Do not start a second one, or a
-  render, beside it.
+- **Too much at once.** `prove` picks how many devices run side by side from the computer's cores, and the browsers of several calls wait for
+  each other. One call per builder, with `--only`; no reel or film render beside them.
 - **Saying more than was checked.** "None of your projects use it" needs a look in every place projects live.
 
 ## Done when

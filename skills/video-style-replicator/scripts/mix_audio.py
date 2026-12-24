@@ -10,6 +10,8 @@ it, one loudness target, and the ending faded with the picture (gate rows 23 and
                         [--cues sfx_cues.json --sfx-dir DIR [--sfx-dir DIR2]] [--sfx-under 14] [--sfx-gain gains.json]
                         [--total S | --timeline timeline.json] [--fade 3.5] [--black 1.0]
                         [--target -16] [--tp -1] [--stems DIR]
+    python mix_audio.py check STEMS_DIR [--margin 4] [--music-gap 15] [--out balance.json]
+    python mix_audio.py music TRACK.mp3 [TRACK2.mp3 ...] [--ref "reap/sweep/*.mp4"] [--seconds 150] [--out music.json]
     python mix_audio.py report FILE [--voice voice.wav --music music_ducked.wav] [--timeline timeline.json]
 
 voice   LAYOUT.json is build_timeline.py's voice_layout.json ({"chunks": [{"audio", "offset"}], "total"}): every chunk
@@ -40,6 +42,15 @@ mix     music: each --music FILE[@START] plays from START (film s, default 0; th
         gain into it is lowered in 0.5 dB steps (at most --max-drop 3 dB under --target) and the report says so.
         --stems DIR writes voice.wav, music_ducked.wav and sfx.wav with the master's gain, for
         qa_gate.py --voice / --music.
+        balance: `mix` ends with the check below on its own voice, music and effects. When it fails, the mix is written so you
+        can hear it, but it gets no source receipt, so finish_film.py refuses it, and the exit code is 1.
+check   is the voice clearly above music plus effects over the whole film? Reads voice.wav, music_ducked.wav and sfx.wav of one
+        mix (K-weighted, a mono stem counts in both channels). Three limits, each miss named with its seconds, exit 1:
+          1. every 0.4 s of speech: the voice --margin dB (4) above music and effects together. Windows lie inside the
+             spoken stretches, soft words included (down to 18 dB under the voice's level), so a pause is no false alarm,
+          2. every 5 s: the music alone --music-gap dB (15, as in qa_gate.py) under the voice while it speaks,
+          3. where nobody speaks: music and effects still --margin dB under the voice's usual level.
+music   which track carries a voice and sounds like the channel's bed: see lib/music_fit.py. Exit 1 when no track fits.
 report  integrated loudness, true peak, short-term loudness per chapter / 30 s section, and with stems the
         music-to-voice gap per 10 s block (the qa_gate rows).
 
@@ -451,7 +462,11 @@ def cmd_mix(a):
     if missing:
         sys.exit(f"missing recorded effects: {sorted(missing)}")
     write(a.out, mix, master=True)
-    recorded_audio.record(a.out,sources)
+    stats, problems = balance(vo_e, mu_e, fx_e, a.margin, a.music_gap)
+    if problems:                                       # no receipt: finish_film.py takes no mix that covers the voice
+        recorded_audio.receipt(a.out).unlink(missing_ok=True)
+    else:
+        recorded_audio.record(a.out,sources)
     if a.stems:
         sd = Path(a.stems)
         write(sd / "voice.wav", vo_e * g_total)
@@ -473,8 +488,139 @@ def cmd_mix(a):
     print(f"ending: fade {f0 / SR:.2f}-{f1 / SR:.2f} s, silence to {n / SR:.2f} s")
     print(f"-> {a.out}: {n / SR:.3f} s, {lufs(mix):.2f} LUFS, true peak {true_peak(mix):.2f} dBTP, limiter active on {limited * 100:.2f} % of samples"
           + (f"; stems in {a.stems}" if a.stems else ""))
-    if missing:
+    say_balance(stats, problems)
+    if problems:
+        sys.exit("the music or an effect covers the voice: no receipt written, so the finish refuses this mix. Lower the cue "
+                 "(its volume, --sfx-gain, --sfx-under) or the music (--under) at the seconds above and mix again")
+
+
+# ----------------------------------------------------------------------------------------------- balance
+def clock(t):
+    return f"{int(t // 60)}:{t % 60:04.1f}"
+
+
+def balance(voice, music, sfx, margin=4.0, music_gap=15.0):
+    """the voice against music + effects over the whole film -> (stats, problems [{start, end, what, db, need}])"""
+    q = SR // 100                                                        # 10 ms frames of K-weighted power
+    n = max(len(x) for x in (voice, music, sfx))
+
+    def frames(x):
+        p = power(x) * (2 if x.ndim == 1 else 1)                         # a mono stem plays in both channels
+        p = np.pad(p, (0, n - len(p)))
+        return p[: n // q * q].reshape(-1, q).mean(axis=1)
+
+    def db(p):
+        return -0.691 + 10 * np.log10(np.maximum(p, 0) + 1e-12)
+
+    pv, pm, ps = frames(voice), frames(music), frames(sfx)
+    level = lufs(voice) + (10 * np.log10(2) if voice.ndim == 1 else 0)
+    if level < -60:
+        raise SystemExit("the voice stem is silent: nothing to compare with")
+    on = db(np.convolve(pv, np.ones(5) / 5, "same")) > level - 18
+    edge = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0]))
+    runs = []
+    for a, b in zip(edge[::2], edge[1::2]):
+        if runs and a - runs[-1][1] <= 8:                                # 80 ms inside a word is not a pause
+            runs[-1][1] = int(b)
+        else:
+            runs.append([int(a), int(b)])
+    runs = [r for r in runs if r[1] - r[0] >= 12]
+    spoken = np.zeros(len(pv), bool)
+    for a, b in runs:
+        spoken[a:b] = True
+    cv, cm, cs = (np.r_[0, np.cumsum(p)] for p in (pv, pm, ps))
+    hits, words = [], []
+
+    def blame(m, s):
+        return "music" if m > s + 3 else "effect" if s > m + 3 else "music and effect"
+
+    for a, b in runs:                                                    # 1. every 0.4 s of speech (a short word: its length)
+        w = min(40, b - a)
+        for i in range(a, b - w + 1, 5):
+            v, m, s = ((c[i + w] - c[i]) / w for c in (cv, cm, cs))
+            gap = float(db(v) - db(m + s))
+            words.append((gap, i / 100))
+            if gap < margin:
+                hits.append((i / 100, (i + w) / 100, blame(db(m), db(s)), "over a word", gap, margin))
+    k = np.ones(500)                                                     # 2. music alone, 5 s of film, spoken frames only
+    share = np.convolve(spoken, k, "same") if len(pv) >= 500 else np.full(len(pv), float(spoken.sum()))
+    sums = [np.convolve(p * spoken, k, "same") if len(pv) >= 500 else np.full(len(pv), (p * spoken).sum()) for p in (pv, pm)]
+    ok = np.flatnonzero(spoken & (share >= min(125, spoken.sum())))
+    bed = db(sums[0][ok] / share[ok]) - db(sums[1][ok] / share[ok])
+    for i, g in zip(ok, bed):
+        if g < music_gap:
+            hits.append((i / 100, (i + 1) / 100, "music", "under speech", float(g), music_gap))
+    quiet = []                                                           # 3. where nobody speaks
+    free = np.r_[0, np.cumsum(spoken)]
+    for i in range(0, len(pv) - 40 + 1, 10):
+        if free[i + 40] == free[i]:
+            m, s = (cm[i + 40] - cm[i]) / 40, (cs[i + 40] - cs[i]) / 40
+            gap = float(level - db(m + s))
+            quiet.append((gap, i / 100))
+            if gap < margin:
+                hits.append((i / 100, (i + 40) / 100, blame(db(m), db(s)), "in a pause", gap, margin))
+    problems = []
+    for where in ("over a word", "under speech", "in a pause"):
+        rows = sorted(h for h in hits if h[3] == where)
+        for a, b, who, _, g, need in rows:
+            last = problems[-1] if problems and problems[-1]["where"] == where else None
+            if last and a - last["end"] <= (1.5 if where == "under speech" else 0.5):
+                last["end"] = max(last["end"], b)
+                if g < last["db"]:
+                    last.update(db=g, what=who)
+            else:
+                problems.append(dict(start=a, end=b, where=where, what=who, db=g, need=need))
+    problems.sort(key=lambda p: p["start"])
+    stats = dict(voice_lufs=round(level, 1), spoken_pct=round(100 * spoken.mean(), 1), margin=margin, music_gap=music_gap)
+    if words:
+        stats.update(median_db=round(float(np.median([g for g, _ in words])), 1), tightest_db=round(min(words)[0], 1), tightest_at=min(words)[1])
+    if len(ok):
+        stats.update(music_median_db=round(float(np.median(bed)), 1), music_tightest_db=round(float(bed.min()), 1),
+                     music_tightest_at=float(ok[bed.argmin()] / 100))
+    if quiet:
+        stats.update(pause_tightest_db=round(min(quiet)[0], 1), pause_tightest_at=min(quiet)[1])
+    return stats, [dict(p, start=round(p["start"], 2), end=round(p["end"], 2), db=round(p["db"], 1)) for p in problems]
+
+
+def say_balance(stats, problems):
+    s = stats
+    print(f"balance: voice {s['voice_lufs']} LUFS, speaking {s['spoken_pct']} % of the time")
+    if "median_db" in s:
+        print(f"  words above music + effects: median {s['median_db']} dB, tightest {s['tightest_db']} dB at {clock(s['tightest_at'])} (needs {s['margin']:g})")
+    if "music_median_db" in s:
+        print(f"  music under speech, 5 s at a time: median {s['music_median_db']} dB, tightest {s['music_tightest_db']} dB at "
+              f"{clock(s['music_tightest_at'])} (needs {s['music_gap']:g})")
+    if "pause_tightest_db" in s:
+        print(f"  where nobody speaks: loudest moment {s['pause_tightest_db']} dB under the voice at {clock(s['pause_tightest_at'])} (needs {s['margin']:g})")
+    for p in problems:
+        side = f"voice only {p['db']:.1f} dB above" if p["db"] >= 0 else f"{-p['db']:.1f} dB LOUDER than the voice"
+        print(f"  FAIL {clock(p['start'])}-{clock(p['end'])} {p['what']} {p['where']}: {side}, needs {p['need']:g}")
+    print(f"balance: {'FAIL, ' + str(len(problems)) + ' place(s)' if problems else 'PASS'}")
+
+
+def cmd_check(a):
+    d = Path(a.stems)
+    names = ("voice.wav", "music_ducked.wav", "sfx.wav")
+    gone = [f for f in names if not (d / f).is_file()]
+    if gone:
+        raise SystemExit(f"{d} has no {', '.join(gone)}: mix with --stems {a.stems} (it writes the three stems of one mix)")
+    def stem(f):                                       # ffmpeg takes 3 dB off a mono file it spreads over two channels
+        p = run_low(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", str(f)])
+        return load(f, 1 if p.stdout.decode().strip().strip(",") == "1" else 2)
+    v, m, s = (stem(d / f) for f in names)
+    if max(map(len, (v, m, s))) - min(map(len, (v, m, s))) > SR // 2:
+        raise SystemExit("the stems differ in length by more than 0.5 s: they are not from one mix")
+    stats, problems = balance(v, m, s, a.margin, a.music_gap)
+    say_balance(stats, problems)
+    if a.out:
+        Path(a.out).write_text(json.dumps(dict(ok=not problems, **stats, problems=problems), indent=1), encoding="utf-8")
+    if problems:
         sys.exit(1)
+
+
+def cmd_music(a):
+    import music_fit
+    sys.exit(music_fit.main(a.tracks, a.ref or [], a.seconds, max(2, a.clips), a.out, kw))
 
 
 # ----------------------------------------------------------------------------------------------- report
@@ -541,6 +687,18 @@ def main():
     m.add_argument("--max-limited", type=float, default=0.02, help="largest share of samples the limiter may touch (default 2 %%)")
     m.add_argument("--max-drop", type=float, default=3.0, help="how far under --target the master may go to respect --max-limited")
     m.add_argument("--stems")
+    c = sub.add_parser("check")
+    c.add_argument("stems", help="folder with voice.wav, music_ducked.wav and sfx.wav of one mix")
+    c.add_argument("--out", help="write the numbers and the failing seconds as JSON")
+    for q in (m, c):
+        q.add_argument("--margin", type=float, default=4.0, help="dB the voice must be above music + effects at every moment")
+        q.add_argument("--music-gap", type=float, default=15.0, help="dB the music must be under the voice over 5 s of speech")
+    f = sub.add_parser("music")
+    f.add_argument("tracks", nargs="+")
+    f.add_argument("--ref", action="append", help="clips of the reference channel with sound (a file or a quoted pattern); repeat")
+    f.add_argument("--clips", type=int, default=12, help="how many of the --ref clips are read, spread over the list")
+    f.add_argument("--seconds", type=float, default=150.0, help="how much of each track is read")
+    f.add_argument("--out", help="write the measures as JSON")
     r = sub.add_parser("report")
     r.add_argument("file")
     r.add_argument("--voice")
@@ -554,6 +712,10 @@ def main():
         cmd_voice(a)
     elif a.cmd == "mix":
         cmd_mix(a)
+    elif a.cmd == "check":
+        cmd_check(a)
+    elif a.cmd == "music":
+        cmd_music(a)
     else:
         cmd_report(a)
 

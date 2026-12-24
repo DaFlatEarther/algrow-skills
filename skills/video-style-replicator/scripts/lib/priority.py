@@ -19,6 +19,11 @@ The level comes from --priority where a script has it, else $VSR_PRIORITY (QA_PR
 """
 import os
 import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
 
 LEVELS = {"idle": (0x00000040, 19), "below": (0x00004000, 10), "normal": (0x00000020, 0)}
 _CLASS_MASK = 0x00000040 | 0x00004000 | 0x00000020 | 0x00008000 | 0x00000080 | 0x00000100
@@ -154,6 +159,54 @@ def guard_tree(proc, every=.5):
                 pass
             time.sleep(every)
     threading.Thread(target=loop, daemon=True).start()
+
+
+def browsers():
+    """how many renders this machine's memory carries at once ($VSR_RENDERS when set): 2 under 12 GB, 3 under 24, else 4"""
+    env = os.environ.get("VSR_RENDERS", "").strip()
+    if env.isdigit() and int(env) > 0:
+        return int(env)
+    try:
+        gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
+    except (AttributeError, ValueError, OSError):          # Windows
+        try:
+            import psutil
+            gb = psutil.virtual_memory().total / 2 ** 30
+        except Exception:  # noqa: BLE001
+            gb = 0
+    return 2 if gb < 12 else 3 if gb < 24 else 4
+
+
+@contextmanager
+def slot(name, n=1, wait=1200):
+    """one of n places on this machine, whoever asks (several builders work at once); the locks are the system's own, so a
+    place is free again when its process ends, however it ends. After `wait` seconds the work goes on without one"""
+    t0, said, f = time.time(), False, None
+    try:
+        while not f and time.time() - t0 < wait:
+            for k in range(n):
+                f = open(Path(tempfile.gettempdir()) / (f"{name}.{k}.lock" if k else f"{name}.lock"), "a+")
+                try:
+                    if os.name == "nt":
+                        import msvcrt
+                        f.seek(0)
+                        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    f.close()
+                    f = None
+            if not f:
+                if not said:
+                    print(f"waiting: {n} of these run on this machine already", file=sys.stderr, flush=True)
+                    said = True
+                time.sleep(1)
+        yield
+    finally:
+        if f:
+            f.close()
 
 
 lower_self = apply                                      # older name

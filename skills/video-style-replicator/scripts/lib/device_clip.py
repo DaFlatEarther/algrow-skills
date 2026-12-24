@@ -48,6 +48,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import priority
+
 HF = "hyperframes@0.8.162"
 MAX_S, MAX_FRAMES = 10.0, 300
 SKIP_DIRS = {"renders", ".hyperframes", "node_modules", ".git", "__pycache__"}
@@ -339,7 +342,7 @@ def main():
     print(f"{n} frames at {fps:g} fps, project time {a.start:g}-{a.start + n / fps:g} s, working copy {proj}")
     done = 0
     try:
-        with open(out / "snapshot.log", "w", encoding="utf-8") as log:
+        with priority.slot("vsr_device_clip", priority.browsers()), open(out / "snapshot.log", "w", encoding="utf-8") as log:
             for b0 in range(0, n, max(1, a.batch)):
                 chunk = times[b0:b0 + a.batch]
                 tb = time.time()

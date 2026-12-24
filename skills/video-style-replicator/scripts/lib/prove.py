@@ -21,6 +21,9 @@ The reference is the sweep's file of that video (reap/sweep.json), so nothing is
 Your words and pictures differ from the reference's, so only the movement is scored. "same_words": true in the device's
 entry also scores ink and colour.
 
+A builder that works beside others writes these fields in style/parts/<ID>.json, which counts before style.json until the lead
+has merged it there and deleted it. Give each builder's call its own --only: several calls can run at the same time.
+
 As many devices at once as the computer has room for. A render that fails is tried once more, alone, at the end.
 Exit 1 when a device could not be proven or a bar is OFF.
 """
@@ -213,6 +216,9 @@ def main():
     style = Path(a.style)
     reap = Path(a.reap) if a.reap else style.resolve().parent / "reap"
     devices = (load(style / "style.json") or {}).get("devices") or []
+    for d in devices:
+        part = load(style / "parts" / f"{d['id']}.json") or {}
+        d.update({k: part[k] for k in ("template", "moment", "box", "full_frame", "same_words") if k in part})
     ids = [i.strip() for i in a.only.split(",")] if a.only else [d["id"] for d in devices]
     unknown = set(ids) - {d["id"] for d in devices}
     if unknown:
