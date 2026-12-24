@@ -25,6 +25,39 @@ style/proof/<ID>/, style/proof/PROOF.md   the comparison of each device with its
 Target: about 1 hour. The hour never decides which devices are built. If the machine is slow, the pack takes longer
 and you say so.
 
+## Who does what
+
+If you have a tool that starts subagents, use it. One agent alone took 4 hours for 88 devices, half of it waiting for
+clips and photo searches.
+
+| Who | When | What |
+|---|---|---|
+| the lead (you) | from the start | sweep and inventory in the background; the labels, `DNA.md`, `pack init`; tells the user what will not match; hands out the work and merges it |
+| one background command | right after `pack init` | the sharp clips of **all** devices (section 3) |
+| one agent for pictures, one for sounds | at the same time | real pages, photos and footage into `style/pack/assets/<ID>_*`: the hardest device first, then one device of each builder in turn; the recordings of `sfx_map.json` and the music bed |
+| the lead | next | the hardest frequent device. It settles the shared fonts and colours |
+| builders, one per 6 to 10 devices, 8 at most (then more devices each) | then, all in one go | study and build their own devices, and compare each with the reference once built (sections 3 and 4). Nobody compares them all again |
+| fresh reviewers, one per 25 devices, all in one go | when every device is proven, before the reel | look at stills of devices they did not build (section 5) |
+
+**Limits.** `compare.py device` and `stills_check.py` wait for their turn by themselves (2 to 4 browsers on the machine): start
+them in the background and write the next device meanwhile. Two agents never edit the same file. Only the lead writes
+`style.json`, `theme.css`, `index.html` and the shared `.md` files, and runs `run.py`, `pack sync` and `hyperframes`.
+
+**The brief of a builder** holds: its device ids, each with its reference moment and clip path; the shared fonts, colours and
+textures, to use and not to change; sections 3 and 4 of this file; the finish rules of `SKILL.md`. It builds the devices whose
+pictures are there first, and looks for one itself only when nothing else is left. It may write `style/pack/devices/<id>.py`,
+`style/pack/compositions/<name>.html`, `style/pack/assets/<ID>_*`, `reap/style/*/<ID>/`, `style/proof/<ID>/`,
+`style/stills/<ID>.png` (one settled still), `style/parts/<ID>.json` (the usage entry) and `style/parts/<ID>.md` (its BREAKDOWN,
+STYLE, PROOF and ASSETS lines, under four headings). The lead merges the parts with a script.
+
+**Without subagents**, keep this order: clips, pictures and sounds run in the background while you build, and you review the
+stills yourself before the reel.
+
+- Never wait on a search or a download: start it in the background and begin the next device.
+- Never search the whole disk for a file. Look in the job folder and the skill folder, then ask.
+- If the user has the videos, use them: `local`, `sweep FILE...`, `clip --from FOLDER`.
+- `run.py status` prints the minutes of each step. Look at a slow step while it is slow.
+
 ## 1. Take the channel apart
 
 `run.py` checks: `reference`, `sweep`, `measure`, `dna`, `inventory`.
@@ -44,6 +77,19 @@ python $S/analyze.py channel devices --out reap
 python $S/analyze.py channel style --out reap                        # -> reap/style/CHANNEL_STYLE.md
 python $S/analyze.py channel inventory --out reap                    # every moment, grouped -> reap/inventory/
 ```
+
+**With Algrow, download everything at once.** When you have its `download_video` tool, use it instead of `fetch` and of the sweep's own
+download. Right after `pick`, ask for the 10 videos to study (the picks, then the bench, in `reap/picks.json`), each one whole, twice:
+`quality: "360p"` for the sweep and `"1080p"` for everything sharp. Send all the requests together, never one after the other, 28 a
+minute at most. Save them as `ref/360/VIDEO_ID.mp4` and `ref/1080/VIDEO_ID.mp4`, then:
+
+```bash
+python $S/analyze.py channel local ref/1080/*.mp4 --out reap      # the windows
+python $S/analyze.py channel sweep --out reap ref/360/*.mp4       # start it as soon as the small files are there
+```
+
+Every sharp clip is then cut on this machine (`channel clip ... --from ref/1080`), with no other download. Details and limits:
+[youtube access](../references/youtube-access.md). Without Algrow, go on with the commands above.
 
 For files on disk, replace pick and fetch with `analyze.py channel local FILE... --out reap`, and give the files to the
 sweep: `analyze.py channel sweep --out reap FILE...`. Run the downloads and the inventory in the background and look at
@@ -112,10 +158,19 @@ after each of them add the shot book's base classes and one `@font-face` per fon
 python -c "import sys; sys.path[:0]=['$S','$S/lib']; import shotbook; open('style/pack/theme.css','a',encoding='utf-8').write(shotbook.BASE_CSS)"
 ```
 
+Then ask for all clips in **one** background call:
+
+```bash
+python $S/analyze.py channel clip --out reap --list style/style.json     # 3 examples of every device -> reap/hd/<id>_<second>.mp4
+```
+
+Other moments: a text file with one `VIDEO_ID@4:12` per line. Videos on disk come first (`--from FOLDER`: the video id is in
+their names). The moment is at 4 s in its clip; `reap/hd/clips.json` has the times. On `MISMATCH` (the sweep shows another
+picture at that time), look at the clip before you use it.
+
 For every device, zoom on its best example before you write anything about it:
 
 ```bash
-python $S/analyze.py channel clip --out reap VIDEO_ID@4:12 --dur 8      # a sharp clip -> reap/hd/
 python $S/analyze.py frames CLIP.mp4 --at 4 --span 2 --fps 15 --out reap/style/zoom/D07   # entry, hold and exit
 python $S/analyze.py motion CLIP.mp4 --from 3.2 --to 5.0 --box x,y,w,h --out reap/style/motion/D07
 python $S/analyze.py text font CLIP.mp4 --at 4 --box x,y,w,h --text "EXACT WORDS" --out reap/style/font/D07
@@ -172,9 +227,8 @@ script yet, so check them yourself. Repeat the entries in `style/pack/README.md`
 `run.py` checks: `rebuild`, `proof`.
 
 Build **every** device of the inventory, as well as the variants that differ in layout or motion. Start with the
-hardest frequent one: it shows whether your fonts, textures and motion reach the channel's level. With subagents, give
-each builder 3 or 4 devices, their zoom strips and this section; two builders never edit the same file. Devices waiting
-their turn go in `style/BACKLOG.md` as `- D31: why later`. The file must be empty at the end.
+hardest frequent one: it shows whether your fonts, textures and motion reach the channel's level. Then the
+builders start. Devices waiting their turn go in `style/BACKLOG.md` as `- D31: why later`. The file must be empty at the end.
 
 **Write the device as a function**, so the film calls exactly what you proved:
 
@@ -237,15 +291,23 @@ A bar that stays OFF because the content differs gets an `off-ok: <bar>: <reason
 still reads as a *different* effect is not close: rebuild it from the frames instead of tuning it. What each bar means:
 [comparing](../references/comparing.md).
 
-## 5. One reel, one review
+## 5. One review, one reel
 
 `run.py` checks: `reel`, `recordings`, `fidelity`, `compare`, `backlog`, `done-gate`.
 
 1. Run `npx hyperframes@0.8.162 check --json` in `style/pack`, then `python $S/stills_check.py pack style` (every device,
    -> `style/proof/FINISH.md`), and fix what they report. `run.py` wants that file newer than the last device edit and every
    row closed: fixed, or dismissed in `style/proof/DISMISSED.md` as `- D07 box-fit: why (D07/worst.jpg)`.
-2. Order `style/pack/index.html` so that every device plays once at its real duration, on one subject. Render it and
-   add the sounds from recordings ([recorded audio](../references/recorded-audio.md) has the manifest format):
+2. **The review comes before the reel**, so that the reel is rendered once. With one settled still per device from its proof
+   clip (`style/stills/D07.png`):
+   ```bash
+   python $S/analyze.py pack sheet style --frames style/stills      # -> style/compare/D07.jpg, reference above yours
+   ```
+   Round 1 is split: each fresh reviewer looks at the pairs of 25 devices and writes one line per device in its own file
+   (`style/parts/review_1.md`, `review_2.md`...). The lead puts these lines together under `## Round 1` in `style/COMPARE.md`. The
+   builders fix everything marked different in one pass and prove those devices again.
+3. Order `style/pack/index.html` so that every device plays once at its real duration, on one subject. Render it and
+   add the sounds, which the sounds agent has ready by now, from recordings ([recorded audio](../references/recorded-audio.md) has the manifest format):
    ```bash
    npx hyperframes@0.8.162 render style/pack --fps 30 --output style/reel_picture.mp4
    python $S/lib/recorded_audio.py style/reel_picture.mp4 style/audio-sources.json style/pack/renders/reel.mp4
@@ -253,15 +315,14 @@ still reads as a *different* effect is not close: rebuild it from the frames ins
    ```
    The newest MP4 in `style/pack/renders/` is the one checked. If the user asked for a silent reel, quote them in
    `style/SILENT.md`.
-3. Write the exact interval of each device in `style/reel_marks.json`: `{"D07": {"start": 12.4, "end": 15.5}}`. Save one
-   settled still per device as `style/stills/D07.png`, then:
+4. Write the exact interval of each device in `style/reel_marks.json`: `{"D07": {"start": 12.4, "end": 15.5}}`. Take the
+   stills again from the reel, run `pack sheet` again, then:
    ```bash
-   python $S/analyze.py pack sheet style --frames style/stills      # -> style/compare/D07.jpg, reference above yours
    python $S/run.py check fidelity --dir .                          # -> review/fidelity/, movement compared
    ```
-4. Watch the reel at normal speed and read the pairs. Write the verdicts in `style/COMPARE.md` as Round 1. Fix
-   everything marked different in one pass, render the reel again, refresh the stills, and write Round 2 from the fixed
-   devices. There is no third round.
+5. Round 2 looks only at the pairs that were marked different, and at the motion of every device in the reel at normal speed.
+   Split it the same way above 25 devices. Only a device still different there justifies a second render. There is no third
+   round.
    ```
    ## Round 1
    - D07: different - the frame hides the subject's face
@@ -269,8 +330,8 @@ still reads as a *different* effect is not close: rebuild it from the frames ins
    - D07: close | 13.1 | landscape footage fills the screen, face centred | same 12-frame fade | glow slightly weaker
    ```
    Round 2 needs all five fields (verdict, second in the reel, content, motion, difference left; `none` for a match),
-   and one line for every device.
-5. `python $S/analyze.py done style --reap reap`, then `python $S/run.py finish --dir .`.
+   and exactly one line for every device, also those that were right in Round 1.
+6. `python $S/analyze.py done style --reap reap`, then `python $S/run.py finish --dir .`.
 
 ## What good looks like
 

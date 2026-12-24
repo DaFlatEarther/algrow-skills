@@ -6,11 +6,12 @@ time it runs, and a job is finished only when `run.py finish` says FINISHED. A s
 count. Nothing is trusted from memory or from a summary: delete a file and its step goes back to open.
 
     python run.py start --dir work/<slug> --job pack|film --ref URL_OR_FILE [--content ...] [--output 16:9,8min]
-    python run.py status  [--dir work/<slug>]          # every step: DONE / OPEN / BLOCKED, then the next thing to do
+                        [--no-awake] [--awake-hours 6]  # start also keeps the computer from sleeping (lib/awake.py) until finish
+    python run.py status  [--dir work/<slug>]          # every step: DONE / OPEN / BLOCKED, the minutes each took, the next thing to do
     python run.py check STEP [--dir ...]                # one step in detail: what is missing and the commands to run
     python run.py confirm STEP --how "..."              # steps that need the user (feasibility): how they were told
     python run.py waive STEP --user-said "..."          # skip a step ONLY when the user said so (their words, quoted)
-    python run.py finish  [--dir ...]                   # exit 0 and RUN_REPORT.md only when every step is DONE
+    python run.py finish  [--dir ...]                   # exit 0 and RUN_REPORT.md only when every step is DONE; the computer may sleep again
 
 Jobs
   pack  a channel or video -> a reusable HyperFrames style pack: every recurring device rebuilt as a composition,
@@ -40,14 +41,17 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "lib"))
+import awake
 import film_fidelity
 import recorded_audio
 import pack_review
@@ -77,7 +81,16 @@ def load(d):
 
 
 def save(d, st):
-    (Path(d) / "RUN.json").write_text(json.dumps(st, indent=1, ensure_ascii=False), encoding="utf-8")
+    p = Path(d) / "RUN.json"
+    tmp = p.with_suffix(f".{os.getpid()}.tmp")                  # two agents may run run.py at once: never a half-written file
+    tmp.write_text(json.dumps(st, indent=1, ensure_ascii=False), encoding="utf-8")
+    for k in range(20):
+        try:
+            return tmp.replace(p)
+        except PermissionError:                                 # Windows: somebody is reading it
+            time.sleep(0.05)
+    tmp.unlink(missing_ok=True)
+    sys.exit(f"{p} cannot be written: is it open in another program?")
 
 
 def P(st, key):
@@ -124,7 +137,7 @@ def inv_state(st):
     return ij, labels, ents, errs, outs
 
 
-CORE_MAX = 4    # per BUILDER batch (forked builders, 3-4 devices each); the pack itself has no device cap: it covers every
+CORE_MAX = "6 to 10"    # per BUILDER batch (parallel builders, 8 at most); the pack itself has no device cap: it covers every
                 # distinct recurring device of the inventory, built in parallel batches, each proven against its reference
 
 
@@ -706,7 +719,7 @@ def c_reel(st):
         miss.append("mapped sound events but no audio stream. Mix the cues or record the user request in style/SILENT.md")
     if not any(style.glob("*reel*.jpg")):
         miss.append(f"no reel sheet: {S}/analyze.py reel <render> --out {style / 'reel_sheet.jpg'} - then LOOK at it")
-    return miss, [f"npx hyperframes@0.8.162 render {pack} -o {style / 'reel_picture.mp4'}, then add the sounds  (steps/1-pack.md section 4)",
+    return miss, [f"npx hyperframes@0.8.162 render {pack} -o {style / 'reel_picture.mp4'}, then add the sounds  (steps/1-pack.md section 5)",
                   f"{S}/analyze.py reel {pack / 'renders' / 'reel.mp4'} --out {style / 'reel_sheet.jpg'}"]
 
 
@@ -1180,7 +1193,46 @@ def evaluate(st):
         if state == "OPEN":
             blocked = True
         res.append((key, title, state, miss, todo, w))
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    passed, early = st.setdefault("passed", {}), set(st.get("early", []))
+    # When each step FIRST passed. One that opens again keeps that time, unless it had only passed ahead of its turn
+    # (an empty pack has no proof missing).
+    for key, _, state, *_ in res:
+        if state == "OPEN":
+            if key in early:
+                passed.pop(key, None)
+            early.discard(key)
+            continue
+        if state != "DONE*":
+            early.discard(key)
+        elif key not in passed:
+            early.add(key)
+        passed.setdefault(key, now)
+    st["early"] = sorted(early)
     return res
+
+
+def step_minutes(st, res):
+    """[(minutes, steps, open?)] in the order the steps passed. A step is seen to pass when run.py runs, so the minutes go from
+    one pass to the next, and steps seen together share a row. The last row is the step that is open now."""
+    at = lambda s: dt.datetime.fromisoformat(s)
+    keys, rows = [r[0] for r in res if r[2] != "DONE*"], []
+    prev = at(st.get("created") or min(st.get("passed", {}).values(), default=dt.datetime.now().isoformat()))
+    for t in sorted({v for k, v in st.get("passed", {}).items() if k in keys}):
+        rows.append((max(0.0, (at(t) - prev).total_seconds() / 60), [k for k in keys if st["passed"].get(k) == t], False))
+        prev = max(prev, at(t))
+    now_open = next((r[0] for r in res if r[2] == "OPEN"), None)
+    if now_open:
+        rows.append(((dt.datetime.now() - prev).total_seconds() / 60, [now_open], True))
+    return rows
+
+
+def show_minutes(st, res):
+    rows = step_minutes(st, res)
+    print(f"Time so far: {sum(r[0] for r in rows):.0f} min since the start\n   min  step")
+    for m, keys, open_ in rows:
+        print(f"  {m:4.0f}  {', '.join(keys)}{'  <- open now' if open_ else ''}")
+    print()
 
 
 def show(st, res, verbose_key=None):
@@ -1237,13 +1289,28 @@ def cmd_start(a):
         st["paths"][k] = v
     save(d, st)
     print(f"{p} written. Paths: " + ", ".join(f"{k}={v}" for k, v in st["paths"].items()))
-    show(st, evaluate(st))
+    res = evaluate(st)
+    st["awake"] = not a.no_awake
+    save(d, st)
+    if a.no_awake:
+        if (d / awake.FILE).exists():
+            print(awake.stop(d))
+    elif any(r[2] == "OPEN" for r in res):
+        print(awake.start(d, a.awake_hours))
+    show(st, res)
 
 
 def cmd_status(a):
     st = load(a.dir)
     res = evaluate(st)
     save(a.dir, st)
+    if not getattr(a, "step", None):
+        show_minutes(st, res)
+        line = awake.status(a.dir)
+        if not line and st.get("awake") and any(r[2] == "OPEN" for r in res):
+            line = "The computer may go to sleep now: `run.py start --dir DIR` keeps it awake again"
+        if line:
+            print(line + "\n")
     show(st, res, getattr(a, "step", None))
 
 
@@ -1277,6 +1344,7 @@ def cmd_finish(a):
              f"- checked: {dt.datetime.now().isoformat(timespec='seconds')}", "", "| # | step | state |", "|---|---|---|"]
     for i, (key, title, state, miss, _, w) in enumerate(res, 1):
         lines.append(f"| {i} | {title} | {state.rstrip('*')}{' - user said: ' + w if w else ''} |")
+    lines += ["", "| minutes | step |", "|---|---|"] + [f"| {m:.0f} | {', '.join(ks)}{' (open)' if o else ''} |" for m, ks, o in step_minutes(st, res)]
     if open_:
         lines += ["", "## Not finished", ""] + [f"- **{k}**: " + "; ".join(m[:3]) for k, _, _, m, _, _ in open_]
     (Path(a.dir) / "RUN_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1285,6 +1353,8 @@ def cmd_finish(a):
         print(f"\nNOT FINISHED: {len(open_)} step(s) open. Do not tell the user the job is done. "
               "If you must stop, paste this status to the user and say what is left.")
         sys.exit(1)
+    if (Path(a.dir) / awake.FILE).exists():
+        print(awake.stop(a.dir))
     print(f"\nFINISHED. RUN_REPORT.md written. Paste the checklist above in your reply to the user.")
 
 
@@ -1298,6 +1368,8 @@ def main():
     s.add_argument("--content")
     s.add_argument("--output")
     s.add_argument("--set", action="append", metavar="KEY=PATH")
+    s.add_argument("--no-awake", action="store_true", help="let the computer sleep during the job (start keeps it awake; the screen may turn off)")
+    s.add_argument("--awake-hours", type=float, default=awake.HOURS, help="the longest it is kept awake (default %(default)g)")
     for name in ("status", "finish"):
         x = sub.add_parser(name)
         x.add_argument("--dir", default=".")

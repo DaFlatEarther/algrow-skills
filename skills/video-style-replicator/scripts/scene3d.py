@@ -86,6 +86,7 @@ def still(a):
     class H(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *x): pass
     http.server.ThreadingHTTPServer.request_queue_size = 256                      # a page loads dozens of pictures at once
+    http.server.ThreadingHTTPServer.request_queue_size = 512      # the default of 5 refuses files when several pages load at once
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(H, directory=str(P))); threading.Thread(target=srv.serve_forever, daemon=True).start(); fs = []
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH") or None, headless=True, args=["--enable-gpu", "--ignore-gpu-blocklist", "--force-color-profile=srgb"] + (["--use-angle=d3d11"] if os.name == "nt" else []))

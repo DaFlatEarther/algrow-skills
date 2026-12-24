@@ -3,6 +3,18 @@
 Open this when YouTube refuses requests, when you plan a film longer than about 20 minutes, or when downloads are slow.
 `S=<skill_dir>/scripts`. Everything here works without cookies, accounts or keys, and stays that way.
 
+## With Algrow
+
+When the user has Algrow, its downloader comes first, and it is never required. YouTube then sees nothing from the user's connection,
+and the limits below do not apply.
+
+- **Ask for all the files together**, never one by one: 30 clips asked for at once came in 2 minutes, and one after the other they
+  take most of an hour. Whole videos take 1 to 4 minutes each, side by side.
+- At most 30 requests a minute, of any kind. "Requests/min" in an answer means wait a minute and ask again.
+- "Too many at a time" means this account has the number of its plan (1, 3 or 6): go on with that many.
+- A request that times out goes on by itself: ask for the same file again a minute later and it is ready.
+- Always ask for `quality: "1080p"` when the picture will be looked at closely, even when the listing shows less.
+
 ## Limits in practice
 
 | Fact | Consequence |
@@ -13,7 +25,8 @@ Open this when YouTube refuses requests, when you plan a film longer than about 
 | Searches pass from any address; looking up a video is what triggers the check | the check is on lookups, so choose videos from search results before looking them up |
 | Datacentre addresses are refused at the first lookup | never download from a rented machine; send it the files |
 
-Typical cost: a reap of 6 videos is 60 to 120 requests, a sweep of 10 whole videos about 150 (half of them media), a
+Typical cost: a reap of 6 videos is 60 to 120 requests, a sweep of 10 whole videos about 150 (half of them media), the sharp
+clips of a pack 2 requests per video plus 1 or 2 media ranges per moment (ask for them all in one `channel clip --list` call), a
 10-minute film from a library about 100, a 60-minute film 550 to 600, spread over 2 or 3 sessions.
 
 `source.py yt --log` shows what was used, per connection.

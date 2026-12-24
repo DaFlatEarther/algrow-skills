@@ -13,7 +13,7 @@
     python analyze.py channel sweep --out DIR [--sweep-n 10] [--top 3] [--cover 1] [--height 360] [--plan-only]   # whole videos, low res
     python analyze.py channel sweep --out DIR FILE [FILE ...]                  # the same from files on disk (nothing copied)
     python analyze.py channel inventory --out DIR                              # lib/inventory.py: every moment, grouped -> LABELS.md
-    python analyze.py channel clip --out DIR VIDEO_ID@MM:SS [...] [--dur 8]    # a 720p+ clip of one moment (fonts, motion)
+    python analyze.py channel clip --out DIR VIDEO_ID@MM:SS [...] [--list FILE] [--from FILE_OR_DIR] [--dur 8]   # 720p+ clips, all in one call
 
 A style is what REPEATS across a channel's videos, so the skill studies several videos, not one:
   pick     lists the channel's uploads (one flat request, no page per video) and keeps the N that did best for their age:
@@ -55,8 +55,11 @@ A style is what REPEATS across a channel's videos, so the skill studies several 
            regions = counters / typing / graphs drawing, screen-wide effects = RGB split / scanlines / noise / flashes,
            scrolls, camera moves, sound hits), grouped by look. Nothing is dropped for being rare: frequency is an
            attribute. -> inventory/inventory.json, INDEX_*.jpg, groups/G*.jpg, categories/*.jpg, LABELS.md, CATEGORIES.md.
-  clip     a 720p+ clip around any moment of the sweep (the inventory shows VIDEO_ID@MM:SS on every tile), for zoom /
-           font / motion work on a device the hi-res windows did not catch.
+  clip     lib/hd_clips.py: 720p+ clips around any moments of the sweep (the inventory shows VIDEO_ID@MM:SS on every tile),
+           for zoom / font / motion work. Give ALL the moments in one call (--list FILE: one a line, or JSON). Cut from files
+           on disk when they hold the video (`local` and `sweep FILE` are remembered, --from adds a file or one folder),
+           else one lookup per video. Each clip starts exactly at the moment - dur/2 and is checked against the sweep.
+           -> hd/<id>_<second>.mp4, hd/clips.json.
 
 Output folder: picks.json, windows/<id>_<k>.mp4, windows.json, subs/, meta/, analysis/, devices/, style/, sweep/, inventory/, hd/.
 Then read style/CHANNEL_STYLE.md and REPORT.md, view every montage and sheet, zoom on each device (analyze.py seq /
@@ -769,43 +772,12 @@ def sweep(a):
 
 
 def clip(a):
-    """a short 720-1080p clip around one moment of any video of the channel (an inventory item seen at low resolution):
-    for fonts, colours and exact motion. hd/<id>_<t>.mp4, video only."""
-    import yt_fast
-    out = _out(a)
-    (out / "hd").mkdir(exist_ok=True)
-    pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=1)
-    for spec in a.files:
-        m = re.fullmatch(r"([A-Za-z0-9_-]{11})[@ ](\d+(?::\d+)*(?:\.\d+)?)", spec.strip())
-        if not m:
-            sys.exit(f"{spec}: give VIDEO_ID@MM:SS (or @seconds), e.g. abcdefghijk@4:12")
-        vid, t = m.group(1), _tsec(m.group(2))
-        dest = out / "hd" / f"{vid}_{int(t)}.mp4"
-        if dest.exists():
-            print(f"  {dest} (already there)")
-            continue
-        lane = pool.take()
-        if lane is None:
-            sys.exit("YouTube is resting on every connection: try again in about an hour")
-        try:
-            info = yt_fast.lookup(vid, lane)
-            raw = dest.with_suffix(".part.mp4")
-            got = yt_fast.window(info, lane, max(0.0, t - a.dur / 2), a.dur, raw)
-            remux(raw, dest)
-            print(f"  {dest}: starts at {got:.1f} s of the video ({info.get('height')}p)")
-        except yt_fast.Blocked as e:
-            lane.rest(str(e))
-            sys.exit(f"YouTube: {str(e)[:100]} - stopped")
-        finally:
-            pool.give(lane)
-
-
-def _tsec(s):
-    """'4:12' / '1:02:03' / '252.5' -> seconds"""
-    v = 0.0
-    for p in str(s).split(":"):
-        v = v * 60 + float(p)
-    return v
+    """720-1080p clips around moments of the channel's videos (inventory items seen at low resolution), for fonts, colours
+    and exact motion: hd/<id>_<t>.mp4, picture only, + hd/clips.json. Files on disk first, then YouTube (lib/hd_clips.py)."""
+    import hd_clips
+    code = hd_clips.run(_out(a), a.files, a.dur, a.list, a.from_, a.proxies, a.jobs, a.force)
+    if code:
+        sys.exit(code)
 
 
 def inventory(a):
@@ -848,7 +820,7 @@ def local(a):
                 "channel": side.get("channel"),
                 "chapters": [{"start_time": c.get("start_time"), "title": c.get("title")} for c in side.get("chapters") or []]}
         (out / "meta" / f"{vid}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
-        picks.append({"id": vid, "title": meta["title"], "duration": dur, "views": side.get("view_count") or 0, "source": str(f)})
+        picks.append({"id": vid, "title": meta["title"], "duration": dur, "views": side.get("view_count") or 0, "source": str(f.resolve())})
         wins = [(0.0, dur)] if a.whole else windows_for(dur, len(files), rank)
         for k, (s, l) in enumerate(wins):
             dest = out / "windows" / f"{vid}_{k}.mp4"
@@ -935,22 +907,27 @@ def main():
     ap.add_argument("--plan-only", action="store_true", help="sweep: print the plan (videos, minutes, MB, requests) and stop")
     ap.add_argument("--min-free-gb", type=float, default=SWEEP_MIN_FREE_GB, help="sweep: disk space that must stay free")
     ap.add_argument("--dur", type=float, default=8.0, help="clip: seconds around the moment (default 8)")
+    ap.add_argument("--list", metavar="FILE", help="clip: a file of moments, one VIDEO_ID@M:SS per line, or JSON (also for an id that starts with -)")
+    ap.add_argument("--from", dest="from_", action="append", metavar="FILE_OR_DIR", help="clip: videos on disk to cut from (repeat it): "
+                    "a file, a folder (that folder only) with the video id in the names, or VIDEO_ID=FILE")
+    ap.add_argument("--jobs", type=int, default=0, help="clip: cuts at once (default: half the CPU threads, 6 at most)")
     ap.add_argument("--inv-fps", type=float, default=10.0, help="inventory: frames a second read (default 10)")
-    ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept)")
-    a = ap.parse_args()
+    ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there")
+    a = ap.parse_intermixed_args()        # files after an option too, on every Python version
     if a.step in ("local", "sweep", "clip"):
         a.files = ([a.url] if a.url else []) + a.files
-        if not a.files and a.step != "sweep":
-            sys.exit("give the video files" if a.step == "local" else "give VIDEO_ID@MM:SS")
+        if not a.files and a.step != "sweep" and not a.list:
+            sys.exit("give the video files" if a.step == "local" else "give VIDEO_ID@MM:SS, or --list FILE")
     sys.stdout.reconfigure(encoding="utf-8")
     import priority                       # heavy work: keep the computer usable (children follow the level)
     priority.apply()                      # the shared level: below normal, efficiency-mode throttling off
-    try:                                  # and 4 cores at most
+    try:                                  # and 4 CPU threads at most
         import os
         import psutil
         pr = psutil.Process()
         if hasattr(pr, "cpu_affinity"):
-            pr.cpu_affinity(list(range(min(4, os.cpu_count() or 1))))
+            n = os.cpu_count() or 1           # clip: short, and several cuts side by side: 3/4 of the CPU threads
+            pr.cpu_affinity(list(range(min(max(4, n * 3 // 4) if a.step == "clip" else 4, n))))
     except Exception:
         pass
     if a.step in ("all", "pick"):

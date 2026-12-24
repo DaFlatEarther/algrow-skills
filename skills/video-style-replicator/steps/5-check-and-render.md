@@ -53,7 +53,7 @@ that the reference moment has (the logo on the line, the label, the light)?
 
 ## 2. The mix
 
-It can be made while the stills are being fixed.
+Make it while the stills are being fixed, and before the final render: `mix` ends with the voice check, and a mix that fails gets no receipt, so the finish refuses it.
 
 ```bash
 python $S/mix_audio.py mix --audio-sources build/audio-sources.json --voice build/voice.wav --timeline project/timeline.json \

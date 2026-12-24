@@ -5,12 +5,12 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 
 | Entry point | What it does | Step |
 |---|---|---|
-| `run.py` | the job checklist: `start`, `status`, `check`, `confirm`, `waive`, `finish` | all |
+| `run.py` | the job checklist: `start` (keeps the computer awake), `status` (with the minutes per step), `check`, `confirm`, `waive`, `finish` | all |
 | `doctor.py` | which tools are installed | setup |
 | `analyze.py` | measures videos, takes a channel apart, creates the pack (below) | 1, 2 |
 | `compare.py` | scores a device or a film against the reference: `device`, `diff`, `stats` | 1, 5 |
 | `build_timeline.py` | plan + word timings -> timed shots | 2 |
-| `mix_audio.py` | `voice` levels the narration, `mix` makes the soundtrack, `report` measures it | 2, 5 |
+| `mix_audio.py` | `music` finds the tracks that fit the channel and carry a voice, `voice` levels the narration, `mix` makes the soundtrack, `check` fails when music or effects cover the voice and names the seconds, `report` measures a file | 2, 5, 6 |
 | `source.py` | finds and checks material (below) | 1, 3 |
 | `source_queue.py` | one paced queue per machine for Commons, Openverse, archive.org, Wayback and page captures; cuts windows | 1, 3 |
 | `normalize_clips.py` | makes clips safe to render: frame rate, HDR, bars, size, keyframes. Also runs alone on a render host | 3 |
@@ -59,6 +59,16 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 | `sheet` | a contact sheet of all candidates |
 | `models` | free 3D models |
 
+## Transitions
+
+| Script | What it does |
+|---|---|
+| `transitions_find.py CLIPS OUT` | every change of picture of the reference (or of our film), 14 frames each, on sheets |
+| `transitions_pairs.py PROJECT OUT.jpg S02 S07:7.1-7.9` | nine moments of each change, both sides together, before the render; with a film file instead of PROJECT, after it |
+| `motion_blur.py JOB` | true motion blur for the fast moments: 6 to 36 sub-frames averaged per frame |
+| `motion_blur.py join RENDERS OUT` | puts those frames over the rendered parts, or over one film file: same length, sound copied |
+| `motion_blur_check.py RENDERS` | the blurred frames against the normal render: finds a picture, a ground or a font that was missing in a transition |
+
 ## `qa_gate.py`
 
 | Sub-command | What it does |
@@ -71,6 +81,9 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 
 ## Worth knowing in `lib/`
 
+- `hd_clips.py` is `analyze.py channel clip`: the sharp clips of all moments in one call (`--list FILE`), cut from files on disk
+  first (`--from FILE_OR_DIR`), else one YouTube lookup per video. Exact starts, checked against the sweep, listed in `hd/clips.json`.
+- `awake.py start|status|stop --dir JOB` keeps the computer from sleeping: one process per job, 6 hours at most. `run.py` calls it.
 - `priority.py CMD ...` runs any command below normal priority.
 - `recorded_audio.py` adds a credited soundtrack to a picture and verifies it.
 - `document_shot.py` makes a scrolling article with a highlight.

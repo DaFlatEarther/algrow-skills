@@ -48,7 +48,8 @@ requests per clip kept, and YouTube blocks a connection after a few hundred. The
 one topic per official video family and one per theme (`"tags": ["t"]` for the film's subject, `["stock"]` for generic
 lines: a shot only gets candidates from its own tag), with the reference channel in `exclude_channels`.
 
-**2. Get the exact things the lines name**, through the machine's shared queue, which paces every site and never fetches
+**2. Get the exact things the lines name**, only through the machine's shared queue (a quick script of your own gets the whole
+connection blocked with "429" within minutes, for hours). The queue paces every site and never fetches
 the same file twice:
 
 ```bash

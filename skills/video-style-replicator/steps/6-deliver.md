@@ -14,7 +14,14 @@ everything.
    `ASSETS.md`. Material used as short excerpts for commentary is listed as such: whether that use is fair where the
    film is published is the user's decision, so say it once.
 2. **Look at the file as the user will receive it**: `out/final.mp4` opens, has the right size, length and sound, and its
-   last second is as planned.
+   last second is as planned. Listen to it once from start to end. Two sound rules hold for every film:
+   - **Voice on top**: at every moment the voice is clearly louder than music and effects together. Check:
+     `python $S/mix_audio.py check build/stems` prints PASS. It names the seconds that fail.
+   - **Music that carries**: each track runs under the voice without holes and sounds like the channel's own bed. Check:
+     `python $S/mix_audio.py music TRACKS --ref "../<slug>-pack/reap/sweep/*.mp4"` prints FITS for each track used; then your ear decides.
+
+   Both belong before the final render, not after: choose the music, mix, pass the voice check, then render. A FAIL found here
+   means a new mix and a new finish.
 3. **Close the job:**
    ```bash
    python $S/run.py finish --dir .
@@ -25,6 +32,15 @@ everything.
 6. **Keep the pack.** Devices derived for this film go into it with their usage entries. If a device turned out not to
    fit a kind of line or footage, write that in its `not_when`; if you decided against one entirely, add it to
    `blocked_devices` in `style.json` with the reason. The next film then starts from what this one taught.
+
+## A page that shows the style (brand kit), when asked
+
+It is the kit **of the channel** first: every effect found in its videos, by kind, each with a short silent extract that opens the original at that
+second, in how many of the videos it was seen, and whether we have rebuilt it; then its colours, type, pace and sound. Our own film comes on the
+same page as one player that plays the whole film from start to end, with sound, and the effects that open it at their moment. Extracts belong to
+the channel: credit them, keep the page out of search engines, and say so to the user before it goes online.
+
+A preview made of extracts has joins of its own: say so when you send it, or the user takes them for cuts of the film.
 
 ## The report
 

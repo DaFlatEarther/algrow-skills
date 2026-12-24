@@ -26,6 +26,7 @@
 | Package or tool | What it adds |
 |---|---|
 | `psutil` | keeps analysis and device clips on 4 cores |
+| `caffeinate` (part of macOS), `systemd-inhibit` (most Linux systems) | keep the computer awake during a job; Windows needs nothing |
 | `demucs` | separates voice and effects (`analyze.py sound --stems`), slow on a processor |
 | `cairosvg`, Inkscape or `rsvg-convert` | SVG logos to PNG |
 | a RunPod account, an SSH key and `pod-dev.mjs` | rendering on a rented GPU ([render hosts](references/render-hosts.md)) |
