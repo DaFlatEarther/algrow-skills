@@ -6,20 +6,21 @@ hd_clips.py - sharp clips (720p or more) of many moments of a channel, in one ca
     python analyze.py channel clip --out reap --list moments.txt [--from FILE_OR_DIR ...] [--proxies FILE] [--jobs N] [--force]
 
 moments.txt: one VIDEO_ID@M:SS per line (blank lines and # comments are skipped, words after the time are ignored), or
-JSON: a list of such strings, a list of {"video", "t", "dur"}, or {"D07": ["VIDEO_ID@4:12", ...]}. style/style.json works too: 3 of
-the examples of every device.
+JSON: a list of such strings, a list of {"video", "t", "dur"}, or {"D07": ["VIDEO_ID@4:12", ...]}. style/style.json works too: the
+moment of every device and 2 of its examples (3 without a moment).
 
 Each clip is reap/hd/<id>_<whole second>.mp4, picture only, and starts exactly at t - dur/2 (0 when t is nearer to the
-start), so the moment is at dur/2 in the clip. reap/hd/clips.json has one record per clip: file, video, t (asked), start, dur,
+start), so the moment is at dur/2 in the clip. VIDEO_ID@4:12.3-4:15.6 is exactly those seconds: <id>_<from>-<to>.mp4. reap/hd/clips.json has one record per clip: file, video, t (asked), start, dur,
 source (local / youtube), width, height, check, offset, path (the file it was cut from).
 
 Where the picture comes from, in this order:
-  1. a file of that video on disk at 720p or more: the files given to `channel local` and `channel sweep FILE...` (read
+  1. a file of that video on disk at 720p or more: those of `channel full`, the files given to `channel local` and `channel sweep FILE...` (read
      from picks.json and sweep.json), and --from: a file, a folder (that folder only, not the ones inside it), or
      VIDEO_ID=FILE when the name does not hold the video id. A file whose length is not the video's is refused;
   2. a window that `channel fetch` already downloaded, when it holds the whole clip;
   3. YouTube: one lookup per video, and one download for the moments of a video that touch, overlap or are under 5 s
-     apart, cut on this machine. One video per connection at a time; several at once only with proxies the user gave.
+     apart, cut on this machine. One video per connection at a time; several at once only with proxies the user gave, or where
+     yt_fast.AT_ONCE says the connection takes many (the Algrow app).
      Pacing, budgets and stops are yt_fast's. A connection that meets a block stops, and its video is not asked again
      from another one.
 
@@ -51,7 +52,7 @@ MAX_JOBS = 6
 FPS, GW, GH = 20, 64, 36
 VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".m4v"}
 YT_ID = re.compile(r"[A-Za-z0-9_-]{11}")
-SPEC = re.compile(r"\s*(?:[-*]\s+)?([A-Za-z0-9_-]{1,40})[@ ](\d+(?::\d+)*(?:\.\d+)?)(?:[\s,;|].*)?")
+SPEC = re.compile(r"\s*(?:[-*]\s+)?([A-Za-z0-9_-]{1,40})[@ ](\d+(?::\d+)*(?:\.\d+)?)(?:-(\d+(?::\d+)*(?:\.\d+)?))?(?:[\s,;|].*)?")
 
 
 def _j(p, default=None):
@@ -80,13 +81,15 @@ def safe_id(stem):
 
 # ---------------------------------------------------------------- what is asked
 def of_devices(devices, n=3):
-    """up to n moments of every device of a style.json, spread over its examples (whose "dur" is the device's, not a clip's)"""
+    """up to n moments of every device of a style.json: its own "moment", then spread over its examples (whose "dur" is the device's, not a clip's)"""
     out, none = [], []
     for d in devices:
         ex = [f"{e.get('video')}@{e.get('t')}" if isinstance(e, dict) else str(e) for e in d.get("examples") or []]
         ex = [e for e in ex if "@" in e and SPEC.fullmatch(e)]
-        out += ex[::-(-len(ex) // n) or 1][:n]
-        none += [] if ex else [str(d.get("id"))]
+        own = [str(d["moment"])] if SPEC.fullmatch(str(d.get("moment") or "")) else []
+        k = n - len(own)
+        out += own + ex[::-(-len(ex) // k) or 1][:k]
+        none += [] if own or ex else [str(d.get("id"))]
     if none:
         print(f"  no example moment in this file for {', '.join(none)}: give theirs in another list")
     return out
@@ -115,10 +118,18 @@ def parse(specs, list_file=None, dur=8.0):
             bad.append(str(it).strip()[:60])
             continue
         vid, t = m.group(1), seconds(m.group(2))
+        if m.group(3):                                         # exactly these seconds
+            end = seconds(m.group(3))
+            if end <= t:
+                bad.append(str(it).strip()[:60])
+                continue
+            name = f"{vid}_{t:g}-{end:g}.mp4"
+            out.setdefault(name, {"id": vid, "t": round(t, 3), "start": round(t, 3), "dur": round(end - t, 3), "file": name})
+            continue
         name = f"{vid}_{int(t)}.mp4"
         out.setdefault(name, {"id": vid, "t": round(t, 3), "start": round(max(0.0, t - d / 2), 3), "dur": d, "file": name})
     if bad:
-        raise SystemExit(f"not a moment: {'; '.join(bad[:8])}. Give VIDEO_ID@M:SS (or @seconds), e.g. abcdefghijk@4:12")
+        raise SystemExit(f"not a moment: {'; '.join(bad[:8])}. Give VIDEO_ID@M:SS (or @seconds), e.g. abcdefghijk@4:12, or a stretch: @4:12-4:15.5")
     return list(out.values())
 
 
@@ -175,6 +186,7 @@ class Files:
                 self.named[m.group(1)] = p
             else:
                 self.extra += [p] if p.is_file() else sorted(f for f in p.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT)
+        self.extra += [f for f in sorted((out / "full").glob("*.mp4")) if not f.name.endswith(".part.mp4")]      # `channel full`
         self.extra = [f for f in self.extra if f.resolve().parent not in own]      # parts of videos, already known with their times
 
     def _path(self, p):
@@ -432,7 +444,8 @@ class Job:
         """every moment of one video from YouTube: one lookup, one download per group, cut here"""
         import yt_fast
         try:
-            info = yt_fast.lookup(vid, lane)
+            with self.looking[vid]:                            # its other downloads then find the answer in the cache
+                info = yt_fast.lookup(vid, lane)
         except yt_fast.Blocked:
             raise
         except Exception as e:  # noqa: BLE001
@@ -474,11 +487,15 @@ class Job:
                 self.fail(group, e)
 
     def youtube(self, todo, low, pool, proxies):
-        """todo {video: [moments]}: one worker per connection, one video each at a time"""
+        """todo {video: [moments]}: one worker per connection, one video each at a time. Where a connection takes many at once
+        (yt_fast.AT_ONCE, the Algrow app) every download is a job of its own"""
         import yt_fast
         lanes = yt_fast.load_lanes(proxies)
-        lp = yt_fast.LanePool(lanes, per_lane=1)
-        queue, ql, done = sorted(todo, key=lambda v: -len(todo[v])), threading.Lock(), set()
+        at_once = getattr(yt_fast, "AT_ONCE", 1)
+        lp = yt_fast.LanePool(lanes, per_lane=at_once)
+        queue = [(v, ms) for v in sorted(todo, key=lambda v: -len(todo[v]))
+                 for ms in ([g for _, _, g in join(todo[v])] if at_once > 1 else [todo[v]])]
+        ql, n_jobs, self.looking = threading.Lock(), len(queue), {v: threading.Lock() for v in todo}
 
         def worker():
             while True:
@@ -489,24 +506,24 @@ class Job:
                     with ql:
                         if not queue:
                             return
-                        vid = queue.pop(0)
-                    self.video(vid, todo[vid], lane, pool, low.get(vid))
-                    done.add(vid)
+                        vid, moments = queue.pop(0)
+                    self.video(vid, moments, lane, pool, low.get(vid))
                 except yt_fast.Blocked as e:                   # this connection stops; its video is not tried from another
                     lane.rest(str(e))
+                    if at_once > 1:                            # nothing to rest there: the rest would meet the same answer
+                        with ql:
+                            queue.clear()
                     self.say(f"YouTube stopped {lane.name} at {vid}: {re.sub(r'//[^/@ ]+@', '//', str(e))[:90]}")
                 finally:
                     lp.give(lane)
-        ts = [threading.Thread(target=worker) for _ in range(min(len(lanes), len(todo)))]
+        ts = [threading.Thread(target=worker) for _ in range(min(len(lanes) * at_once, n_jobs))]
         for t in ts:
             t.start()
         for t in ts:
             t.join()
         for c in self.cuts:
             c.result()
-        for vid in todo:
-            if vid not in done:
-                self.left += [m for m in todo[vid] if m["file"] not in self.made and m not in self.left]
+        self.left += [m for ms in todo.values() for m in ms if m["file"] not in self.made and m not in self.left]
 
 
 def run(out, specs, dur=8.0, list_file=None, extra=(), proxies=None, jobs=0, force=False):

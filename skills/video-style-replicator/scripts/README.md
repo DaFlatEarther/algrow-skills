@@ -5,11 +5,11 @@ every option. The modules in `lib/` are called by these.
 
 | Entry point | What it does | Step |
 |---|---|---|
-| `run.py` | the job checklist: `start` (keeps the computer awake), `status` (with the minutes per step), `check`, `confirm`, `waive`, `finish` | all |
+| `run.py` | the job checklist: `start` (keeps the computer awake), `status` (with the minutes per step), `check`, `review`, `confirm`, `waive`, `finish`, `clean` | all |
 | `doctor.py` | which tools are installed | setup |
 | `analyze.py` | measures videos, takes a channel apart, creates the pack (below) | 1, 2 |
 | `look.py` | looks without starting a browser each time: `stills`, `clip`, `strips` (theirs over ours, several pictures a second), `pairs` (side by side video) | 1, 4, 5 |
-| `compare.py` | scores a device or a film against the reference: `device`, `diff`, `stats` | 1, 5 |
+| `compare.py` | scores a device or a film against the reference: `prove`, `device`, `diff`, `stats` | 1, 5 |
 | `build_timeline.py` | plan + word timings -> timed shots | 2 |
 | `mix_audio.py` | `music` finds the tracks that fit the channel and carry a voice, `voice` levels the narration, `mix` makes the soundtrack, `check` fails when music or effects cover the voice and names the seconds, `report` measures a file | 2, 5, 6 |
 | `source.py` | finds and checks material (below) | 1, 3 |
@@ -91,7 +91,7 @@ every option. The modules in `lib/` are called by these.
 ## Worth knowing in `lib/`
 
 - `hd_clips.py` is `analyze.py channel clip`: the sharp clips of all moments in one call (`--list FILE`), cut from files on disk
-  first (`--from FILE_OR_DIR`), else one YouTube lookup per video. Exact starts, checked against the sweep, listed in `hd/clips.json`.
+  first (`channel full`'s, or `--from FILE_OR_DIR`), else one YouTube lookup per video. Exact starts, checked against the sweep, listed in `hd/clips.json`.
 - `awake.py start|status|stop --dir JOB` keeps the computer from sleeping: one process per job, 6 hours at most. `run.py` calls it.
 - `priority.py CMD ...` runs any command below normal priority; `priority.py power light|normal|full` says how much of the computer every script may take, `priority.py watch --dir JOB` keeps the programs of a job off the slow cores (Windows).
 - `recorded_audio.py` adds a credited soundtrack to a picture and verifies it.

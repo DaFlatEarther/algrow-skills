@@ -8,6 +8,11 @@ code sound cheap whatever tool made them.
 
 Listen to original recordings. Select sound for the edit, verify its source and rights, and preserve the original file. Keep only the cues that add information or reinforce a measured event. If the required recording cannot be sourced, report the gap. A music-only mix is appropriate where no effect is needed. Plain code for trimming, synchronization, ducking, loudness, fading and mixing real files is fine.
 
+**Start with what is here.** `<skill_dir>/assets/sounds/` holds five recordings with their credits in `sounds.json`: a low boom, a hard
+impact, two whooshes and a dark drone, all CC0, each checked on its source page. Copy the ones that fit next to your manifest and
+copy their entries into it. Search for others only when the channel's own sounds are of another kind, with a time limit on
+every download: a site that is busy or blocked is left for the next one.
+
 ## Inputs
 
 Create audio-sources.json as an array. Paths are relative to the manifest. Use an actual credit and source URL, library entry or user-supplied filename for each source. Include its license or permission. Use roles voice, music, sfx or ambience. Origins are library, field_recording, artist_release or user_supplied. Effects and ambience must be recordings.

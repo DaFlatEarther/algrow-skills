@@ -57,7 +57,8 @@ before anyone sees the film, and when time is left, the weakest effects get it. 
 | several channels | one pack and one film per channel, each watchable alone |
 | one passage or one effect compared side by side | no job: `compare.py device` and `compare.py diff`, see [comparing](references/comparing.md) |
 
-The film is not **rendered** on a partial pack. When devices are missing, the film repeats the few that exist, and viewers notice
+A pack is the channel's 40 most used effects, or all of them when the user asks (`start --effects all`). The film is not
+**rendered** on a pack that has fewer. When devices are missing, the film repeats the few that exist, and viewers notice
 that before anything else. Its plan, sources, sound and scenes do start early: `run.py start --job both` runs the two halves side by
 side, and [the timetable](steps/0-timetable.md) says who does what at which minute.
 
@@ -76,11 +77,12 @@ python $S/run.py start --dir work/<slug>-film --job film --ref CHANNEL_URL --con
   --output 16:9,10min --set reap=../<slug>-pack/reap --set style=../<slug>-pack/style
 python $S/run.py status --dir DIR          # what is done, the minutes per step, the next step, its commands
 python $S/run.py check STEP --dir DIR      # one step in detail
+python $S/run.py review --dir DIR          # a pack: sheets for a reviewer who built none of it
 python $S/run.py finish --dir DIR          # prints FINISHED only when every step has its evidence
 ```
 
 `run.py` checks the files each step must leave behind, because it is easy to believe a step was done when it was
-skipped. Run `status` after each step and do what it names next. Its list is finer than the table below (17 checks per
+skipped. Run `status` after each step and do what it names next. Its list is finer than the table below (about 20 checks per
 job); each step file says which ones it covers. Skip a check only with the user's own words:
 `run.py waive STEP --dir DIR --user-said "..."`. The checks that prove the result works (`setup`, `done-gate`, `gate`,
 `audit`, `render`, `recordings`, `fidelity`) cannot be skipped.
@@ -95,7 +97,7 @@ Read this file and the step you are on. A step sends you to a reference only for
 | Step | What you do | Read now | Must exist before you move on |
 |---|---|---|---|
 | 0 Timetable | with subagents: split the work so that nothing waits, one hour for each half | [steps/0-timetable.md](steps/0-timetable.md) | downloads and builders running side by side |
-| 1 Pack | choose one era, write the channel's DNA (worlds, pace, scenes) and its fingerprint, list every recurring effect, rebuild each as a device with its usage entry, prove each once, render one reel | [steps/1-pack.md](steps/1-pack.md) | `style/DNA.md`, `style/fingerprint.json`; every device in `style/style.json` with `trigger`, `needs` and `not_when`; `style/proof/PROOF.md` and `FINISH.md`; an empty `style/BACKLOG.md`; FINISHED for the pack job |
+| 1 Pack | choose one era, write the channel's DNA (worlds, pace, scenes) and its fingerprint, list every recurring effect, rebuild each as a device with its usage entry, measure each on its own box, have a reviewer who built none of it compare them, render one reel | [steps/1-pack.md](steps/1-pack.md) | `style/DNA.md`, `style/fingerprint.json`; every device in `style/style.json` with `trigger`, `needs` and `not_when`; `style/proof/PROOF.md` (written from the reviewer's answers) and `FINISH.md`; `style/BACKLOG.md` with only what is beyond the pack's size; FINISHED for the pack job |
 | 2 Plan | time the narration, split it into scenes built like the channel's, then into shots; choose a device or footage for each from the usage entries | [steps/2-plan.md](steps/2-plan.md) | in `build/`: `voice.wav`, `words.json`, `plan.json`, `timeline.json`, `reference-beats.json` |
 | 3 Source | find the real material of every shot, look at it, cut clean windows | [steps/3-source.md](steps/3-source.md) | every shot's file in `project/assets/`; `build/picks.json`, `ASSETS.md`, `CREDITS.md` |
 | 4 Build | write each shot as its own composition by calling the pack's devices, then book the film | [steps/4-build.md](steps/4-build.md) | `project/build_report.json` with nothing under `blocking` |

@@ -13,11 +13,11 @@ Channel and look: {{two sentences: what a viewer sees}}. Subject of the demo con
    Everything is computed from t in `draw(t)`, also for t < 0. The docstring says When, Needs, Not when. Start from the nearest of the five devices of `common.py`.
 3. Fill it with real material of the subject, copied to `pack/assets/<ID>_name.ext` (clips H.264, 0.5 s more in front than you show). Nothing that fits: next device first, then search. The call that
    writes the demo shot (sid = the device's `name`) stays in `pack/devices/demo_{{X}}.py`.
-4. Compare, repair the largest difference first. Two rounds, then stop.
+4. Prove it (below), repair the largest difference first. Two rounds, then stop. A number outside its limit that you believe is right: leave it and say so, the reviewer decides.
 
 ## How to look
 - `python $S/look.py stills pack NAME@0.1,0.5,1.5 --out look/<ID>.jpg` while you write; several devices in one call.
-- `python $S/look.py clip pack NAME=proof/<ID>/ours`, then `python $S/look.py strips --pair REF.mp4@T proof/<ID>/ours/clip.mp4@0 <ID> --seconds 3 --fps 10 --out look/<ID>_strip.jpg`, in the background.
+- `(cd .. && python $S/compare.py prove style --only <ID>,<ID>)` films your devices and measures them on their `moment` and `box`, which you write in `parts/<ID>.json` first. Then `python $S/look.py strips --pair REF.mp4@T proof/<ID>/ours/clip.mp4@0 <ID> --seconds 3 --fps 10 --out look/<ID>_strip.jpg`, in the background.
 - See the entrance, the hold and the exit. In this order: what comes first and last, how long, how big, what shows through what.
 - Browsers are shared by the whole machine: do not raise `VSR_BROWSERS`, put your devices in one call.
 
@@ -33,8 +33,8 @@ Channel and look: {{two sentences: what a viewer sees}}. Subject of the demo con
 - {{what this channel never does, from DNA.md}}
 
 ## Hand back
-`proof/<ID>/ours/clip.mp4`, `look/<ID>_strip.jpg`, `stills/<ID>.png` (settled, 1920x1080), `parts/<ID>.json` = {"id", "name", "trigger", "needs": {"footage", "text", "data", "min_s"}, "not_when", "call"},
-`parts/<ID>.md` with the headings BREAKDOWN, STYLE, PROOF (`- <ID>: close | what matches | what differs`), ASSETS (`- <ID>: real | address or file | what it shows`).
+`proof/<ID>/ours/clip.mp4`, `look/<ID>_strip.jpg`, `stills/<ID>.png` (settled, 1920x1080), `parts/<ID>.json` = {"id", "name", "moment", "box" or "full_frame", "trigger", "needs": {"footage", "text", "data", "min_s"}, "not_when", "call"},
+`parts/<ID>.md` with the headings BREAKDOWN, STYLE, ASSETS (`- <ID>: real | address or file | what it shows`).
 Then at most 8 lines: ids done, the weakest and why, what is missing in common.py. No message on the way.
 
 ## If your task is scenes of the film

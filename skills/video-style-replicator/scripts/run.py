@@ -13,11 +13,13 @@ count. Nothing is trusted from memory or from a summary: delete a file and its s
     python run.py wait --minutes 6 --why "..."          # time in which nobody could work (a download, a queue): counted apart
     python run.py confirm STEP --how "..."              # steps that need the user (feasibility): how they were told
     python run.py waive STEP --user-said "..."          # skip a step ONLY when the user said so (their words, quoted)
+    python run.py review [--dir ...]                    # pack: sheets for a reviewer who did not build the devices
+    python run.py clean [--dir ...]                     # a finished pack: delete the whole videos (1-3 GB)
     python run.py finish  [--dir ...]                   # exit 0 and RUN_REPORT.md only when every step is DONE; the computer may sleep again
 
 Jobs
   pack  a channel or video -> a reusable HyperFrames style pack: every recurring device rebuilt as a composition,
-        a rendered proof reel, one review with one fix pass, the `analyze.py done` gate. Guide: steps/1-pack.md
+        each proven on its own box, a review by somebody who did not build them, a reel, the `analyze.py done` gate. Guide: steps/1-pack.md
   film  a reference + new content -> a finished video that passed the check before the render, the gate and
         the by-eye review. Guides: steps/2-plan.md to steps/6-deliver.md
   both  the two at once: DIR/pack and DIR/film, the film already pointed at the pack. `status --dir DIR` shows both, with the
@@ -36,9 +38,8 @@ Evidence files the agent writes by hand (the script checks them, so they cannot 
   style/sfx_map.json    the sound design ({"events": {sfx id: {...}}, "music_bed": {...}})
   style/style.json      `type_roles` ({role: {font, weight, case, size_pct_h, colour, effect}}) + theme.css --font-<role>
   style/BREAKDOWN.md    one `### <device id>` section per device with its trigger, entrance and exit
-  style/COMPARE.md      `## Round 1` and `## Round 2`, each naming every device id with a verdict (match / close /
-                        different). Round 1 = the review, Round 2 = after the one fix pass (steps/1-pack.md).
-                        Final row: - id: match | seconds | scene | motion | delta
+  style/style.json      each device's `moment` and `box` (lib/prove.py), next to its usage entry
+  style/review/round-N/ANSWERS.md   the reviewer's line per sheet: `run.py review` writes the sheets and the file
   review/DISMISSED.md   one line per automatic flag judged false, with the image that was looked at:
                         `- halo 16.03: card fade-in, not a glow (look/chk_misc.jpg)` or `- part2 B3: ... (audit/part2/x.jpg)`
   review/BYEYE.md       the by-eye pass: every cut sheet and reference pair named, then `## Findings`; a finding marked OPEN blocks
@@ -61,6 +62,8 @@ import awake
 import film_fidelity
 import recorded_audio
 import pack_review
+import pack_verdicts
+import prove
 import inventory_labels as IL  # noqa: E402
 try:
     import priority
@@ -149,15 +152,6 @@ def changed_at(st, p):
     return old["since"]
 
 
-def proof_is_current(st, dj, diff, comp):
-    """the proof was made on this composition: by content when compare.py wrote it down, else by the time of the last change"""
-    if not comp.is_file():
-        return True
-    if dj.get("scene_sha1"):
-        return dj["scene_sha1"] == hashlib.sha1(comp.read_bytes()).hexdigest()
-    return mtime(diff) >= changed_at(st, comp) - 1
-
-
 def inv_state(st):
     """the inventory: (inventory.json, labels {gid: text}, entries, errors, outputs {device|preset|sfx: {id: [gids]}})"""
     inv = P(st, "reap") / "inventory"
@@ -173,35 +167,29 @@ CORE_MAX = "6 to 10"    # per BUILDER batch (parallel builders, 8 at most); the 
                 # distinct recurring device of the inventory, built in parallel batches, each proven against its reference
 
 
-def proven(st, style, d):
-    """a device whose proof (diff.json + side by side) was made on the composition as it is now"""
-    f = style / "proof" / d["id"]
-    dj = jload(f / "diff.json")
-    return bool(dj) and (f / "side_by_side.mp4").exists() and proof_is_current(st, dj, f / "diff.json", style / "pack" / d.get("template", ""))
-
-
 def main_wave(st):
     """(ids of the devices that carry the channel, those of them not proven yet, ids of the rest not proven yet).
     A kit without `"priority": "main"` in style.json has one wave: ([], [], [...])"""
     style = P(st, "style")
     devs = (jload(style / "style.json") or {}).get("devices", [])
-    todo = [d["id"] for d in devs if not proven(st, style, d)]
+    todo = [d["id"] for d in devs if not prove.current(style, d)]
     main = [d["id"] for d in devs if str(d.get("priority", "")).lower() == "main"]
     return main, [i for i in todo if i in main], [i for i in todo if i not in main]
 
 
 def c_backlog(st):
-    """every device found is built at the same level: the parked ones are built too, until none is left"""
+    """every device found is built, or as many of the most used ones as the job was started for (start --effects)"""
     if not (jload(P(st, "style") / "style.json") or {}).get("devices"):
         return ["waits for pack-init: no device list yet"], []
-    left = sorted(backlog(st) - {d["id"] for d in (jload(P(st, "style") / "style.json") or {}).get("devices", [])})
-    if not left:
+    built = {d["id"] for d in (jload(P(st, "style") / "style.json") or {}).get("devices", [])}
+    left = sorted(backlog(st) - built)
+    if not left or str(st.get("effects", "all")).isdigit() and len(built) >= int(st["effects"]):
         return [], []
     return [f"{len(left)} devices still parked in BACKLOG.md: {', '.join(left[:15])}{' ...' if len(left) > 15 else ''}. "
             f"Build them the same way (look, real content, proof, compare): the pack is finished only without them"], \
         [f"move the ids from BACKLOG.md into style.json in batches of {CORE_MAX} per parallel builder (pack sync), then run.py status: the rebuild / proof / reel / "
          f"compare steps open again for them",
-         "only the user can stop early: run.py waive backlog --user-said \"<their words>\""]
+         "the size of the job is `start --effects N` (or all); only the user can stop earlier: run.py waive backlog --user-said \"<their words>\""]
 
 
 def backlog(st):
@@ -761,45 +749,60 @@ def c_rebuild(st):
 
 
 def c_proof(st):
-    """the old method that worked: every device rebuilt against ITS reference moment, scored, side by side, by eye"""
+    """every device measured on its own box against ITS moment in the reference (lib/prove.py), nothing lost, finish rules"""
     style = P(st, "style")
-    sj = jload(style / "style.json") or {}
-    if not sj.get("devices"):
+    devs = (jload(style / "style.json") or {}).get("devices", [])
+    if not devs:
         return ["waits for pack-init: style.json lists no device yet, so there is nothing to prove"], []
-    pm = read(style / "proof" / "PROOF.md")
-    miss = []
-    for d in sj.get("devices", []):
-        i = d["id"]
-        f = style / "proof" / i
-        dj = jload(f / "diff.json")
-        comp = style / "pack" / d.get("template", "")
-        if not dj:
-            miss.append(f"{i}: no proof/{i}/diff.json (compare.py device + compare.py diff --mode device against its reference moment)")
-            continue
-        if not (f / "side_by_side.mp4").exists():
-            miss.append(f"{i}: proof/{i}/side_by_side.mp4 missing")
-        if not proof_is_current(st, dj, f / "diff.json", comp):
-            miss.append(f"{i}: the composition changed after its proof: score it again")
-        row = re.findall(r"(?im)^\s*[-*]?\s*" + re.escape(i) + r"\s*:\s*(.*)$", pm)
-        off = [k for k, v in (dj.get("verdicts") or {}).items() if v == "OFF"]
-        if off:
-            ok = [k for k in off if row and re.search(rf"off-ok\s*:\s*{re.escape(k)}\s*:\s*(\S+\s+){{5,}}", row[0], re.I)]
-            bad = [k for k in off if k not in ok]
-            if bad:
-                miss.append(f"{i}: {', '.join(bad)} OFF ({dj.get('fix_first', '')}). Fix and score again, or explain in PROOF.md "
-                            f"`off-ok: {bad[0]}: <why this bar does not apply, 6+ words>`")
-        if len(row) != 1 or not re.match(r"(match|close)\b", row[0].strip(), re.I) or len(row[0].split("|")) < 3:
-            miss.append(f"{i}: PROOF.md needs one line `- {i}: match|close | what matches (content, layout, motion) | "
-                        f"what still differs` written after watching side_by_side.mp4 and worst.jpg")
+    miss, old = [], []
+    for d in devs:
+        wrong, proof = prove.entry_errors(d), prove.current(style, d)
+        miss += [f"{d['id']}: {w}" for w in wrong]
+        if not wrong and not proof:
+            old.append(d["id"])
+        elif proof:
+            miss += [f"{d['id']}: {x}. Fix it and prove it again" for x in proof["lost"]]
+    if old:
+        miss.append(f"{len(old)} device(s) without a proof of the composition as it is now: {', '.join(old[:20])}{' ...' if len(old) > 20 else ''}")
     miss.extend(asset_rows(style / "ASSETS.md"))
     miss.extend(c_finish_pack(st))
     main, first, rest = main_wave(st)
     wave = [f"look: main wave {len(main) - len(first)} of {len(main)} proven" + (f", left: {', '.join(first)}" if first else ": the film's scenes can be built")
             + (f"; {len(rest)} devices of the second wave left" if rest else "")] if main else []
-    return miss, wave + [f"{S}/stills_check.py pack {style}  (finish rules on every device)", f"{S}/compare.py device {style / 'pack'} --scene compositions/<id>.html --out {style / 'proof' / '<ID>' / 'ours'}",
-                  f"{S}/compare.py diff <reference video> --ref-from S --ref-to S <ours>/clip.mp4 --mode device --box x,y,w,h "
-                  f"--out {style / 'proof' / '<ID>'}",
-                  "LOOK at side_by_side.mp4 + worst.jpg; one fix pass on the biggest differences, then refresh the score once. steps/1-pack.md, references/comparing.md"]
+    return miss, wave + [f"{S}/compare.py prove {style}   (renders and scores what changed; --only ID,ID for some)",
+                  "LOOK at style/proof/<ID>/worst.jpg, fix what a viewer would see. steps/1-pack.md, references/comparing.md",
+                  f"{S}/stills_check.py pack {style}  (finish rules on every device)"]
+
+
+def c_review(st):
+    """a reviewer who did not build them compared every device with its original (lib/pack_verdicts.py)"""
+    style = P(st, "style")
+    devs = (jload(style / "style.json") or {}).get("devices", [])
+    if not devs:
+        return ["waits for pack-init: no device to review yet"], []
+    missing, good, _, problems = pack_verdicts.standing(style, devs)
+    waiting = {k["id"] for f, _ in problems for k in prove.load(f / "key.json")}
+    miss = [b for _, b in problems] + [f"{i}: {why}" for i, why in missing.items() if i not in waiting]
+    unproven = [d["id"] for d in devs if d["id"] not in missing and d["id"] not in good]
+    if unproven:
+        miss.append(f"waits for proof: {len(unproven)} devices, {', '.join(unproven[:20])}")
+    if not miss:
+        (style / "proof" / "PROOF.md").write_text("# What the reviewer said about every device\n\nWritten by run.py from style/review.\n\n" + "".join(
+            f"- {i}: {v['verdict']} | {v['note']}" + "".join(f" | accepted {b}: {w}" for b, w in v["accepted"].items()) + "\n"
+            for i, v in good.items()), encoding="utf-8")
+    return miss, [f"{S}/run.py review --dir {st['dir']}   (sheets of what has no verdict yet)",
+                  "give the folder it names to an agent that built nothing here and knows nothing of your opinion. steps/1-pack.md section 5"]
+
+
+def c_excused(st):
+    """a number outside its limit on most of the pack is not a row of exceptions: something is measured or matched wrong"""
+    devs = (jload(P(st, "style") / "style.json") or {}).get("devices", [])
+    excused = pack_verdicts.standing(P(st, "style"), devs)[2]
+    return [f"{bar} is outside its limit on {len(ids)} of {len(devs)} devices, accepted each time: {', '.join(ids[:15])}. That many exceptions "
+            "means the moments or boxes are wrong, or the style's movement is not matched" for bar, ids in excused.items() if bar != "whole picture"
+            if len(devs) >= 8 and len(ids) > pack_verdicts.SAME * len(devs)], \
+        ["check the moments and boxes of these devices in style.json, then the movement itself; prove and review them again",
+         "if it is really so, tell the user the numbers. Only they can accept it: run.py waive excused --user-said \"<their words>\""]
 
 
 def c_reel(st):
@@ -821,7 +824,7 @@ def c_reel(st):
     if not any(style.glob("*reel*.jpg")):
         miss.append(f"no reel sheet: {S}/analyze.py reel <render> --out {style / 'reel_sheet.jpg'} - then LOOK at it")
     return miss, [f"{S}/analyze.py pack reel {style} [--audio-sources FILE]   (joins the proof clips, writes reel_marks.json and the reel sheet: no second render)",
-                  f"(or) npx hyperframes@0.8.162 render {pack} -o {style / 'reel_picture.mp4'}, then add the sounds  (steps/1-pack.md section 5)",
+                  f"(or) npx hyperframes@0.8.162 render {pack} -o {style / 'reel_picture.mp4'}, then add the sounds  (steps/1-pack.md section 6)",
                   f"{S}/analyze.py reel {pack / 'renders' / 'reel.mp4'} --out {style / 'reel_sheet.jpg'}"]
 
 
@@ -867,29 +870,6 @@ def c_reel_fidelity(st):
     if (cache.get("fidelity") or {}).get("key") != key or not (P(st, "review") / "fidelity" / "comparison.json").exists():
         cache["fidelity"] = dict(key=key, errors=film_fidelity.compare(jobs,reap,latest,P(st,"review")/"fidelity"))
     return list(cache["fidelity"]["errors"]),todo
-
-
-def c_compare(st):
-    style = P(st, "style")
-    ids, _ = devices_of(st)
-    miss = []
-    reel_t = newest(list((style / "pack" / "renders").glob("*.mp4")) if (style / "pack" / "renders").exists() else [])
-    if not reel_t and not (style / "COMPARE.md").exists():
-        return [f"waits for proof: {len(ids)} devices to compare side by side ({S}/analyze.py pack sheet {style})"], []
-    for i in ids:
-        cj = style / "compare" / f"{i}.jpg"
-        if not cj.exists():
-            miss.append(f"compare/{i}.jpg missing (pack sheet)")
-        elif reel_t and mtime(cj) < reel_t - 1:
-            miss.append(f"compare/{i}.jpg is older than the last reel render")
-    cm = style / "COMPARE.md"
-    latest = max((style / "pack" / "renders").glob("*.mp4"), key=mtime, default=None)
-    if mtime(cm) < reel_t:
-        miss.append("review the latest render before signing off COMPARE.md")
-    miss.extend(pack_review.rounds(read(cm), ids, duration(latest) if latest else None))
-    return miss, [f"{S}/analyze.py pack sheet {style}   (six moments of the reference above six of ours, same size, from the proof or the reel)",
-                  f"{S}/analyze.py pair <ref frames> <reel render> --out {style / 'pair.jpg'}",
-                  f"write {cm}: ## Round 1 = the review, one fix pass, ## Round 2 = the verdicts after it (steps/1-pack.md)"]
 
 
 def c_done_gate(st):
@@ -1314,11 +1294,12 @@ STEPS = {
              ("categories", "Categories: every catalogue category answered, camera / type / sound as pack outputs", c_categories),
              ("spec", "Spec: STYLE.md complete + feasibility told to the user", c_spec),
              ("rebuild", "Rebuild: every device composition rewritten, hyperframes check passes", c_rebuild),
-             ("proof", "Proof per device: scored side by side against its reference moment, judged by eye", c_proof),
+             ("proof", "Proof per device: measured on its own box against its reference moment", c_proof),
+             ("review", "Second opinion: every device compared with its original by a reviewer who did not build it", c_review),
+             ("excused", "No measurement excused on most of the pack", c_excused),
              ("reel", "Demo reel rendered after the last edit + reel sheet", c_reel),
              ("recordings", "Verify music and effects against source recordings", c_recordings),
              ("fidelity", "Compare every rendered device interval with its reference", c_reel_fidelity),
-             ("compare", "Compare: every device side by side, review + verdicts after the fix pass in COMPARE.md", c_compare),
              ("backlog", "Every device found is built: BACKLOG.md empty", c_backlog),
              ("done-gate", "Final gate: analyze.py done passes", c_done_gate)],
     "film": [("setup", "Setup: tools present", c_setup),
@@ -1538,7 +1519,9 @@ def cmd_start(a):
             st["idle"] = True                                # made together with the pack: its own clock starts with the first work in it
     st.update({"dir": str(d.resolve()), "job": a.job or st.get("job") or "film"})
     st.setdefault("paths", dict(DEFAULT_PATHS))
-    for k in ("ref", "content", "output"):
+    if st["job"] == "pack":
+        st.setdefault("effects", "40")
+    for k in ("ref", "content", "output", "effects"):
         if getattr(a, k):
             st[k] = getattr(a, k)
     for kv in a.set or []:
@@ -1651,6 +1634,46 @@ def cmd_waive(a):
     print(f"waived {a.step}. It shows as [~] in every status and in RUN_REPORT.md, with the user's words.")
 
 
+def cmd_review(a):
+    st = load(a.dir)
+    if st["job"] != "pack":
+        sys.exit("run.py review is for a pack job; a film's review is in steps/5-check-and-render.md")
+    got = pack_verdicts.new_rounds(P(st, "style"), P(st, "reap"), (jload(P(st, "style") / "style.json") or {}).get("devices", []))
+    if isinstance(got, str):
+        sys.exit(got)
+    print("One reviewer for each line, at the same time if you can. It built nothing here, and gets only this sentence:")
+    for folder, n in got:
+        print(f"  Read {folder.resolve() / 'ANSWERS.md'} and do what it says.      ({n} sheets)")
+    print("Tell it nothing about the devices or what you think of them. Then run.py check review.")
+
+
+def cmd_clean(a):
+    """delete what a finished pack needs no more: the whole videos, and frames of proofs that are in their clips by now"""
+    st = load(a.dir)
+    if st["job"] == "pack" and any(r[2] in NOT_DONE for r in evaluate(st)) and not a.anyway:
+        sys.exit("the pack is not finished: its videos are still needed (--anyway deletes them all the same)")
+    gone = [P(st, "reap") / "full"] + [f for f in (P(st, "style") / "proof").glob("*/ours/frames") if (f.parent / "clip.mp4").is_file()]
+    size = sum(x.stat().st_size for d in gone if d.is_dir() for x in d.rglob("*") if x.is_file())
+    for d in gone:
+        shutil.rmtree(d, ignore_errors=True)
+    print(f"deleted {size / 1e9:.1f} GB: the whole videos and leftover frames. The pack, its proofs, the 360p videos and the sharp clips stay")
+
+
+def told(st):
+    """a pack's plain numbers for the user: what was measured, what was only accepted by eye"""
+    style = P(st, "style")
+    devs = (jload(style / "style.json") or {}).get("devices", [])
+    _, good, excused, _ = pack_verdicts.standing(style, devs)
+    n = {v: sum(1 for g in good.values() if g["verdict"] == v) for v in ("same", "close")}
+    unlike = [f"- **{i} still differs** after {g['sent_back']} rebuilds: {g['note']}" for i, g in good.items() if g["verdict"] == "different"]
+    eye = {i for ids in excused.values() for i in ids}
+    parked = len(backlog(st) - {d["id"] for d in devs})
+    return ["", "## Tell the user this", "", f"- {len(devs)} effects" + (f" built, the most used ones; {parked} rarer ones were found and not built" if parked else "") + f". The reviewer called {n['same']} the same as the original and {n['close']} close, each with its difference in style/proof/PROOF.md.",
+            *unlike,
+            f"- {len(devs) - len(eye)} are inside every limit measured. {len(eye)} are outside one and were accepted by eye" + (": " + "; ".join(f"{b} on {len(i)} ({', '.join(i)})" for b, i in excused.items()) if eye else "") + ".",
+            "- Nobody listened to the reel's sound or watched it play. Sounds were placed and measured, and the reviewer saw still frames. Ask the user to play it once."]
+
+
 def cmd_finish(a):
     two = both_dirs(a.dir)
     if two:
@@ -1676,6 +1699,8 @@ def cmd_finish(a):
     lines += ["", "| minutes | step |", "|---|---|"] + [f"| {m:.0f} | {', '.join(ks)}{' (open)' if o else ''} |" for m, ks, o in step_minutes(st, res)]
     if open_:
         lines += ["", "## Not finished", ""] + [f"- **{k}**: " + "; ".join(m[:3]) for k, _, _, m, _, _ in open_]
+    elif st["job"] == "pack":
+        lines += told(st)
     (Path(a.dir) / "RUN_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     show(st, res)
     if open_:
@@ -1684,6 +1709,8 @@ def cmd_finish(a):
         sys.exit(1)
     if (Path(a.dir) / awake.FILE).exists():
         print(awake.stop(a.dir))
+    if st["job"] == "pack":
+        print("\n".join(told(st)))
     print(f"\nFINISHED. RUN_REPORT.md written. Paste the checklist above in your reply to the user.")
 
 
@@ -1696,15 +1723,19 @@ def main():
     s.add_argument("--ref")
     s.add_argument("--content")
     s.add_argument("--output")
+    s.add_argument("--effects", help="pack: how many of the most used effects to build, or all (default 40)")
     s.add_argument("--set", action="append", metavar="KEY=PATH")
     s.add_argument("--no-awake", action="store_true", help="let the computer sleep during the job (start keeps it awake; the screen may turn off)")
     s.add_argument("--awake-hours", type=float, default=awake.HOURS, help="the longest it is kept awake (default %(default)g)")
-    for name in ("status", "finish"):
+    for name in ("status", "finish", "review"):
         x = sub.add_parser(name)
         x.add_argument("--dir", default=".")
     c = sub.add_parser("check")
     c.add_argument("step")
     c.add_argument("--dir", default=".")
+    k = sub.add_parser("clean")
+    k.add_argument("--dir", default=".")
+    k.add_argument("--anyway", action="store_true")
     k = sub.add_parser("wait")
     k.add_argument("--minutes", type=float, required=True)
     k.add_argument("--why", required=True)
@@ -1719,7 +1750,7 @@ def main():
     w.add_argument("--dir", default=".")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    {"start": cmd_start, "status": cmd_status, "check": cmd_check, "finish": cmd_finish, "wait": cmd_wait,
+    {"start": cmd_start, "status": cmd_status, "check": cmd_check, "finish": cmd_finish, "wait": cmd_wait, "review": cmd_review, "clean": cmd_clean,
      "confirm": cmd_confirm, "waive": cmd_waive}[a.cmd](a)
 
 

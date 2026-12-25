@@ -207,6 +207,64 @@ def motion_windows(curve, thr, merge_gap):
     return wins, peak, thr
 
 
+def bursts(curve, rel, floor, merge_gap):
+    """device mode: the moves of an element, over whatever goes on behind it. Footage in or behind the element changes in
+    every frame, so each curve is read above its own resting level and against its own peak: another picture, a busier
+    ground or less contrast then gives the same times. [] when nothing stands out of the rest: not measurable"""
+    s = smooth(curve)
+    if len(s) < 6:
+        return []
+    rest = float(np.percentile(s, 20))
+    top, ground = float(s.max()) - rest, float(np.percentile(s, 60)) - rest
+    cut = max(rel * top, 1.5 * ground)       # over what the ground does by itself
+    if top < max(floor, 0.35 * rest, 1.8 * cut):
+        return []
+    wins = motion_windows(np.maximum(0.0, curve - rest), cut, merge_gap)[0]
+    quiet = np.ones(len(s), bool)
+    for w in wins:
+        quiet[max(0, int(w["start"]) - 1):int(np.ceil(w["end"])) + 2] = False
+    if quiet.sum() < 3:
+        return wins
+    around = float(np.percentile(s[quiet], 90)) - rest     # footage that jumps about all the time has no moves to time
+    return [w for w in wins if w["peak_value"] >= 2.2 * around]
+
+
+def stirs(curve, w, near):
+    """does this curve rise at all where the other one has the move w? A small move beside a big one is still there"""
+    s = smooth(curve)
+    a, b = max(0, int(w["start"]) - near), min(len(s), int(np.ceil(w["end"])) + near + 1)
+    beside = np.concatenate([s[max(0, a - 3 * near):a], s[b:b + 3 * near]])
+    return len(beside) > 0 and b > a and float(s[a:b].max()) >= 1.6 * max(float(np.median(beside)), 0.1)
+
+
+def match_bursts(ref_ws, bld_ws, reach, ref_c, bld_c, near):
+    """pairs by time (both within reach frames), then the ones left alone on either side that a viewer would miss"""
+    mid = lambda w: (w["start"] + w["end"]) / 2
+    pairs, free = [], list(bld_ws)
+    for r in sorted(ref_ws, key=lambda w: -w["peak_value"]):
+        b = min(free, key=lambda w: abs(mid(w) - mid(r)), default=None)
+        if b is not None and abs(mid(b) - mid(r)) <= reach:
+            pairs.append((r, b))
+            free.remove(b)
+    alone = lambda ws, used: [w for w in ws if not any(w is u for u in used) and w["peak_value"] >= 0.5 * max(x["peak_value"] for x in ws)]
+    return (sorted(pairs, key=lambda p: p[0]["start"]), [w for w in alone(ref_ws, [r for r, _ in pairs]) if not stirs(bld_c, w, near)],
+            [w for w in alone(bld_ws, [b for _, b in pairs]) if not stirs(ref_c, w, near)])
+
+
+def steady(vals, tol):
+    """a curve that goes from A to B once: it crosses 10, 50 and 90 % of the way and stays past them (within tol frames). An
+    ink curve over moving footage wanders back and forth, and its times then say nothing"""
+    v = np.array([x for x in vals if x is not None], float)
+    if len(v) < 6:
+        return False
+    v = smooth(v)
+    a, b = float(np.median(v[:3])), float(np.median(v[-3:]))
+    if abs(b - a) < 1e-6:
+        return False
+    p = (v - a) / (b - a)
+    return all(np.flatnonzero(p < q)[-1] + 1 - np.argmax(p >= q) <= tol for q in (0.1, 0.5, 0.9))
+
+
 def best_offset(ref_c, bld_c, pre, max_k, tie=0.001):
     """Offset k (frames, + = build late) maximising the Pearson correlation of ref[i] with build[i+k+pre]."""
     n = len(ref_c)
@@ -519,6 +577,7 @@ def main():
                     help="style mode: also measure the camera moves of both windows (camera_moves.py) and score them")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
+    cv2.setNumThreads(2)                     # several run side by side (compare.py prove)
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -641,16 +700,23 @@ def main():
     # smaller element) does not turn its background motion into extra window time
     rpeak, bpeak = float(smooth(ref_c).max()), float(smooth(bld_raw).max())
     thr = max(a.rel * min(rpeak, bpeak), a.floor)
-    rw, _, rthr = motion_windows(ref_c, thr, merge_gap)
-    bw, _, bthr = motion_windows(bld_raw, thr, merge_gap)
+    alone_r = alone_b = []
+    if a.mode == "device":
+        rw, bw = (bursts(c, a.rel, a.floor, merge_gap) for c in (ref_c, bld_raw))
+        rthr = bthr = thr
+        matched, alone_r, alone_b = match_bursts(rw, bw, 0.6 * fpsf, ref_c, bld_raw, max(2, int(round(0.12 * fpsf))))
+    else:
+        rw, _, rthr = motion_windows(ref_c, thr, merge_gap)
+        bw, _, bthr = motion_windows(bld_raw, thr, merge_gap)
+        matched = list(zip(rw, bw))
     peak_ratio = round(bpeak / rpeak, 3) if rpeak > 0 else None
     ms = 1000 / fpsf
 
-    def pair(ref_ws, bld_ws, shift=0.0):
+    def pair(both, shift=0.0):
         """Errors per window pair (build - ref, ms). 'scored' lists the errors that count for the verdict: the peak
         only when neither top is flat (a plateau has no stable peak), start / end only when not cut by the window."""
         rows = []
-        for i, (r, b) in enumerate(zip(ref_ws, bld_ws)):
+        for i, (r, b) in enumerate(both):
             row = {"window": i + 1, "ref_start_s": round(a.ref_from + r["start"] / fpsf, 3)}
             for key in ("start", "peak", "mid", "end"):
                 row[f"{key}_err_ms"] = round((b[key] - shift - r[key]) * ms, 1)
@@ -669,10 +735,10 @@ def main():
         return rows
 
     worst_err = lambda rows: max((abs(p[f"{m}_err_ms"]) for p in rows for m in p["scored"]), default=None)
-    pairs = pair(rw, bw)
-    resid = pair(rw, bw, shift=k)
+    pairs = pair(matched)
+    resid = pair(matched, shift=k)
     max_err, max_res = worst_err(pairs), worst_err(resid)
-    count_ok = len(rw) == len(bw)
+    count_ok = not (alone_r or alone_b) if a.mode == "device" else len(rw) == len(bw)
     t_sev = None
     other_words = a.mode == "device" and a.curves_only and not a.same_text
     spans = (word_span(a.ref_words, a.ref_from, a.ref_to), word_span(a.build_words, a.build_from, a.build_from + dur)) if other_words else (None, None)
@@ -685,6 +751,8 @@ def main():
             by_word = word_timing(rw, bw, fr[:2], fr[2:], ms, dur * fpsf)
             errs_ = [abs(v) for v in by_word.values() if v is not None]
             t_sev = sev_low_is_good(max(errs_), WORD_BAR) if errs_ else None
+    elif a.mode == "device" and (not rw or count_ok and not pairs):
+        pass                                 # no move stands out in the reference: nothing to time
     elif rw or bw:
         t_sev = sev_low_is_good(max_err, a.bar_timing_ms) if pairs else 3.0
         if not count_ok:
@@ -697,7 +765,7 @@ def main():
     timing = {"source": src, "threshold_rel": a.rel, "threshold_activity": round(thr, 3),
               "peak_activity": {"ref": round(rpeak, 3), "build": round(bpeak, 3), "build_over_ref": peak_ratio}, "ref_windows": fmt_w(rw, a.ref_from),
               "build_windows": fmt_w(bw, a.build_from), "pairs": pairs, "max_abs_err_ms": max_err,
-              "window_count_match": count_ok, "residual_after_offset": {"pairs": resid, "max_abs_err_ms": max_res},
+              "measurable": bool(rw), "window_count_match": count_ok, "residual_after_offset": {"pairs": resid, "max_abs_err_ms": max_res},
               "verdict": verdict(t_sev)}
     not_scored = None
     if other_words and t_sev is None:
@@ -982,7 +1050,7 @@ def main():
             # a move = at least 3 % of the box (x, y, w, h) or a quarter of the ink area
             def floor_(vs):
                 ok_ = [v for v in vs if v is not None]
-                return (0.25 * float(np.median(ok_)) if ok_ else 0.0) if key == "area" else 0.03
+                return (0.25 * float(np.median(ok_)) if ok_ else 0.0) if key == "area" else 0.06 if a.curves_only else 0.03
             pr_, pb_ = progress_times(rv, floor_(rv)), progress_times(bv, floor_(bv))
             c = {"ref_range": None, "build_range": None}
             okr = [v for v in rv if v is not None]
@@ -991,6 +1059,9 @@ def main():
                 c["ref_range"] = [round(min(okr), 4), round(max(okr), 4)]
             if okb:
                 c["build_range"] = [round(min(okb), 4), round(max(okb), 4)]
+            if pr_ and pb_ and a.mode == "device" and not all(steady(v, 0.08 * fpsf) for v in (rv, bv)):
+                c["not_scored"] = "the ink wanders (moving footage in the box): no clean move to time"
+                pr_ = pb_ = None
             if pr_ and pb_:
                 # build frames are paired with an offset of k: add it back for the raw timing error
                 c["progress_err_ms"] = {f"t{int(q * 100)}": round((pb_[q] + k - pr_[q]) * ms, 1) for q in pr_}
@@ -1001,6 +1072,10 @@ def main():
                 span = max(float(np.ptp(xr)), 1e-3)
                 c["rmse_of_ref_range"] = round(float(np.sqrt(np.mean((yb - xr) ** 2))) / span, 3)
             curves[key] = c
+        if a.mode == "device" and a.curves_only:      # how large the ink is follows the words; where it is follows the move
+            for key in ("area", "w", "h"):
+                if curves[key].pop("progress_err_ms", None):
+                    curves[key]["not_scored"] = "other words have another size"
         errs = [abs(e_) for c in curves.values() for e_ in c.get("progress_err_ms", {}).values()]
         if errs and not other_words:         # 10 / 50 / 90 % of the change on the clock: only for the same words
             c_sev = sev_low_is_good(max(errs), a.bar_timing_ms)
@@ -1141,7 +1216,10 @@ def main():
                       f"counted from its {'first' if nm_ == 'arrives_err_ms' else 'last'} word (bar {WORD_BAR:.0f} ms)"))
     elif t_sev is not None:
         if not count_ok:
-            msg = (f"motion windows: the reference has {len(rw)}, the build {len(bw)} - a move is missing, extra or "
+            when = lambda ws: ", ".join(f"{w['start'] / fpsf:.2f} s" for w in ws)
+            msg = "; ".join([f"the reference moves at {when(alone_r)} and the build does not"] * bool(alone_r)
+                            + [f"the build moves at {when(alone_b)} and the reference does not"] * bool(alone_b)) if a.mode == "device" else (
+                   f"motion windows: the reference has {len(rw)}, the build {len(bw)} - a move is missing, extra or "
                    f"merged (see activity.png)")
         elif k != 0 and max_res is not None and max_res <= a.bar_timing_ms:
             msg = (f"the whole {'element' if box else 'shot'} is {abs(k) * ms:.0f} ms {'late' if k > 0 else 'early'}: "
@@ -1151,7 +1229,9 @@ def main():
             which = max(pw["scored"] or ["start"], key=lambda s_: abs(pw[f"{s_}_err_ms"]))
             e = pw[f"{which}_err_ms"]
             name = {"mid": "the middle of the move (half the motion done)"}.get(which, which)
-            msg = (f"motion window {pw['window']} (ref {pw['ref_start_s']:.2f}s): {name} is {abs(e):.0f} ms "
+            msg = (f"the move at {pw['ref_start_s'] - a.ref_from:.2f} s: {name.replace('the middle of the move', 'its middle')} is {abs(e):.0f} ms {'late' if e > 0 else 'early'}; "
+                   f"it takes {pw['ref_len_ms']:.0f} ms in the reference and {pw['build_len_ms']:.0f} ms in the build") if a.mode == "device" else (
+                   f"motion window {pw['window']} (ref {pw['ref_start_s']:.2f}s): {name} is {abs(e):.0f} ms "
                    f"{'late' if e > 0 else 'early'}; length ref {pw['ref_len_ms']:.0f} ms vs build {pw['build_len_ms']:.0f} ms"
                    + (" - the easing / duration differs (mid early = ease-out, late = ease-in)" if which != "start" else ""))
         else:

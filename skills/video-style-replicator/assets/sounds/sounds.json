@@ -1,0 +1,47 @@
+[
+ {
+  "file": "boom.flac",
+  "role": "sfx",
+  "origin": "library",
+  "source": "https://opengameart.org/content/muffled-distant-explosion",
+  "credit": "NenadSimic, Muffled Distant Explosion (a recorded log drum hit), trimmed and faded",
+  "license": "CC0",
+  "use": "low boom, 3 s: a title lands, a scene goes dark"
+ },
+ {
+  "file": "impact.flac",
+  "role": "sfx",
+  "origin": "library",
+  "source": "https://opengameart.org/content/impactsgunsfx",
+  "credit": "Eldritch Grim, Impacts pack, Impact Gun 4 (recorded), trimmed and faded",
+  "license": "CC0",
+  "use": "hard hit, 1.8 s: a cut, a card that slams in"
+ },
+ {
+  "file": "whoosh.flac",
+  "role": "sfx",
+  "origin": "library",
+  "source": "https://opengameart.org/content/swishes-sound-pack",
+  "credit": "artisticdude, Swishes Sound Pack, swish-10 (recorded stick swing), played slower",
+  "license": "CC0",
+  "use": "0.5 s: something slides in or out"
+ },
+ {
+  "file": "whoosh_long.flac",
+  "role": "sfx",
+  "origin": "library",
+  "source": "https://opengameart.org/content/swishes-sound-pack",
+  "credit": "artisticdude, Swishes Sound Pack, swish-11 (recorded stick swing), played slower",
+  "license": "CC0",
+  "use": "0.75 s: a whip or a longer camera move"
+ },
+ {
+  "file": "drone.ogg",
+  "role": "music",
+  "origin": "artist_release",
+  "source": "https://opengameart.org/content/dark-ambient-drone",
+  "credit": "Tsorthan Grove, Dark Ambient Drone, seconds 8 to 128",
+  "license": "CC0",
+  "use": "dark bed, 2 min"
+ }
+]

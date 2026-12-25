@@ -3,7 +3,19 @@
 Open this when you score a device (step 1), when a bar is OFF and you do not know why, when `run.py check fidelity`
 reports something, or when you compare a whole draft with the channel. `S=<skill_dir>/scripts`.
 
-## One device: `compare.py diff`
+## The devices of a pack: `compare.py prove`
+
+`compare.py prove style` does everything below for each device from its `moment` and `box` in `style.json`: cuts the reference
+frames, renders, scores the movement inside the box, and looks for lost movement, colour or detail. What it says:
+
+- **timing**: when the effect moves, read above whatever the footage does by itself, so another clip or ground does not matter.
+  A move the build lacks or adds, or one that starts, ends or is half done more than 160 ms off, is outside the limit.
+- **motion curves**: size and place of the effect at 10, 50 and 90 % of its way, only where the curve is clean.
+- **no move stands out**: nothing could be timed. A tighter box usually helps.
+
+A number outside its limit is settled by fixing it or by the reviewer (`run.py review`), never by a note of the builder.
+
+## One moment by hand: `compare.py diff`
 
 ```bash
 python $S/compare.py device PROJECT --scene compositions/NAME.html --fps REF_FPS --out DIR      # up to 10 s, frame by frame
@@ -29,8 +41,6 @@ most 8. `FIX FIRST` names the largest gap; when both look and timing are off, th
 - The element rides on a moving layer: `--follow`, or the box the tool prints for the build.
 - Moving footage inside the box adds noise: tighten the box, or exclude an area with `--hide-box`.
 - In `device` mode the build is not shifted to match, so a late start shows as a timing error.
-- A bar that cannot apply is explained in `PROOF.md` as `off-ok: <bar>: <6 words or more>`. The names are those in
-  `diff.json`: `timing`, `motion curves`, `element ink`, `element colour`, `look`.
 
 Passing every bar is not proof of a good device. A wireframe can score well. Watch `side_by_side.mp4`.
 

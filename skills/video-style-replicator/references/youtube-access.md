@@ -3,9 +3,20 @@
 Open this when YouTube refuses requests, when you plan a film longer than about 20 minutes, or when downloads are slow.
 `S=<skill_dir>/scripts`. Everything here works without cookies, accounts or keys, and stays that way.
 
-## With Algrow
+## In the Algrow app
 
-When the user has Algrow, its downloader comes first, and it is never required. YouTube then sees nothing from the user's connection,
+There the scripts download through Algrow, and the limits below do not apply:
+
+- **Up to 100 downloads at once**, in a lane only this skill uses. Give a command everything it should fetch and run it in the
+  background; never fetch one by one.
+- **A download link works for one hour.** Algrow deletes its working copy as soon as a download is done, and the stored file after
+  that hour. So links are never kept, shown or shared: when a file is missing, run the same command again.
+- **On this computer** the whole videos (`reap/full/`) go when the kit is saved, and the frames of a proof as soon as its clip is
+  made. The kit, the proofs, the 360p videos and the sharp clips stay.
+
+## With Algrow, outside its app
+
+When you have Algrow's `download_video` tool, it comes first, and it is never required. YouTube then sees nothing from the user's connection,
 and the limits below do not apply.
 
 - **Ask for all the files together**, never one by one: 30 clips asked for at once came in 2 minutes, and one after the other they

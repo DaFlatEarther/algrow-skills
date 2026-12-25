@@ -72,6 +72,7 @@ SOURCE = {
     "models": ("objaverse_index", "free Creative Commons 3D models (Objaverse): build / search / get"),
 }
 COMPARE = {
+    "prove": ("prove", "render and score rebuilt devices on their own box, against their moments (style.json)"),
     "diff": ("match_diff", "score a rebuilt moment against the reference (timing, ink F1, SSIM, colour)"),
     "device": ("device_clip", "a short device clip from a HyperFrames project, side by side with the reference"),
     "stats": ("style_stats", "style distributions of two sets of frames or videos"),

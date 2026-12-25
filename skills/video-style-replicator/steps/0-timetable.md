@@ -27,7 +27,7 @@ the slow cores of Windows 11, where a program with a low priority takes three ti
 | 8-15 | settles what everything shares: fonts (compared on three lines), colours, textures, the channel's place; `pack sync --data-only`, `pack waves` | | **voice and plan**: times the words, writes `SCENES.md` and `plan.json` on the device list |
 | 12-40 | answers, looks at strips, says close or not | clips filming, several at a time | **builders**: 6 to 8, at most 5 devices each, the main wave first |
 | 25-45 | hands out the second wave as builders come free | | **sound**: effects, music, cues from the plan; **scenes**: two agents write the film's shots on the devices' arguments |
-| 40-55 | one look at everything on sheets, one correction round | `pack reel` from the proof clips | two fresh reviewers |
+| 40-55 | one look at everything on sheets, one correction round | `pack reel` from the proof clips, once every device has its verdict | fresh reviewers, one for each line `run.py review` prints |
 | 55-60 | `run.py finish` for the pack | | |
 
 ## The second hour: the film
@@ -60,7 +60,7 @@ A device is right when its **entrance and its exit** are right, and stills do no
 second, starting a full second **before** the effect begins:
 
 ```bash
-python $S/look.py strips --pair ref/1080/VIDEO.mp4@14:44.5 style/proof/D07/ours/clip.mp4@0 --seconds 4 --fps 10 --out look/D07.jpg
+python $S/look.py strips --pair reap/full/VIDEO.mp4@14:44.5 style/proof/D07/ours/clip.mp4@0 --seconds 4 --fps 10 --out look/D07.jpg
 ```
 
 Compare in this order: what comes first and what follows, how long each part takes, how big it is, what shows through what, how it leaves.

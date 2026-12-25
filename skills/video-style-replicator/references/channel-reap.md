@@ -23,7 +23,7 @@ twice per video, or a transition of 0.4 s, is easily missed in the windows.
 - **inventory** reads 10 frames per second and lists every shot and event in numbered groups. Running it again keeps your
   labels.
 - **clip** makes sharp clips (720p or more) of any moments: all of them in one call, `--list FILE` with one `VIDEO_ID@4:12` per line. It
-  cuts from files on disk when it knows them (`local`, `sweep FILE...`, or `--from FILE_OR_DIR`), then from the windows, and asks
+  cuts from files on disk when it knows them (`full`, `local`, `sweep FILE...`, or `--from FILE_OR_DIR`), then from the windows, and asks
   YouTube last, with one lookup per video. `hd/clips.json` has each clip's exact start. `MISMATCH` means that the sweep shows
   another picture at that time: a file with another cut or intro, or the wrong video. `--force` cuts a clip again.
 - `channel all URL --out reap` runs pick to style in one go. `channel local FILE... --out reap` does the same from files
