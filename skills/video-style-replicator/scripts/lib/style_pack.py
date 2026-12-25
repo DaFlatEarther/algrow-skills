@@ -555,8 +555,9 @@ def six(video, a, b, n=6, size=(640, 360)):
     a, b = a + pad, b - pad
     fps = max((n - 1) / max(b - a, .05), .1)
     r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{max(0, a):.3f}", "-i", str(video), "-t", f"{b - a + 1 / fps:.3f}", "-an",
-                        "-vf", f"fps={fps:.4f}:round=near,scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease,pad={size[0]}:{size[1]}:-1:-1",
-                        "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdin=subprocess.DEVNULL, capture_output=True)
+                        "-vf", f"select='gte(t+.017,selected_n/{fps:.4f})',setpts=N/30/TB,scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease,pad={size[0]}:{size[1]}:-1:-1",
+                        "-r", "30", "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdin=subprocess.DEVNULL, capture_output=True)
+    # select, not the fps filter: that one takes the last picture of each step, half a step late, and at the end the next device's
     k = size[0] * size[1] * 3
     fr = [np.frombuffer(r.stdout[i:i + k], np.uint8).reshape(size[1], size[0], 3) for i in range(0, len(r.stdout) // k * k, k)]
     return fr + fr[-1:] * (n - len(fr))
@@ -601,7 +602,7 @@ def sheet(a):
     def ours(i):
         m, clip = marks.get(i), sd / "proof" / i / "ours" / "clip.mp4"
         if reel and isinstance(m, dict):
-            return six(reel, float(m["start"]), float(m["end"]) - .05), "reel"      # its last picture, not the next device's first
+            return six(reel, float(m["start"]), float(m["end"])), "reel"
         if clip.exists():
             r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(clip)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
             return six(clip, 0, float(r.stdout or 1)), "proof clip"
