@@ -427,6 +427,14 @@ def gate_rows(hits, with_timeline):
                          hidden=True, hits=cadence, note="the source's own frame rate (repeated source frames): "
                                                          "not a defect, JSON detail only"))
     cj = [h for h in hits if h["kind"] == "creep_jitter"]
+    # footage moves by itself (a hand, a game, a page that somebody scrolls): what stops and goes there is the source's. By eye 11 of 11 false,
+    # and a channel's own videos show it too. Our own slow moves are on cards, pictures and pages
+    # A drift of a few pixels a second (under .15 px a frame) is smaller than what the measure can tell apart: look as well
+    run = [h for h in cj if h.get("footage") or h.get("speed_px", 9) < .15] if with_timeline else []
+    cj = [h for h in cj if h not in run]
+    if run:
+        rows.append(dict(check="creep_jitter_soft", gate="11", source="motion_scan", count=len(run), blocker=False, hits=run,
+                         note="a slow move that stops and goes inside running footage (most likely the source's own), or a drift too slow to see: look"))
     rows.append(dict(check="creep_jitter", gate="11", source="motion_scan", count=len(cj), blocker=with_timeline and bool(cj),
                      hits=cj, note="slow push / pan that stops and goes (sub-pixel steps, text snapping): make it a real "
                                    "move (log-space zoom, references/camera-moves.md), hold still, or move a rasterised layer"))

@@ -1004,7 +1004,7 @@ def scan_video(path, shot, need, k=3, prefer=None, avoid=None):
         starts.append((st, ln))
         for f in (0.25, 0.75):
             t = st + ln * f
-            q = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1", "-vf",
+            q = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1", "-vf",
                                 "scale=448:-2", "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True)
             try:
                 import io
@@ -1045,7 +1045,7 @@ def probe_duration(path):
 
 
 def cut_clip(src, dest, start, dur):
-    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.2f}", "-an",
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.2f}", "-an",
                         "-vf", "scale=-2:'min(1080,ih)'", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dest)], capture_output=True, timeout=300)
     if not (p.returncode == 0 and dest.exists() and dest.stat().st_size > 5000):

@@ -33,7 +33,19 @@ No cookies: no browser or account cookies are ever read or passed, and this modu
 inside that one extraction yt-dlp itself holds, in memory, the anonymous cookies the watch page sets (as it always does).
 
 Proxies (optional): BROLL_PROXIES="http://user:pass@host:port,socks5://host:port" or a file with one per line
-(BROLL_PROXIES_FILE or --proxies). BROLL_NO_DIRECT=1 keeps the home connection out of the lanes.
+(BROLL_PROXIES_FILE or --proxies). BROLL_NO_DIRECT=1 keeps the home connection out of the lanes; with no proxy given, every
+command that would contact YouTube then refuses and says so.
+
+Is a file whole?  python source.py yt --check FILE [FILE ...]        a download can end early behind a correct header
+A video over 40 minutes, asked for in ranges (a downloader often gives up on the whole of it):
+                  python source.py yt --ranges SECONDS               the ranges to ask for, all at once
+                  python source.py yt --join OUT.mp4 PART PART ...   checks each part and joins them without encoding again
+
+Whole videos to study, the small copies first: 360p files are there in seconds and are enough to look and to measure, the 1080p files
+come behind them while you work (a file that is there is kept, wherever it comes from):
+                  python source.py yt --list ID ... --out ref        what to ask a downloader for (Algrow's download_video), in this order
+                  python source.py yt --whole ID ... --out ref --small-first     the same over your own connection, paced:
+                      ref/360/ID.mp4, then a process behind for ref/1080/ID.mp4 (its log: ref/1080.log; --wait stays until they are there)
 
 Library use: see fetch(). CLI test:  python source.py yt "A-10 Warthog flyby" --dur 4 --out test_clips [--any-license]
 Request log summary:                 python source.py yt --log [--since 3600]
@@ -262,8 +274,19 @@ class _NoCookies(http.cookiejar.CookieJar):
 
 
 # ---------------------------------------------------------------- lanes
+def no_direct():
+    """BROLL_NO_DIRECT is set: YouTube must not see the home connection"""
+    return os.environ.get("BROLL_NO_DIRECT", "").strip().lower() not in ("", "0", "no", "false")
+
+
+REFUSED = ("YouTube was NOT contacted: BROLL_NO_DIRECT keeps the home connection off YouTube, and no proxy is given. Give a proxy "
+           "(BROLL_PROXIES, BROLL_PROXIES_FILE or --proxies FILE), unset BROLL_NO_DIRECT, or use files on disk")
+
+
 class Lane:
     def __init__(self, proxy):
+        if not proxy and no_direct():
+            raise SystemExit(REFUSED)
         self.proxy = proxy or None
         self.rest_until = 0.0
         self.lock = threading.Lock()
@@ -382,7 +405,7 @@ def load_lanes(path=None):
     f = path or os.environ.get("BROLL_PROXIES_FILE")
     if f and Path(f).exists():
         items += [ln.strip() for ln in Path(f).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
-    lanes = [] if os.environ.get("BROLL_NO_DIRECT") and items else [Lane(None)]
+    lanes = [] if no_direct() and items else [Lane(None)]          # refuses when neither is allowed
     return lanes + [Lane(proxy_url(p)) for p in dict.fromkeys(items)]
 
 
@@ -943,7 +966,7 @@ def window(info, lane, start, dur, path, streams=None):
     lane.spend(kind="media")
     env = dict(os.environ, **({"http_proxy": lane.proxy, "https_proxy": lane.proxy} if lane.proxy else {}))
     ua = (info.get("http_headers") or {}).get("User-Agent", lane.ua)
-    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-user_agent", ua, "-request_size", str(10 << 20), "-ss", f"{start:.2f}",
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-user_agent", ua, "-request_size", str(10 << 20), "-ss", f"{start:.2f}",
                         "-t", f"{dur:.2f}", "-i", info["url"], "-an", "-c", "copy", str(path)],
                        capture_output=True, text=True, timeout=120, env=env)
     _log(lane, "media:ffmpeg", p.returncode)
@@ -956,10 +979,71 @@ def window(info, lane, start, dur, path, streams=None):
     return start
 
 
+# ---------------------------------------------------------------- is the file whole?
+RANGE_S, LONG_S = 420, 2400              # a video over LONG_S is asked for in ranges of about RANGE_S
+
+
+def _facts(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,bit_rate,duration:format=duration", "-of", "json", str(path)],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    try:
+        j = json.loads(r.stdout)
+        return float(j["format"].get("duration") or 0), j.get("streams") or []
+    except (ValueError, KeyError, TypeError):
+        return 0.0, []
+
+
+def short(path, secs=None):
+    """why this file is not whole, or None. The header of a download that ended early still gives the full length, so the size is
+    compared with bit rate x duration, and one second near the end is decoded. secs: the length that was asked for"""
+    p = Path(path)
+    if not p.exists() or p.stat().st_size < 1000:
+        return "no file" if not p.exists() else "empty file"
+    dur, streams = _facts(p)
+    if not dur or not any(s.get("codec_type") == "video" for s in streams):
+        return "not a readable video"
+    if secs and dur < 0.9 * secs - 1:
+        return f"{dur:.0f} s long, {secs:.0f} s asked for"
+    want = sum(int(s["bit_rate"]) * float(s.get("duration") or dur) / 8 for s in streams if str(s.get("bit_rate") or "").isdigit())
+    if want and p.stat().st_size < 0.9 * want:
+        return f"{p.stat().st_size / 1e6:.1f} MB of about {want / 1e6:.0f}"
+    vdur = next((float(s.get("duration") or dur) for s in streams if s.get("codec_type") == "video"), dur)
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{max(0.0, vdur - 2.5):.2f}", "-t", "1", "-i", str(p), "-map", "0:v:0", "-an",
+                        "-vf", "scale=16:16,format=gray", "-f", "rawvideo", "-"], capture_output=True, stdin=subprocess.DEVNULL, timeout=180)
+    return None if len(r.stdout) >= 256 else f"no picture at {max(0.0, vdur - 2.5):.0f} s, near its end"
+
+
+def ranges(secs, each=RANGE_S):
+    """[(start, end)] to ask for: one for a video of 40 minutes or less"""
+    n = 1 if secs <= LONG_S else round(secs / each)
+    return [(round(i * secs / n), round((i + 1) * secs / n)) for i in range(n)]
+
+
+def join(out, parts):
+    """parts of one video, in order, joined without encoding again; stops on a part that is not whole"""
+    bad = [f"{Path(p).name}: {why}" for p in parts for why in [short(p)] if why]
+    if bad:
+        raise SystemExit("not joined, ask again for " + "; ".join(bad))
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    lst, tmp = out.with_suffix(".parts.txt"), out.with_suffix(".joining.mp4")
+    lst.write_text("".join("file '" + Path(p).resolve().as_posix().replace("'", "'\\''") + "'\n" for p in parts), encoding="utf-8")
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+                        "-movflags", "+faststart", str(tmp)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    lst.unlink(missing_ok=True)
+    want, got = sum(_facts(x)[0] for x in parts), _facts(tmp)[0] if tmp.exists() else 0
+    why = p.stderr.strip()[-200:] if p.returncode else short(tmp)
+    if why or abs(got - want) > 0.5 + 0.2 * len(parts):
+        tmp.unlink(missing_ok=True)
+        raise SystemExit(f"not joined: {why or f'{got:.1f} s out of {want:.1f} s'}")
+    tmp.replace(out)
+    return got
+
+
 # ---------------------------------------------------------------- checks + cut
 def hard_cuts(path, fps=10):
     """times (s into the file) of hard cuts / flashes, from a 64x36 grey decode"""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-an", "-vf", f"fps={fps},scale=64:36,format=gray",
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-an", "-vf", f"fps={fps},scale=64:36,format=gray",
                         "-f", "rawvideo", "-"], capture_output=True, timeout=120)
     a = np.frombuffer(p.stdout, np.uint8)
     if a.size < 64 * 36 * 3:
@@ -971,7 +1055,7 @@ def hard_cuts(path, fps=10):
 
 
 def cut(src, dest, off, dur):
-    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{off:.3f}", "-t", f"{dur:.2f}", "-i", str(src), "-an",
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{off:.3f}", "-t", f"{dur:.2f}", "-i", str(src), "-an",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                         str(dest)], capture_output=True, text=True, timeout=300)
     return p.returncode == 0 and Path(dest).exists() and Path(dest).stat().st_size > 5000
@@ -1091,6 +1175,55 @@ def fetch(query, need, out_dir, pool, n=3, cc=True, used=None, check=None, prefi
     return kept, rejected
 
 
+def whole_wanted(ids, out, heights):
+    """[(height, id, file)] still to fetch, all files of the first height before the next one"""
+    out, ids = Path(out), list(dict.fromkeys(re.sub(r"^.*(?:v=|youtu\.be/|shorts/)([\w-]{11}).*$", r"\1", i) for i in ids))
+    return [(h, i, out / str(h) / f"{i}.mp4") for h in heights for i in ids if not ((out / str(h) / f"{i}.mp4").exists() and not short(out / str(h) / f"{i}.mp4"))]
+
+
+def whole(ids, out, pool, heights=(360, 1080)):
+    """whole videos with their sound, one after the other on each connection. Stops at the first sign of a block. -> (files made, what is missing)"""
+    import reap_channel
+    made, missing = [], []
+    todo = whole_wanted(ids, out, heights)
+    for k, (h, vid, dest) in enumerate(todo):
+        lane = pool.take()
+        if lane is None:
+            missing += [f"{v} {hh}p" for hh, v, _ in todo[k:]]
+            print("no connection may ask YouTube now: wait about an hour, the files that are there are kept", flush=True)
+            break
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        t0 = time.time()
+        try:
+            info = lookup(vid, lane, full=True)
+            fmt = reap_channel._low_video(info, h) if h <= 480 else info
+            if not fmt:
+                raise RuntimeError(f"no {h}p stream")
+            reap_channel.take(fmt, lane, 0.0, float(info.get("duration") or 0), dest, info)
+            made.append(dest)
+            print(f"  {h}p {vid}: {dest.stat().st_size / 1e6:.0f} MB in {time.time() - t0:.0f} s -> {dest}", flush=True)
+        except Blocked as e:
+            lane.rest(str(e))
+            missing += [f"{v} {hh}p" for hh, v, _ in todo[k:]]
+            print(f"  YouTube: {str(e)[:100]}: stopped at the first sign, run it again in about an hour (what is there is kept)", flush=True)
+            break
+        except Exception as e:
+            missing.append(f"{vid} {h}p")
+            print(f"  {vid} {h}p: {str(e)[:120]}", flush=True)
+        finally:
+            pool.give(lane)
+    return made, missing
+
+
+def behind(cmd, log):
+    """start a command that goes on by itself; its words go to `log`. -> its process id"""
+    Path(log).parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "a", encoding="utf-8") as f:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
+                             creationflags=0x08000000 | 0x00000200 if os.name == "nt" else 0)
+    return p.pid
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("query", nargs="?")
@@ -1101,7 +1234,49 @@ def main():
     ap.add_argument("--proxies", help="file with one proxy per line")
     ap.add_argument("--log", action="store_true", help="print the requests logged per connection and kind, then exit")
     ap.add_argument("--since", type=float, default=3600, help="with --log: the last N seconds (default 3600)")
+    ap.add_argument("--check", nargs="+", metavar="FILE", help="are these downloads whole? (exit 1 when one is not)")
+    ap.add_argument("--ranges", type=float, metavar="SECONDS", help="the ranges to ask a downloader for, for a video of that length")
+    ap.add_argument("--join", nargs="+", metavar="FILE", help="OUT.mp4 PART PART ...: join the parts of one video")
+    ap.add_argument("--whole", nargs="+", metavar="ID", help="whole videos (ids or links) to study, into OUT/1080 (an id that starts with - : give the link)")
+    ap.add_argument("--small-first", action="store_true", help="with --whole: 360p copies now, the 1080p files behind them")
+    ap.add_argument("--wait", action="store_true", help="with --small-first: stay until the 1080p files are there too")
+    ap.add_argument("--list", nargs="+", metavar="ID", help="print what to ask a downloader for, the small copies first")
     a = ap.parse_args()
+    if a.whole or a.list:
+        if not a.out:
+            ap.error("--out is needed")
+        out = Path(a.out).resolve()
+        if a.list:
+            for h in (360, 1080):
+                print("now, all together, and look at them as they land:" if h == 360 else "at the same time, do not wait for them:")
+                print("\n".join(f"  {i}  {h}p  -> {f}" for _, i, f in whole_wanted(a.list, out, (h,))) or "  (all there)")
+            print("then: source.py yt --check on the files")
+            return 0
+        pool = LanePool(load_lanes(a.proxies), per_lane=1)
+        first = (360, 1080) if a.wait and a.small_first else (360,) if a.small_first else (1080,)
+        made, missing = whole(a.whole, out, pool, first)
+        if a.small_first and not a.wait and not missing and whole_wanted(a.whole, out, (1080,)):
+            ids = [f"https://youtu.be/{i}" for _, i, _ in whole_wanted(a.whole, out, (1080,))]
+            pid = behind([sys.executable, str(Path(__file__).resolve()), "--whole", *ids, "--out", str(out), *(["--proxies", a.proxies] if a.proxies else [])], out / "1080.log")
+            print(f"the small copies are there: look and measure now ({out / '360'}). {len(ids)} files in 1080p come behind them (process {pid}, {out / '1080.log'})")
+        if missing:
+            print("missing: " + ", ".join(missing))
+        return 1 if missing else 0
+    if a.check:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(4) as ex:
+            res = list(ex.map(short, a.check))
+        for f, why in zip(a.check, res):
+            print(f"{'ok   ' if not why else 'SHORT'} {f}" + (f": {why}: ask for it again" if why else ""))
+        return 1 if any(res) else 0
+    if a.ranges:
+        print(" ".join(f"{x}-{y}" for x, y in ranges(a.ranges)))
+        return 0
+    if a.join:
+        if len(a.join) < 3:
+            ap.error("--join OUT.mp4 PART PART ...")
+        print(f"{a.join[0]}: {join(a.join[0], a.join[1:]):.1f} s from {len(a.join) - 1} parts")
+        return 0
     if a.log:
         for ln, kinds in log_summary(a.since).items():
             print(f"{ln}: {sum(kinds.values())} requests  " + "  ".join(f"{k} {v}" for k, v in sorted(kinds.items())))

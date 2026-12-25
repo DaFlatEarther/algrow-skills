@@ -27,8 +27,11 @@ Modes (--mode):
   device  only the element in --box counts: SSIM on a grid inside the box, alignment and timing from the box
           activity, ink F1 / colour in the box, and the element's motion curves (ink area, centre x / y, width,
           height per frame): the times where each curve reaches 10 / 50 / 90 % of its change, ref vs build (ms).
-          --curves-only scores the curves and timing only (another text in the same device: ink F1 and colour are
-          reported, not scored).
+          --curves-only: another text in the same device. Ink F1 and colour are reported, not scored, and a window clock says
+          nothing about other words: give the first and the last word of both sides (--ref-words, --build-words: "first,last" in
+          seconds of each file, or a words.json) and the timing is scored from word to word: when the device comes before its
+          first word, when it is done after its last one. Without them the timing is reported, not scored.
+          --curves-only --same-text: the same words after all: timing scored on the clock, as without --curves-only.
   style   the build tells another story in the same style: no whole-frame SSIM and no whole-frame timing; the
           distributions are compared instead (compare.py stats): colour histogram and palette distance, brightness,
           saturation, contrast, warmth, edge density, grain, vignette, text lines (share, height, position,
@@ -38,6 +41,12 @@ Modes (--mode):
            videos): for a label riding a scaling map or a moving print. Without it, when the element leaves the
            box the report warns and suggests a box that covers it, or --follow.
 
+Proof of a pack's device (--out JOB/style/proof/<ID>): it also writes what the later checks look for, so that nobody has to:
+JOB/reap/style/zoom/<ID>/frame_*.jpg (the reference moment at 15 a second, for the fidelity check) and JOB/style/ref/<ID>.jpg
+(the reference device at its fullest). Pictures somebody put there by hand are left alone. --no-pack-frames skips it.
+diff.json holds `scene_sha1`, the sha1 of the composition file this clip shows (from the clip.json next to the clip, or
+--scene FILE): a proof is good as long as the file is the same, however often it was written again.
+
 Writes DIR/diff.json (all numbers, PASS / CLOSE / OFF per bar), DIR/worst.jpg (the 5 worst moments: ref | build |
 heat map of 1-SSIM), DIR/side_by_side.mp4 (aligned, labelled), DIR/activity.png (both curves, windows marked).
 Verdicts: PASS inside the bar, CLOSE inside twice the gap (timing <= 2x bar; F1 / SSIM within 0.1 under the bar;
@@ -45,7 +54,9 @@ delta E <= 2x bar), OFF beyond. The report ends with the single biggest thing to
 Needs ffmpeg/ffprobe on PATH, numpy, opencv-python.
 """
 import argparse
+import hashlib
 import json
+import re
 import subprocess
 import sys
 import warnings
@@ -328,6 +339,43 @@ def progress_times(vals, min_change=0.0):
     return out
 
 
+WORD_BAR = 250.0          # ms: how far a device's arrival or its end may lie from its first / last word, against the reference
+
+
+def word_span(v, t0, t1):
+    """"first,last" (seconds) or a words.json / transcript.json -> (start of the first word, end of the last) inside t0..t1; None without"""
+    if not v:
+        return None
+    q = re.fullmatch(r"\s*([\d.]+)\s*,\s*([\d.]+)\s*", str(v))
+    if q:
+        a, b = float(q[1]), float(q[2])
+    else:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from shotbook import word_clock
+        W = [w for w in word_clock(v) if t0 - .1 <= w["start"] < t1]
+        if not W:
+            raise SystemExit(f"{v}: no word between {t0:.2f} and {t1:.2f} s")
+        a, b = W[0]["start"], max(w["end"] for w in W)
+    if b <= a:
+        raise SystemExit(f"words {v}: the last word has to end after the first one starts")
+    return a, b
+
+
+def word_timing(ref_ws, bld_ws, ref_span, bld_span, ms, n=None):
+    """the moves of a device against its own words. ref_ws / bld_ws: motion windows in frames; spans: (first, last word) in frames of the same
+    clocks. -> {"arrives_err_ms", "done_err_ms"}: first move against the first word, last move against the last word, build minus reference
+    (+ = late); None for a move that the window cuts, or that begins or ends within 2 frames of its edge (n = frames of the window):
+    it was running already"""
+    out = {}
+    for key, i, edge, cut in (("arrives_err_ms", 0, "start", "cut_at_start"), ("done_err_ms", -1, "end", "cut_at_end")):
+        r, b = ref_ws[i], bld_ws[i]
+        if any(w[cut] or (w[edge] < 2 if i == 0 else n and w[edge] > n - 2) for w in (r, b)):
+            out[key] = None
+            continue
+        out[key] = round(((b[edge] - bld_span[i]) - (r[edge] - ref_span[i])) * ms, 1)
+    return out
+
+
 # ---------------------------------------------------------------- drawing
 
 def label(img, text, y=18, scale=0.5, color=(240, 240, 240)):
@@ -374,6 +422,58 @@ def draw_activity(path, ref_c, bld_c, ref_w, bld_w, thr_r, thr_b, fps, t0, offse
     cv2.imwrite(str(path), img)
 
 
+# ---------------------------------------------------------------- what the pack's other checks need
+
+def scene_sha1(build, scene=None):
+    """sha1 of the composition file the clip shows: what clip.json noted while filming, else the file as it is now"""
+    if scene:
+        return hashlib.sha1(Path(scene).read_bytes()).hexdigest()
+    b = Path(build)
+    for f in (b.with_suffix(".json"), b.parent / "clip.json"):
+        try:
+            c = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if c.get("scene_sha1"):
+            return c["scene_sha1"]
+        s = c.get("scene")                       # an older record names the scene only: good when the file is not newer than the clip
+        p = Path(c.get("project") or ".") / (s["rel"] if isinstance(s, dict) else f"compositions/{s}.html") if s else None
+        if p and p.is_file() and p.stat().st_mtime <= b.stat().st_mtime:
+            return hashlib.sha1(p.read_bytes()).hexdigest()
+    return None
+
+
+def pack_frames(out, ref, t0, t1):
+    """the reference frames of a pack's device; [what was written]. Ours carry a note, so a new moment replaces them"""
+    out = Path(out).resolve()
+    if out.parent.name != "proof" or out.parent.parent.name != "style":
+        return []
+    from frames import strip
+    dev, style, said = out.name, out.parent.parent, []
+    zoom, pic = style.parent / "reap" / "style" / "zoom" / dev, style / "ref" / f"{dev}.jpg"
+    note, now = zoom / "from_diff.json", {"video": Path(ref).name, "from": round(t0, 3), "to": round(t1, 3)}
+    try:
+        was = json.loads(note.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        was = None
+    if was != now and (was or len(list(zoom.glob("frame_*.jpg"))) < 3):
+        strip(ref, t0, max(t1 - t0, .27), zoom, fps=15)
+        note.write_text(json.dumps(now), encoding="utf-8")
+        said.append(str(zoom))
+    if not pic.exists() or (was and was != now):
+        best, score = None, -1.
+        p = probe(ref)
+        for f in decode(ref, t0, t1 - t0, Fraction(5), p["w"], p["h"]):       # the fullest picture of the moment, not its first
+            s = float(cv2.Canny(cv2.resize(f, (640, 360)), 60, 150).mean())
+            if s > score * 1.02:
+                best, score = f, s
+        if best is not None:
+            pic.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(pic), best, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            said.append(str(pic))
+    return said
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -409,8 +509,12 @@ def main():
     ap.add_argument("--same-text", action="store_true", help="style mode: the box shows the same words: score ink F1")
     ap.add_argument("--curves-only", action="store_true",
                     help="device mode: score timing and motion curves only (another text: ink F1 / colour not scored)")
+    ap.add_argument("--ref-words", help="--curves-only: the reference's first and last word, 'first,last' in seconds of its file, or its words.json")
+    ap.add_argument("--build-words", help="--curves-only: the same for the build clip")
     ap.add_argument("--follow", action="store_true", help="the box follows the element (template tracking)")
     ap.add_argument("--style-fps", type=float, default=3.0, help="style mode: frames per second for the statistics")
+    ap.add_argument("--scene", help="the composition file the build clip shows (default: named by the clip.json next to the clip)")
+    ap.add_argument("--no-pack-frames", action="store_true", help="do not write the reference frames of a pack's device")
     ap.add_argument("--camera", action="store_true",
                     help="style mode: also measure the camera moves of both windows (camera_moves.py) and score them")
     a = ap.parse_args()
@@ -570,8 +674,17 @@ def main():
     max_err, max_res = worst_err(pairs), worst_err(resid)
     count_ok = len(rw) == len(bw)
     t_sev = None
+    other_words = a.mode == "device" and a.curves_only and not a.same_text
+    spans = (word_span(a.ref_words, a.ref_from, a.ref_to), word_span(a.build_words, a.build_from, a.build_from + dur)) if other_words else (None, None)
+    by_word = None
     if a.mode == "style" and not box:
         pass                                 # different content: whole-frame motion is compared as statistics
+    elif other_words:                        # other words, other lengths: only the distance to the device's own words means something
+        if all(spans) and rw and bw:
+            fr = [(x - t0) * fpsf for sp, t0 in zip(spans, (a.ref_from, a.build_from)) for x in sp]
+            by_word = word_timing(rw, bw, fr[:2], fr[2:], ms, dur * fpsf)
+            errs_ = [abs(v) for v in by_word.values() if v is not None]
+            t_sev = sev_low_is_good(max(errs_), WORD_BAR) if errs_ else None
     elif rw or bw:
         t_sev = sev_low_is_good(max_err, a.bar_timing_ms) if pairs else 3.0
         if not count_ok:
@@ -586,6 +699,15 @@ def main():
               "build_windows": fmt_w(bw, a.build_from), "pairs": pairs, "max_abs_err_ms": max_err,
               "window_count_match": count_ok, "residual_after_offset": {"pairs": resid, "max_abs_err_ms": max_res},
               "verdict": verdict(t_sev)}
+    not_scored = None
+    if other_words and t_sev is None:
+        not_scored = ("other words: timing not scored" + (" (every move runs past the window)" if by_word else " (no move in one of the two)" if all(spans) else
+                      ": give --ref-words and --build-words (first and last word of each side) to score it from word to word"))
+    if other_words:
+        timing.update(verdict="n/a" if t_sev is None else verdict(t_sev), other_words=True, by_word=by_word, note=not_scored)
+    short = dur - max(0.0, pb["duration"] - a.build_from) if pb.get("duration") else 0
+    if short > 0.1:
+        timing["build_shorter_s"] = round(short, 2)
 
     # ---- pass 2: look scores, ink, side-by-side
     g = a.grid
@@ -880,7 +1002,7 @@ def main():
                 c["rmse_of_ref_range"] = round(float(np.sqrt(np.mean((yb - xr) ** 2))) / span, 3)
             curves[key] = c
         errs = [abs(e_) for c in curves.values() for e_ in c.get("progress_err_ms", {}).values()]
-        if errs:
+        if errs and not other_words:         # 10 / 50 / 90 % of the change on the clock: only for the same words
             c_sev = sev_low_is_good(max(errs), a.bar_timing_ms)
         curves["note"] = ("ink inside the box per frame: area (share of the box), centre x / y and width / height "
                           "(box fractions); progress_err_ms = when the build reaches 10 / 50 / 90 % of the change "
@@ -1013,7 +1135,11 @@ def main():
 
     # ---- verdicts and the biggest thing to fix
     items = []
-    if t_sev is not None:
+    if t_sev is not None and by_word:
+        nm_, e = max(((x, v) for x, v in by_word.items() if v is not None), key=lambda q: abs(q[1]))
+        items.append(("timing", t_sev, ("the device arrives" if nm_ == "arrives_err_ms" else "the last move is done") + f" {abs(e):.0f} ms {'later' if e > 0 else 'earlier'} than the reference does, "
+                      f"counted from its {'first' if nm_ == 'arrives_err_ms' else 'last'} word (bar {WORD_BAR:.0f} ms)"))
+    elif t_sev is not None:
         if not count_ok:
             msg = (f"motion windows: the reference has {len(rw)}, the build {len(bw)} - a move is missing, extra or "
                    f"merged (see activity.png)")
@@ -1075,10 +1201,10 @@ def main():
             ti = next(it for it in items if it[0] == "timing")
             items.remove(ti)
             items.insert(0, (ti[0], ti[1], ti[2] + f" (the worst look moment, {worst[0]['ref_t']:.2f}s, is inside this move)"))
-    overall = "PASS"
+    overall = "NOT SCORED" if not_scored and not items else "PASS"
     for _, sv, _ in items:
         v = verdict(sv)
-        if v == "OFF" or (v == "CLOSE" and overall == "PASS"):
+        if v == "OFF" or (v == "CLOSE" and overall in ("PASS", "NOT SCORED")):
             overall = v
     if items and items[0][1] > 1:
         fix = f"{items[0][0]}: {items[0][2]}"
@@ -1087,12 +1213,12 @@ def main():
     elif items:
         fix = f"nothing over the bars; the largest remaining gap is {items[0][0]}: {items[0][2]}"
     else:
-        fix = "nothing measured"
+        fix = not_scored or "nothing measured"
 
     for p in per:
         p.pop("cells", None)
         p.pop("_bld_ink0", None)
-    report = {"tool": "match_diff", "reference": {"path": str(a.ref), "from": a.ref_from, "to": a.ref_to,
+    report = {"tool": "match_diff", "scene_sha1": scene_sha1(a.build, a.scene), "reference": {"path": str(a.ref), "from": a.ref_from, "to": a.ref_to,
                                                   "fps": round(fpsf, 3), "size": [pr["w"], pr["h"]]},
               "build": {"path": str(a.build), "from": a.build_from, "fps_source": round(float(pb["fps"]), 3),
                         "size": [pb["w"], pb["h"]]},
@@ -1100,7 +1226,7 @@ def main():
               "element": element, "worst_moments": worst, "mode": a.mode, "curves": curves, "style": style,
               "follow": follow,
               "bars": {"timing_ms": a.bar_timing_ms, "ink_f1": a.bar_f1, "worst_cell_p5_ssim": a.bar_ssim, "delta_e": a.bar_de},
-              "verdicts": {name: verdict(sv) for name, sv, _ in items}, "overall": overall, "fix_first": fix,
+              "verdicts": {**({"timing": "n/a"} if not_scored else {}), **{name: verdict(sv) for name, sv, _ in items}}, "overall": overall, "fix_first": fix,
               "issues": [{"what": nm, "severity": round(sv, 2), "verdict": verdict(sv), "detail": m} for nm, sv, m in items],
               "per_frame": per}
     (out / "diff.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
@@ -1113,7 +1239,12 @@ def main():
     print(f"alignment ({mode}): {k:+d} frames = {k * ms:+.0f} ms ({align['meaning']})"
           + (f", correlation {corr:.2f}" if corr is not None else ""))
     print(f"look: mean SSIM {look['mean_ssim']}, worst-cell p5 {look['worst_cell_p5']} (bar {a.bar_ssim}) -> {look['verdict']}")
-    if rw or bw:
+    if timing.get("build_shorter_s"):
+        print(f"note: the build ends {timing['build_shorter_s']:.2f} s before the reference window does: compare the same stretch (--ref-to), or render the whole device")
+    if other_words:
+        print(not_scored or "timing from word to word: arrives {} ms, done {} ms against the reference (bar {:.0f}) -> {}".format(
+            *("-" if v is None else f"{v:+.0f}" for v in by_word.values()), WORD_BAR, timing["verdict"]))
+    elif rw or bw:
         print(f"timing ({src} activity): {len(rw)} ref / {len(bw)} build motion windows, "
               f"max error {max_err if max_err is not None else '-'} ms (bar {a.bar_timing_ms:.0f}) -> {timing['verdict']}")
         for p_, r_ in (zip(pairs, resid) if timing["verdict"] != "n/a" or a.mode != "style" else []):
@@ -1151,6 +1282,10 @@ def main():
     print("worst moments: " + ", ".join(f"#{w_['rank']} {w_['ref_t']:.2f}s ({w_['worst_cell']:.2f})" for w_ in worst))
     print(f"OVERALL {overall}  -> {out / 'diff.json'}, worst.jpg, activity.png" + ("" if a.no_video else ", side_by_side.mp4"))
     print(f"FIX FIRST: {fix}")
+    if not a.no_pack_frames:
+        wrote = pack_frames(out, a.ref, a.ref_from, a.ref_to)
+        if wrote:
+            print("reference frames for the pack's checks: " + ", ".join(wrote))
 
 
 if __name__ == "__main__":

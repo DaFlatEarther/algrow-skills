@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """analyze.py channel inventory - EVERYTHING the sweep saw, as numbered groups the agent must label one by one.
 
-    python analyze.py channel inventory --out REAP_DIR [--inv-fps 10] [--force]
+    python analyze.py channel inventory --out REAP_DIR [--inv-fps 10] [--inv-minutes 10] [--force]
+
+Time: two videos of an hour take 6 minutes at most on a processor. A video over 20 minutes is read in windows of 2.5 minutes
+spread from its start to its end, 10 minutes in all (--inv-minutes; 0 reads every video whole). Several windows are measured
+at once. The picture model sees every DIFFERENT picture once, the most different ones first, for 2.5 minutes at most on a
+processor; a picture it did not reach takes the group of the one closest to it. With a graphics card it sees them all.
+Everything is saved on the way: a run that was stopped goes on where it was.
 
 Reads REAP_DIR/sweep.json (analyze.py channel sweep: whole videos at low resolution) and writes REAP_DIR/inventory/.
 Nothing is dropped for being rare: a look seen once is a candidate like any other; how often it comes back (count,
@@ -24,21 +30,24 @@ videos, per minute) is written next to it, never used as a filter.
 3. Groups: shots and events are grouped by look (SigLIP image embedding, average linkage, per family); moves by kind and
    speed; sounds by kind and by the picture event they land on. A group of one item goes to a RARE bucket (R###) of its
    family and best category: every item stays visible with its own number.
-4. Sheets: INDEX_NN.jpg (one tile per group), groups/G###.jpg / R###.jpg (strips of frames, each labelled
+4. Sheets: OVERVIEW_NN.jpg (12 groups a page, ten numbered pictures each), INDEX_NN.jpg (one tile per group), groups/G###.jpg / R###.jpg (strips of frames, each labelled
    VIDEO_ID@MM:SS), categories/<key>.jpg (the items a picture model ranks highest for each catalogue category),
    LABELS.md (one line per group, `-> ?` to replace), CATEGORIES.md (one `answer:` per category), inventory.json.
    Re-running keeps the labels of groups whose members stayed together.
 
-Then: view every INDEX page and every group sheet, label every group in LABELS.md, answer CATEGORIES.md, and run
+Then: view every OVERVIEW page, and the group sheet where that does not settle it, label every group in LABELS.md, answer CATEGORIES.md, and run
 `run.py status`: it blocks while a group is unlabelled or a labelled device has no composition / BREAKDOWN section.
 """
 import json
 import math
+import os
 import re
 import subprocess
 import sys
 import time
+import types
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import cv2
@@ -47,6 +56,11 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import inventory_labels as IL  # noqa: E402
+import priority  # noqa: E402
+
+LONG_S, READ_MIN, WIN_S = 20 * 60, 10, 150.0       # a video over LONG_S is read for READ_MIN minutes, in windows of WIN_S s
+MODEL_S = 150                       # seconds the picture model may take on a processor
+SAME = 3.0                          # two pictures closer than this (mean difference in grey levels) are one picture
 
 W, H = 320, 180
 G64 = (64, 36)
@@ -71,9 +85,9 @@ def mmss(t):
 
 # ================================================================ measure
 def decode(path, fps, w=W, h=H):
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-an", "-vf", f"fps={fps},scale={w}:{h}:flags=area",
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-i", str(path), "-an", "-vf", f"fps={fps},scale={w}:{h}:flags=area",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=1 << 22)
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=1 << 22)
     n = w * h * 3
     try:
         while True:
@@ -360,7 +374,9 @@ def file_items(fspan, vid, k, fps, mdir, fdir, force):
     path = Path(fspan["file"])
     cache = mdir / f"{vid}_{k}.json"
     if cache.exists() and not force and cache.stat().st_mtime >= path.stat().st_mtime:
-        return json.loads(cache.read_text(encoding="utf-8"))
+        old = json.loads(cache.read_text(encoding="utf-8"))
+        if old.get("file") == str(path) and old.get("fps") == fps and (fdir / f"{vid}_{k}").exists():
+            return old
     t0 = time.time()
     m = measure(path, fps)
     n = len(m["R"])
@@ -397,8 +413,116 @@ def file_items(fspan, vid, k, fps, mdir, fdir, force):
                      "stripes_p95": r2(np.percentile(m["stripes"], 95)), "hf_median": r2(np.median(m["hf"]))}}
     save_frames(path, fps, items, fdir / f"{vid}_{k}")
     cache.write_text(json.dumps(res), encoding="utf-8")
-    print(f"  {vid}_{k}: {n} frames, {len(shots)} shots, {len(items) - len(shots)} events ({time.time() - t0:.0f} s)")
+    res["said"] = f"{n} frames, {len(shots)} shots, {len(items) - len(shots)} events ({time.time() - t0:.0f} s)"
     return res
+
+
+# ================================================================ what is read: whole videos, or windows of long ones
+def pieces(videos, wdir, minutes):
+    """[{vid, k, src, at, len, start, file}]: `at` s into the file src, which is `start` s into the video"""
+    out = []
+    for v in videos:
+        spans = []
+        for s in v.get("spans") or []:
+            if Path(s["file"]).exists():
+                spans.append(s)
+            else:
+                print(f"  {s['file']} missing: skipped")
+        total = sum(float(s["len"]) for s in spans)
+        want = min(total, (minutes or 0) * 60) or total
+        cut = []
+        if total > LONG_S and want < total:
+            n = max(1, round(want / WIN_S))
+            for i in range(n):                                  # even steps over the whole video, from its first to its last second
+                pos = i * (total - WIN_S) / max(1, n - 1)
+                for s in spans:
+                    if pos < float(s["len"]) or s is spans[-1]:
+                        at = max(0.0, min(pos, float(s["len"]) - WIN_S))
+                        cut.append((s, at, min(WIN_S, float(s["len"]) - at)))
+                        break
+                    pos -= float(s["len"])
+            cut = list({(s["file"], round(at)): (s, at, ln) for s, at, ln in cut}.values())
+            print(f"  {v['id']}: {total / 60:.0f} min: {sum(c[2] for c in cut) / 60:.0f} of them are read, in {len(cut)} windows from start to end "
+                  "(--inv-minutes 0: all)")
+        for k, (s, at, ln) in enumerate(cut or [(s, 0.0, float(s["len"])) for s in spans]):
+            u = {"vid": v["id"], "k": k, "src": s["file"], "at": round(at, 2), "len": round(ln, 2), "start": round(float(s["start"]) + at, 2), "file": s["file"]}
+            if cut or _tall(s["file"]):
+                u["file"] = str(wdir / f"{v['id']}_{k}_{int(at)}_{int(ln)}.mp4")
+            out.append(u)
+    return out
+
+
+def _tall(f):
+    """a file over 480p is read from a small copy: it is decoded three times"""
+    import hd_clips
+    p = hd_clips.probe(f)
+    return bool(p) and min(p["w"], p["h"]) > 480
+
+
+def small(u):
+    """the window (or the small copy) of one piece, once"""
+    f, src = Path(u["file"]), Path(u["src"])
+    if f == src or f.exists() and f.stat().st_mtime >= src.stat().st_mtime:
+        return
+    part = f.with_suffix(".part.mp4")
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-threads", "2", "-ss", f"{u['at']:.2f}", "-t", f"{u['len']:.2f}", "-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
+                        "-vf", "scale=-2:'min(360,ih)'", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", "-threads", "2",
+                        "-c:a", "aac", "-b:a", "160k", str(part)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if p.returncode or not part.exists():
+        part.unlink(missing_ok=True)
+        raise RuntimeError(f"{src.name} at {u['at']:.0f} s: {p.stderr.strip()[-160:]}")
+    part.replace(f)
+
+
+def _worker():
+    priority.apply()
+    cv2.setNumThreads(1)                                        # one core each: they work side by side
+
+
+def one_piece(u, fps, inv, force):
+    """everything that is read from one piece: moments, their frames, the sounds and theirs"""
+    mdir, fdir, sdir = (Path(inv) / x for x in ("measure", "frames", "sound"))
+    small(u)
+    fr = file_items(u, u["vid"], u["k"], fps, mdir, fdir, force)
+    snd, mus = sound_items(u, u["vid"], u["k"], fps, sdir, fr["items"])
+    missing = [it for it in snd if not all(frame_path(fdir, it, x).exists() for x in it["strip"] + [it["key"]])]
+    if missing:
+        save_frames(Path(u["file"]), fps, missing, fdir / f"{u['vid']}_{u['k']}")
+    return fr["items"] + snd, mus, fr["cuts"], fr.get("said", "read before")
+
+
+def _read_before(u, inv):
+    """this piece was measured by an earlier run: no other process is started for it"""
+    f, c = Path(u["file"]), Path(inv) / "measure" / f"{u['vid']}_{u['k']}.json"
+    return f.exists() and c.exists() and c.stat().st_mtime >= f.stat().st_mtime and (Path(inv) / "sound" / f"{u['vid']}_{u['k']}" / "sound_map.json").exists()
+
+
+def measure_all(units, fps, inv, force):
+    """{index: result}: several pieces at once; a line for each as it ends"""
+    t0, out = time.time(), {}
+    there = set() if force else {i for i, u in enumerate(units) if _read_before(u, inv)}
+    n = min(len(units) - len(there), max(1, priority.jobs(8)))
+    print(f"  measuring {len(units) - len(there)} pieces, {sum(u['len'] for i, u in enumerate(units) if i not in there) / 60:.0f} min, {n} at once"
+          + (f"; {len(there)} were read by an earlier run" if there else ""), flush=True)
+
+    def said(i):
+        u = units[i]
+        print(f"  {len(out)}/{len(units)} {u['vid']} {mmss(u['start'])}: {out[i][3]}, {time.time() - t0:.0f} s in all", flush=True)
+    for i in sorted(there):
+        out[i] = one_piece(units[i], fps, str(inv), force)
+    if n <= 1:
+        for i, u in enumerate(units):
+            if i not in there:
+                out[i] = one_piece(u, fps, str(inv), force)
+                said(i)
+        return out
+    priority.guard_tree(types.SimpleNamespace(pid=os.getpid(), poll=lambda: None))       # the workers are born in efficiency mode
+    with ProcessPoolExecutor(n, initializer=_worker) as ex:
+        jobs = {ex.submit(one_piece, u, fps, str(inv), force): i for i, u in enumerate(units) if i not in there}
+        for f in as_completed(jobs):
+            out[jobs[f]] = f.result()
+            said(jobs[f])
+    return out
 
 
 def save_frames(path, fps, items, d):
@@ -447,7 +571,73 @@ def sound_items(span, vid, k, fps, sdir, visual):
     return items, sm.get("music")
 
 
+def sound_check(items, units):
+    """do the hits belong to the picture? Booms and whooshes read without taking the voice off are often bass notes and hats of the music: when they
+    land on the graphics (and on the cuts) no more often than the same hits at random moments, the channel puts no effects on its graphics"""
+    import sound_map
+    seen = ("transition", "pop", "tick", "anim", "burst")
+
+    def test(kinds, fams):
+        tr = []
+        for u in units:
+            a, b = float(u["start"]), float(u["start"]) + float(u["len"])
+            here = [it for it in items if it["vid"] == u["vid"] and it["k"] == u["k"]]
+            tr.append(([it["t"] - a for it in here if it["fam"] == "sound" and (not kinds or it["how"] in kinds) and a <= it["t"] < b],
+                       [it["t"] - a for it in here if it["fam"] in fams and a <= it["t"] < b], b - a))
+        return sound_map.against_chance(tr)
+    kinds = sorted({it["how"] for it in items if it["fam"] == "sound" and it["how"]})
+    res = {"graphics": test(None, seen), "cuts": test(None, ("shot",)), "kinds": {k: test((k,), seen + ("shot",)) for k in kinds}}
+    tests = [res["graphics"], res["cuts"], *res["kinds"].values()]
+    n = res["graphics"]["n"]
+    res["effects"] = None if n < 8 else any(t["better"] for t in tests)
+    pct = lambda t: f"{round(100 * t['on'])} % ({round(100 * t['by_chance'])} % at random moments)"
+    res["verdict"] = (f"too few hits to tell ({n})" if res["effects"] is None else
+                      f"effects on its graphics: {pct(res['graphics'])} of {n} hits are on a graphic, {pct(res['cuts'])} on a cut" if res["effects"] else
+                      f"no effects on its graphics: {pct(res['graphics'])} of {n} hits are on a graphic, {pct(res['cuts'])} on a cut: they are notes of the music")
+    return res
+
+
 # ================================================================ embeddings + groups
+def _look(p):
+    """a small description of a picture: its colours and its edges by place. Only used to tell which pictures differ"""
+    im = cv2.imread(p)
+    if im is None:
+        return np.zeros(16 * 9 * 4, np.float32)
+    lab = cv2.cvtColor(cv2.resize(im, (16, 9), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).astype(np.float32)
+    g = cv2.resize(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (128, 72), interpolation=cv2.INTER_AREA)
+    e = cv2.resize(cv2.morphologyEx(g, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)), (16, 9), interpolation=cv2.INTER_AREA).astype(np.float32)
+    return np.concatenate([lab.ravel(), e.ravel()])
+
+
+def most_different(F):
+    """the order in which the pictures say the most: each next one is the farthest from all those before it. Ends when the rest
+    is the same picture as one that is in"""
+    far, order, i = np.full(len(F), np.inf), [], int(np.argmax(np.abs(F - F.mean(axis=0)).mean(axis=1)))
+    while True:
+        order.append(i)
+        far = np.minimum(far, np.abs(F - F[i]).mean(axis=1))
+        i = int(np.argmax(far))
+        if far[i] < SAME:
+            return order
+
+
+def seen(paths, cache):
+    """an embedding for every path: from the picture model, or from the closest picture it has seen"""
+    import style_devices
+    names = list(dict.fromkeys(paths))
+    F = np.stack([_look(p) for p in names])
+    order = most_different(F)
+    dev = style_devices.device()
+    known = style_devices.pictures([names[i] for i in order], cache, None if dev != "cpu" else MODEL_S)
+    have = [i for i in order if names[i] in known]
+    print(f"  {len(paths)} items show {len(names)} pictures, {len(order)} of them different; the model has seen {len(have)}, "
+          "the others go with the closest one", flush=True)
+    of, H_ = {}, F[have]
+    for i, p in enumerate(names):
+        of[p] = known[p] if p in known else known[names[have[int(np.argmin(np.abs(H_ - F[i]).mean(axis=1)))]]]
+    return np.stack([of[p] for p in paths])
+
+
 def embed(paths, cache):
     import style_devices
     texts, owner = [], []
@@ -458,8 +648,9 @@ def embed(paths, cache):
     for p in BACKGROUND:
         texts.append(p)
         owner.append("_bg")
-    E, lg = style_devices.siglip(paths, texts, cache=cache)
-    return E, lg, texts, np.array(owner)
+    E = seen(paths, cache)
+    T, scale, bias = style_devices.text_side(texts)
+    return E, E @ T.T * scale + bias, texts, np.array(owner)
 
 
 def cluster(E, thr):
@@ -575,40 +766,32 @@ def spread(members, items, k=MAX_PER_SHEET):
 
 
 # ================================================================ run
-def run(reap, every=10.0, force=False):
+def run(reap, every=10.0, force=False, minutes=READ_MIN):
+    t0 = time.time()
     reap = Path(reap)
     sw = json.loads((reap / "sweep.json").read_text(encoding="utf-8")) if (reap / "sweep.json").exists() else None
     if not sw or not sw.get("videos"):
         sys.exit(f"no {reap / 'sweep.json'} with videos: run `analyze.py channel sweep --out {reap}` first")
     inv = reap / "inventory"
-    mdir, fdir, sdir, gdir, cdir = (inv / x for x in ("measure", "frames", "sound", "groups", "categories"))
-    for d in (mdir, fdir, sdir, gdir, cdir):
+    mdir, fdir, sdir, gdir, cdir, wdir = (inv / x for x in ("measure", "frames", "sound", "groups", "categories", "windows"))
+    for d in (mdir, fdir, sdir, gdir, cdir, wdir):
         d.mkdir(parents=True, exist_ok=True)
     fps = float(every)
     items, music, cuts = [], {}, {}
     print(f"inventory: {len(sw['videos'])} videos, {sw.get('studied_min')} min at {fps:g} fps")
-    for v in sw["videos"]:
-        for k, sp in enumerate(v.get("spans") or []):
-            if not Path(sp["file"]).exists():
-                print(f"  {sp['file']} missing: skipped")
-                continue
-            fr = file_items(sp, v["id"], k, fps, mdir, fdir, force)
-            cuts[f"{v['id']}_{k}"] = fr["cuts"]
-            its = fr["items"]
-            snd, mus = sound_items(sp, v["id"], k, fps, sdir, its)
-            items += its + snd
-            if mus:
-                music[f"{v['id']}_{k}"] = mus
-    # sound items need their strip frames: grab them now (cheap: only those indices)
-    for key in {f"{it['vid']}_{it['k']}" for it in items if it["fam"] == "sound"}:
-        sit = [it for it in items if it["fam"] == "sound" and f"{it['vid']}_{it['k']}" == key]
-        missing = [it for it in sit if not all(frame_path(fdir, it, x).exists() for x in it["strip"] + [it["key"]])]
-        if missing:
-            v = next(v for v in sw["videos"] if v["id"] == missing[0]["vid"])
-            save_frames(Path(v["spans"][missing[0]["k"]]["file"]), fps, missing, fdir / key)
+    units = pieces(sw["videos"], wdir, minutes)
+    if not units:
+        sys.exit("no sweep file left to read")
+    got = measure_all(units, fps, inv, force)
+    for i, u in enumerate(units):
+        its, mus, cc, _ = got[i]
+        cuts[f"{u['vid']}_{u['k']}"] = cc
+        items += its
+        if mus:
+            music[f"{u['vid']}_{u['k']}"] = mus
     for i, it in enumerate(items):
         it["n"] = i
-    print(f"  {len(items)} items: " + ", ".join(f"{f} {c}" for f, c in Counter(it['fam'] for it in items).most_common()))
+    print(f"  {len(items)} items: " + ", ".join(f"{f} {c}" for f, c in Counter(it['fam'] for it in items).most_common()), flush=True)
     # embeddings of every item's key frame (sound and move items borrow theirs too: for the category sheets)
     paths = [str(frame_path(fdir, it, it["key"])) for it in items]
     ok = [Path(p).exists() for p in paths]
@@ -630,7 +813,12 @@ def run(reap, every=10.0, force=False):
     for s in items:
         if s["fam"] == "sound":
             sounds[s["vid"]].append((s["t"], s["how"]))
-    studied = sum(s["len"] for v in sw["videos"] for s in v.get("spans") or []) / 60
+    studied = sum(u["len"] for u in units) / 60
+    check = sound_check(items, units)
+    if check["graphics"]["n"]:
+        print(f"  sound: {check['verdict']}", flush=True)
+    if check["effects"] is False:                        # no group of pictures gets a sound that is only near it by accident
+        sounds.clear()
     for g in groups:
         mem = g["members"]
         g["n"] = len(mem)
@@ -647,15 +835,8 @@ def run(reap, every=10.0, force=False):
         g["sheet"] = f"groups/{g['id']}.jpg"
         for i in mem:
             items[i]["group"] = g["id"]
-    # sheets
-    for g in groups:
-        show = g["members"] if g.get("rare") else spread(g["members"], items)
-        tiles = [strip_tile(items[i], fdir, num=(k + 1) if g.get("rare") else None) for k, i in enumerate(show)]
-        cols = max(1, 1600 // tiles[0].shape[1])
-        title = (f"{g['id']} {g['fam']} {'RARE bucket (' + g.get('cat', '') + ')' if g.get('rare') else ''} {g['n']}x in {len(g['videos'])} videos, "
-                 f"{g['per_min']}/min  tags: {', '.join(g['tags'])}  {'sound: ' + str(g['sound']) if g['sound'] else ''}")
-        cv2.imwrite(str(gdir / f"{g['id']}.jpg"), grid(tiles, cols, title), [cv2.IMWRITE_JPEG_QUALITY, 80])
-    for old in inv.glob("INDEX_*.jpg"):
+    # sheets (the groups' own, review_sheets.group_pages, come at the end)
+    for old in [*inv.glob("INDEX_*.jpg"), *gdir.glob("*.jpg")]:
         old.unlink()
     for p, c in enumerate(range(0, len(groups), 36), 1):
         tiles = []
@@ -677,24 +858,26 @@ def run(reap, every=10.0, force=False):
                         f"{items[i]['group']} {items[i]['vid']}@{mmss(items[i]['t'])} {catp[i].get(c, 0):.2f}", 15, 0.36) for i in top]
         cv2.imwrite(str(p), grid(tiles, 6, f"category {c}: the items a picture model ranks highest (it can be wrong: look)"),
                     [cv2.IMWRITE_JPEG_QUALITY, 80])
-    write_labels(inv, groups, items)
+    write_labels(inv, groups, items, check)
     cm = inv / "CATEGORIES.md"
     cm.write_text(IL.categories_md(cm.read_text(encoding="utf-8") if cm.exists() else None), encoding="utf-8")
     res = {"made": time.strftime("%Y-%m-%d %H:%M"), "fps": fps,
            "videos": [{"id": v["id"], "title": v.get("title"), "duration": v.get("duration"),
-                       "spans": [[s["start"], s["len"]] for s in v.get("spans") or []]} for v in sw["videos"]],
-           "studied_min": r2(studied), "items": items, "music": music,
+                       "spans": [[u["start"], u["len"]] for u in units if u["vid"] == v["id"]]} for v in sw["videos"]],
+           "studied_min": r2(studied), "items": items, "music": music, "sound_check": check,
            "groups": [{k: g[k] for k in ("id", "fam", "n", "videos", "per_min", "tags", "how", "sound", "sheet", "members")}
                       | ({"rare": True, "cat": g.get("cat")} if g.get("rare") else {}) for g in groups],
            "counts": dict(Counter(it["fam"] for it in items))}
     (inv / "inventory.json").write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+    import review_sheets                                 # groups/<id>.jpg with a number on every item, and OVERVIEW_NN.jpg, 12 groups a page
+    over = review_sheets.group_pages(inv)
     ng, nr = sum(1 for g in groups if not g.get("rare")), sum(1 for g in groups if g.get("rare"))
     print(f"inventory -> {inv}: {len(items)} items, {ng} groups + {nr} rare buckets, "
-          f"{len(list(inv.glob('INDEX_*.jpg')))} index pages, {len(list(cdir.glob('*.jpg')))} category sheets")
-    print(f"Next: view every INDEX page and group sheet, label every line of {inv / 'LABELS.md'}, answer {cm}, then run.py status.")
+          f"{len(over)} overview pages, {len(list(inv.glob('INDEX_*.jpg')))} index pages, {len(list(cdir.glob('*.jpg')))} category sheets, {time.time() - t0:.0f} s")
+    print(f"Next: view every OVERVIEW page (12 groups each), the group sheet where that does not settle it, label every line of {inv / 'LABELS.md'}, answer {cm}, then run.py status.")
 
 
-def write_labels(inv, groups, items):
+def write_labels(inv, groups, items, check=None):
     """LABELS.md, keeping the labels of an earlier run for groups whose members stayed together"""
     p = inv / "LABELS.md"
     old_lab = IL.parse_labels(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -708,18 +891,15 @@ def write_labels(inv, groups, items):
             old_mem = {g["id"]: {key(oi[i]) for i in g["members"]} for g in o["groups"]}
         except Exception:
             old_mem = {}
-    L = ["# Inventory labels", "",
-         "Label EVERY line after `->` (replace the `?`). One of: `device ID` | `preset ID` (camera moves) | `sfx ID` (sounds) |",
-         "`base: why` | `one-off: why` | `same as G012`. A rare bucket (R###) may mix: `#3 device bar-chart; #7 one-off: why; rest base: why`.",
-         "View the sheet named on each line first (groups/<id>.jpg; INDEX_*.jpg shows one tile per group).",
-         "A device id may be one the pack already has (D03, S01, C01) or a new one. Every labelled device gets a composition",
-         "and a BREAKDOWN.md section: run.py checks both.", ""]
+    L = IL.LABELS_HEAD.rstrip("\n").split("\n") + [""]
     carried = 0
     for fam in FAM_ORDER:
         gs = [g for g in groups if g["fam"] == fam]
         if not gs:
             continue
         L += [f"## {fam} ({len(gs)} groups)", ""]
+        if fam == "sound" and check:
+            L += [f"Against chance: {check['verdict']}.", ""]
         for g in gs:
             lab = "?"
             if old_mem:
@@ -730,6 +910,8 @@ def write_labels(inv, groups, items):
                     if (g.get("rare") and old_mem[best] == mine) or (not g.get("rare") and ov >= 0.5 * len(mine) and not best.startswith("R")):
                         lab = old_lab[best]
                         carried += 1
+            if lab == "?" and fam == "sound" and check and check["effects"] is False:
+                lab = "base: notes of the music, no better than chance"
             how = ", ".join(h for h, _ in g["how"] if h)
             L.append(f"- {g['id']} {fam}{' RARE ' + str(g.get('cat')) if g.get('rare') else ''} {g['n']}x {len(g['videos'])} videos "
                      f"{g['per_min']}/min{' [' + how + ']' if how else ''} tags: {', '.join(g['tags']) or '-'}"
@@ -746,7 +928,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("reap")
     ap.add_argument("--fps", type=float, default=10.0)
+    ap.add_argument("--minutes", type=float, default=READ_MIN, help="minutes read of a video over 20 min (0: all)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    run(a.reap, a.fps, a.force)
+    priority.apply()
+    run(a.reap, a.fps, a.force, a.minutes)

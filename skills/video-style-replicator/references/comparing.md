@@ -24,7 +24,8 @@ finished, not after each change.
 Bars: timing within 80 ms, ink F1 at least 0.85, worst-cell similarity (p5) at least 0.6, colour difference (delta E) at
 most 8. `FIX FIRST` names the largest gap; when both look and timing are off, the timing comes first.
 
-- Your words differ from the reference's: `--curves-only`, which leaves ink and colour out.
+- Your words differ from the reference's: `--curves-only`, which leaves ink and colour out, with `--ref-words a,b --build-words c,d` (first and last word of
+  each side, in seconds). Without them the timing is not scored. The same words: add `--same-text`.
 - The element rides on a moving layer: `--follow`, or the box the tool prints for the build.
 - Moving footage inside the box adds noise: tighten the box, or exclude an area with `--hide-box`.
 - In `device` mode the build is not shifted to match, so a late start shows as a timing error.

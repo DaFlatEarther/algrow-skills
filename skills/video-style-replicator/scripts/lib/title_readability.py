@@ -36,8 +36,10 @@ def key(value):
     return "".join(c for c in value if c.isalnum() or c in "%$€£¥·")
 
 
-def plan(shots):
-    """Select important lines and clip each settled hold to its actual shot."""
+def plan(shots, said=None):
+    """Select important lines and clip each settled hold to its actual shot. said(text, start, end) -> the second the voice has read
+    it out (None: it says something else): such a line is read along, it has been read when the voice is done (motion_check.py looks at the
+    breath after it)."""
     lines, problems = [], []
     last = max((s["end"] for s in shots), default=0)
     for i, shot in enumerate(shots):
@@ -68,7 +70,10 @@ def plan(shots):
             words = sum(len(line["text"].split()) for line in stack)
             have = max(line["end"] for line in stack) - min(line["start"] for line in stack)
             need = max(.9, words / 3.5)
-            if have + .001 < need:
+            read = [said(line["text"], line["start"], line["end"]) for line in stack] if said else [None]
+            if None not in read:
+                need = min(need, max(.3, max(read) - min(line["start"] for line in stack)))
+            if have + (.07 if said else .001) < need:                       # two pictures short is rounding
                 problems.append(dict(t=start, shot=name, kind="short title hold",
                                      words=words, visible=round(have, 3), need=round(need, 3)))
                 break
@@ -105,6 +110,24 @@ def measure(phone, ocr):
         boxes.append(dict(text=str(text), score=round(float(score), 3), box=[x1, y1, x2, y2],
                           height=y2 - y1, contrast=round(contrast, 2), faults=faults))
     return boxes
+
+
+CLIPPED = "cut at the frame edge"
+
+
+def clipped(text, boxes):
+    """the title is there, but a part of it lies outside the frame: a box at the edge reads its beginning or its end (one letter more or
+    less, the cut one is misread)"""
+    want = key(text)
+    for b in boxes:
+        have = key(b["text"])
+        if "too close to the frame edge" not in b["faults"] or not 3 <= len(have) < len(want):
+            continue
+        for x, y in ((want, have), (want[::-1], have[::-1])):
+            n = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), len(y))
+            if n >= max(3, len(y) - 1):
+                return True
+    return False
 
 
 def match(text, boxes):
@@ -190,7 +213,7 @@ def check(video, shots, out):
                 matches[str(i)] = span
                 faults = {msg for j in span for msg in record["boxes"][j]["faults"]}
                 if not span:
-                    faults.add("expected title not readable as written")
+                    faults.add(CLIPPED if clipped(line["text"], record["boxes"]) else "expected title not readable as written")
                 if faults:
                     hits.append(dict(t=record["t"], shot=line["shot"], text=line["text"],
                                      kind=", ".join(sorted(faults)), image=record["image"]))

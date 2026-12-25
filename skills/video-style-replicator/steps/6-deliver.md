@@ -13,7 +13,8 @@ everything.
    and sound effects included. CC BY and CC BY-SA material must be credited there. Remove local paths; those stay in
    `ASSETS.md`. Material used as short excerpts for commentary is listed as such: whether that use is fair where the
    film is published is the user's decision, so say it once.
-2. **Look at the file as the user will receive it**: `out/final.mp4` opens, has the right size, length and sound, and its
+2. **Make the copies**: `python $S/copies.py out/final.mp4` writes a 1080p and a small 720p file and checks length, sound and size (1 to 2 minutes).
+   **Look at the file as the user will receive it**: `out/final.mp4` opens, has the right size, length and sound, and its
    last second is as planned. Listen to it once from start to end. Two sound rules hold for every film:
    - **Voice on top**: at every moment the voice is clearly louder than music and effects together. Check:
      `python $S/mix_audio.py check build/stems` prints PASS. It names the seconds that fail.

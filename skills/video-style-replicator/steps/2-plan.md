@@ -3,7 +3,8 @@
 **Goal.** A film planned in scenes like the channel's own, then a timed list of shots in which every line of the narration
 has one clear picture, and every device sits on a line it was made for.
 
-**You need** a finished pack (`run.py finish` says FINISHED in the pack job; if not, go back to [1-pack.md](1-pack.md)),
+**You need** the pack's `DNA.md` and its list of devices (they need not be built yet: with `run.py start --job both` the plan, the sources and
+the sound begin with the first list, only the render waits for the finished pack),
 the narration as audio (one file, or one per chapter), and a film job started with `--set reap=...` and
 `--set style=...` pointing at the pack. Run the commands from the film's job folder. `S=<skill_dir>/scripts`, and
 `STYLE=../<slug>-pack/style`.
@@ -16,7 +17,8 @@ the pack, except `confirm spec` for this film), then `plan`.
 
 ## Actions
 
-**1. Time the words.**
+**1. Time the words.** The real voice comes before everything: an event placed on an estimated word is wrong by up to a second, and every
+scene built on it has to be timed again.
 
 ```bash
 python $S/analyze.py VOICE.mp3 --transcribe --out analysis/voice       # -> analysis/voice/transcript.json
@@ -100,15 +102,21 @@ new shot.
 - `type` decides the search: `footage` and `broll` lines get video candidates in step 3; `graphics`, `cards` and `photo`
   lines do not. A device that holds a clip is `footage`.
 - `reference_device` is an id of `style.json`. Leave it out on plain footage.
+- `"world": "desk"` names the place the shot stands in, the scene of `SCENES.md` it belongs to. Shots in a row with the same name are
+  one place: things come and go in it, the ground stays.
 - **Ids are keys, never positions.** All sourced files hang on them. When you add a shot later, give it a new id
   (`s014b`) and never renumber.
 - A date and the event it introduces belong together: put the event directly after the date, with nothing between.
 
-**7. Check the mix** on the whole list before timing it:
+**7. Check the mix** on the whole list before timing it, and before any shot is written (changing the plan is free now). `python $S/shotbook.py plan`
+prints black cards, repeated devices, date cards, the share of real pictures and how often the place changes, from `plan.json`; answer its warnings by eye:
 
 - each device at most at its measured rate (`per_min`); when the script has more triggers than that, keep the strongest
   moments and give the others footage or another device;
 - never the same device twice in a row, and not again within the next 2 to 6 shots (a larger pack means a wider gap);
+- places: "the plan changes place 16 times a minute, the channel 4 to 11" is the fault a viewer feels first (every line a new
+  picture, nothing lasts). Two whole films were built that way because it was only measured at the end. Give neighbouring lines one
+  world and let the next picture arrive inside it;
 - at least half as many *different* devices per minute as the reference shows device shots per minute.
 
 `shotbook.py` blocks on these in step 4. Fixing them now costs nothing.
@@ -149,14 +157,25 @@ Tell the user in a few lines what this film will show and what cannot match, the
 
 ## A line no device fits
 
-When a line needs a picture that no device gives, derive a new one from the whole pack: same fonts, palette, grade,
-card shapes, shadows, easing and sound. Build and prove it like the others (section 4 of
-[1-pack.md](1-pack.md)), with one difference: compare it with the 2 or 3 closest devices of the pack instead of a
-reference moment, since it must look like the same channel. Name its one parent, a measured moment of the reference, and
-keep that moment's look and number of things (rule R20). Add it to the pack marked *derived*, with its usage entry, so
-the next film has it. Its shots carry
-the meta fields `device_source="derived"`, `derived_beat="<the line>"`, `derived_like=["D04", "D13"]`. Derive when a line needs it,
-not to add variety.
+First try the kit again: another device, plain footage of the subject, or two devices one after the other. When none of them carries the
+line, **remix, never draw from nothing** (rule R29). A scene that comes out of your own head is what viewers notice first, however clean it is.
+
+1. **Choose two or three parents** on the sheet of the kit (`python $S/kit_check.py sheet style` writes `style/kit_sheet.jpg`), close to what the line has
+   to do. The first is the main one: ground, light, type, depth. The second is how the thing is shown, the third how it moves. Not three that look alike.
+2. **Open their brief**, and read it before you write any code:
+   ```bash
+   python $S/kit_check.py brief style build/remix/s021 D04 D13 --line "the words of the line"
+   ```
+   It holds their pictures (`parents.jpg`: start, middle, end), their code, the fonts, palette and type of the kit, and what to respect.
+3. **Copy the code of the main parent and change it.** Keep the ground, the light, the type, the depth, the way things enter and the finish.
+   Change only what the line needs: what is shown, how many, in which order. Nothing that the kit does not have: no other font, colour,
+   card shape, shadow or ease. Text on a new effect is written exactly as the kit writes it (colour, weight, glow, bar). Show as many things as the parents do: a remix is usually too empty, not too full.
+4. **Look at its still beside `parents.jpg`.** Would you believe the four pictures come from one video? If you hesitate, name what differs and fix it.
+5. In the shot: `device_source="derived"`, `derived_beat="<the line>"`, `derived_like=["D04", "D13"]` (a scene made with `scenekit.py`: `s.save(like=["D04", "D13"])`). Before the render, somebody who built nothing
+   must fail to pick it out among real devices ([step 5](5-check-and-render.md), section 1c).
+6. Keep it: add it to `style.json` with `"device_source": "derived"` and its usage entry, so that the next film has it.
+
+Remix when a line needs it, not to add variety.
 
 ## What good looks like
 

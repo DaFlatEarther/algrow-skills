@@ -59,7 +59,7 @@ def grab(path, t0, t1, n, width):
     H = int(round(H0 * W / W0 / 2)) * 2
     span = t1 - t0
     rate = n / span
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{t0:.3f}", "-i", str(path), "-t", f"{span:.3f}", "-an",
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t0:.3f}", "-i", str(path), "-t", f"{span:.3f}", "-an",
            "-vf", f"fps={rate:.5f},scale={W}:{H}:flags=area,format=bgr24", "-f", "rawvideo", "-"]
     raw = subprocess.run(cmd, capture_output=True).stdout
     fsz = W * H * 3

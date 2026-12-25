@@ -6,6 +6,8 @@ Measure the on-screen text of a reference video from its pixels: caption timing,
                                     [--start 0] [--end 60] [--fps 30] [--thresh 40]
     python analyze.py text font  VIDEO --at 12.4 --box 0.20,0.78,0.60,0.10 --text "THE WORDS SHOWN" --out DIR
                                     [--fonts "Montserrat,Poppins,Anton"] [--font-dir DIR] [--polarity auto|light|dark]
+                                    [--line "31.0;0.10,0.40,0.50,0.08;Another line" ...]
+    python analyze.py text patch FONT.ttf --name "Kit Mono" --out DIR [--map 0=O] [--foot 1] [--track upper=26,digit=34]
     python analyze.py text boxes VIDEO --at 12.4 --out DIR
     python analyze.py text typeon VIDEO --start 9.2 --end 10.6 --box 0.30,0.08,0.40,0.12 --out DIR [--text "LA VIE D'UN"]
 
@@ -23,8 +25,11 @@ font   Which font is it. Measures the text in --box at --at (cap height, x-heigh
        match: soft F1 of the ink masks after the best shift (+-3 px) and scale (+-4 %), the letter spacing it
        needed, and the stroke ratio. Fonts come from the public Google Fonts repo on GitHub, downloaded once to
        ~/.cache/video-style-replicator/fonts (or give --font-dir with .ttf/.otf files). Use "|" in --text for a
-       line break. Writes DIR/font.json and DIR/font_match.jpg (reference on top, best candidates below, each
-       with an overlay: green = reference only, magenta = candidate only, white = both).
+       line break. --line "AT;BOX;TEXT" adds a line of the same face from another moment: compare on THREE lines
+       that hold M, I, i, l, t, 0 and 1 between them, else a sister face wins (it says which are missing). When all
+       letters advance equally, monospaced faces are tried. Writes DIR/font.json and DIR/font_match.jpg (reference on top, best candidates below, side by
+       side for every line: reference, candidate, overlay: green = reference only, magenta = candidate only, white = both).
+patch  One detail changed in a renamed copy of an open font (a plain zero, a foot under the 1, spacing): lib/patch_font.py.
 boxes  Every text block on one frame: box, height %, text colour, background colour and whether the text sits
        on a box. Writes DIR/boxes.json and DIR/boxes.jpg (numbered boxes drawn on the frame).
 typeon Text typed on letter by letter (or word by word): finds the letters in the box on the last frame, the
@@ -68,6 +73,10 @@ SANS_FONTS = ("Arial,Liberation Sans,Roboto,Open Sans,Montserrat,Poppins,Inter,L
 SERIF_FONTS = ("EB Garamond,Libre Caslon Text,Gelasio,Georgia,Playfair Display,Merriweather,Lora,Cormorant Garamond,"
                "Crimson Text,PT Serif,Libre Baskerville,Source Serif 4,Noto Serif,Times New Roman,Roboto Slab,Arvo,"
                "Zilla Slab")
+MONO_FONTS = ("Roboto Mono,IBM Plex Mono,JetBrains Mono,Source Code Pro,Fira Mono,Space Mono,DM Mono,Inconsolata,Ubuntu Mono,"
+              "Cousine,Courier Prime,Red Hat Mono,Geist Mono,Iosevka Charon Mono,Iosevka Charon,Share Tech Mono,Overpass Mono,"
+              "Anonymous Pro,Special Elite")
+TELL = "MIilt01"                                 # the letters that tell sister faces apart
 SERIF_CONTROLS = "Arial,Roboto,Oswald"           # a few sans in a serif run, so a wrong cue still shows
 SANS_CONTROLS = "Gelasio,EB Garamond,Roboto Slab"
 # system fonts (Windows / Linux / macOS file names) with a metric-compatible Google Fonts stand-in
@@ -1181,6 +1190,39 @@ def ref_glyphs(rgb, box, polarity, thresh, upscale=False):
     return mk, crop, pol, (X0, Y0)
 
 
+def equal_advance(pieces):
+    """True when the letters stand on an even grid (a monospaced face), False when not, None when it cannot be told:
+    the middle of every letter against its place in the line"""
+    votes = []
+    for m, text in pieces:
+        x = np.flatnonzero(np.diff(np.r_[0, m.any(0).astype(int), 0]))
+        mid = (x[::2] + x[1::2]) / 2
+        at = [i for i, ch in enumerate(text) if not ch.isspace()]
+        if len(at) != len(mid) or len(at) < 6 or any(ch in '"%' for ch in text):       # touching letters, or one in two parts
+            continue
+        k, c = np.polyfit(at, mid, 1)
+        votes.append(float(np.abs(mid - (k * np.array(at) + c)).max() / k) < 0.24)
+    return None if not votes else sum(votes) * 2 > len(votes)
+
+
+def more_lines(a, W, H):
+    """the ink of every --line "AT;BOX;TEXT" (the same face at another moment)"""
+    out = []
+    for spec in a.line or []:
+        at, box, text = spec.split(";", 2)
+        rgb = grab(a.video, float(at))
+        b = [float(v) for v in box.split(",")]
+        if any(v > 1 for v in b):
+            b = [b[0] / W, b[1] / H, b[2] / W, b[3] / H]
+        m = ref_glyphs(rgb, b, a.polarity, a.thresh, upscale=not a.no_upscale)[0]
+        q = mask_box(m)
+        if q is None:
+            print(f"warning: no text found for --line {spec!r}")
+            continue
+        out.append((m[q[1]:q[1] + q[3], q[0]:q[0] + q[2]], text.strip()))
+    return out
+
+
 def font_mode(a):
     try:
         from PIL import ImageFont
@@ -1210,6 +1252,12 @@ def font_mode(a):
             sub = mask[y0:y1]
             b = mask_box(sub)
             pieces.append((sub[b[1]:b[1] + b[3], b[0]:b[0] + b[2]], t))
+    pieces += more_lines(a, W, H)
+    lost = [ch for ch in TELL if not any(ch in t for _, t in pieces)]
+    if len(pieces) < 3 or lost:
+        print(f"note: {len(pieces)} line(s) compared" + (f", without {' '.join(lost)}" if lost else "") + ": sister faces differ in just these "
+              'letters. Add lines of the same face with --line "AT;BOX;TEXT" (three in all) before anything is built on the answer')
+    mono = equal_advance(pieces)
     # measurements of the reference (first / biggest line)
     m0, t0 = max(pieces, key=lambda p: p[0].shape[1])
     prof_lines = row_lines(m0)
@@ -1229,7 +1277,7 @@ def font_mode(a):
             "ink_w_pct": r3(100 * m0.shape[1] / up / W),
             "width_per_char_rel_h": r3(m0.shape[1] / ref_h / max(1, len(t0))),
             "fill_color": to_hex(np.median(crop[mask_full(mask, bx, crop.shape)], 0)),
-            "upscaled": up, "slant_deg": slant, "serif_cue": cue}
+            "upscaled": up, "lines_compared": len(pieces), "monospaced": mono, "slant_deg": slant, "serif_cue": cue}
     print("reference:", json.dumps(meas))
 
     # downscale big references for speed (keep >= 60 px tall)
@@ -1241,6 +1289,11 @@ def font_mode(a):
     want_upright = a.italic == "no" or abs(slant) < 9.0
     slant_deg = slant if abs(slant) >= 3 else (12.0 if a.italic == "yes" else 0.0)
     cue_note = None
+    if mono:
+        print("the letters stand on an even grid: a monospaced face")
+    if mono and not a.fonts and not a.font_dir:
+        a.fonts, cue_note = MONO_FONTS + "," + SERIF_CONTROLS, "monospaced"
+        meas["candidates_from_cue"] = cue_note
     if not a.fonts and not a.font_dir:
         # serif or sans: the ink cue, settled by a probe render when it is unsure
         sc_ = cue["score"]
@@ -1418,7 +1471,7 @@ def score_font(pieces, load, a, slant=0.0):
 
 def font_sheet(crop, pieces, ranked, path):
     rows = []
-    Wt = 900
+    Wt = 1500                                    # reference | candidate | overlay, one row per line of text
 
     def fit(img, h):
         s = h / img.shape[0]
@@ -1439,16 +1492,14 @@ def font_sheet(crop, pieces, ranked, path):
 
     rows += [label("reference (frame crop)"), pad(fit(cv2.cvtColor(crop, cv2.COLOR_RGB2BGR), 110))]
     for i, r in enumerate(ranked):
-        R, C = r["_show"][0]
-        cand = (np.clip(C, 0, 1) * 255).astype(np.uint8)
-        ov = np.zeros(R.shape + (3,), np.uint8)
-        ov[..., 1] = (np.clip(R, 0, 1) * 255).astype(np.uint8)
-        ov[..., 0] = cand
-        ov[..., 2] = cand
-        both = np.hstack([cv2.cvtColor(cand, cv2.COLOR_GRAY2BGR), np.full((R.shape[0], 6, 3), 60, np.uint8), ov])
+        shown = []
+        for R, C in r["_show"][:4]:
+            ref, cand = ((np.clip(z, 0, 1) * 255).astype(np.uint8) for z in (R, C))
+            ov = np.dstack([cand, ref, cand])
+            bar = np.full((R.shape[0], 10, 3), 60, np.uint8)
+            shown.append(pad(fit(np.hstack([cv2.cvtColor(ref, cv2.COLOR_GRAY2BGR), bar, cv2.cvtColor(cand, cv2.COLOR_GRAY2BGR), bar, ov]), 80)))
         rows += [label(f"{i + 1}. {r['font']} {r['weight']} {r.get('style', '')}  score {r['score']}  F1 {r['f1']}  "
-                       f"track {r['tracking_em']}em  stroke x{r['stroke_ratio']}   [render | overlay]"),
-                 pad(fit(both, 80))]
+                       f"track {r['tracking_em']}em  stroke x{r['stroke_ratio']}   [reference | render | overlay]")] + shown
     cv2.imwrite(str(path), np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 90])
 
 
@@ -1777,6 +1828,9 @@ def typeon_mode(a):
 
 # ================================================================ main
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "patch":
+        import patch_font
+        sys.exit(patch_font.main(sys.argv[2:]))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=["cards", "font", "boxes", "typeon"])
     ap.add_argument("video")
@@ -1795,6 +1849,7 @@ def main():
     ap.add_argument("--at", type=float, help="time of the frame (s)")
     ap.add_argument("--box", help="x,y,w,h fractions of the frame around the text")
     ap.add_argument("--text", help='the words shown, exactly (case matters); "|" = line break')
+    ap.add_argument("--line", action="append", metavar="AT;BOX;TEXT", help="font: one more line of the same face, from another moment; repeat")
     ap.add_argument("--fonts", help=f"candidate Google Fonts families (default: {DEFAULT_FONTS})")
     ap.add_argument("--font-dir", help="use .ttf/.otf files from this folder instead of downloading")
     ap.add_argument("--polarity", default="auto", choices=["auto", "light", "dark"],

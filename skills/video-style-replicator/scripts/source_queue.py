@@ -13,6 +13,11 @@ builders, one headless browser pool for page captures, and a wall-time cap per f
     python source_queue.py cdx     URL [--from Y] [--to Y]          Wayback captures list (status 200)
     python source_queue.py capture URL --out DIR/NAME [--when YYYYMMDD] [--alt URL ...] [--story "words"] [--live-first]
                                    page screenshot NAME.png (1920x1080 @2x) + NAME_full.png; Wayback -> live -> same story elsewhere
+           [--narrow] [--find "phrase" ...] [--scale 2] [--width 1920] [--hide CSS ...] [--limit 45] [--raw]
+                                   --narrow: 470 css px wide at scale 3, for a quote the camera comes close to (a desktop page cuts it off);
+                                   --find: the boxes of each phrase, line by line, in NAME.json (pixels of NAME_full.png).
+                                   A page over 16,000 px high is cut round the phrases and says so ("cut"); --top PX: another part.
+                                   Many pages: `batch` with {"kind": "capture", "url": ..., "out": "DIR/NAME", "narrow": true, "find": [...]}
     python source_queue.py window  SRC --ss S --t T --out CLIP.mp4 [--vf "crop=..,"]   1920x1080 30 fps cut + scdet + strip
     python source_queue.py sheet   SRC --out SHEET.jpg [--n 24 | --times 10,70,130]     contact sheet (remote seeks for big files)
     python source_queue.py batch   REQUESTS.json --cap 600 --report REPORT.json         a whole film's requests, capped
@@ -23,7 +28,8 @@ How it works
   1 h idle). Every later call, from any shell or builder, goes through it. The server holds:
   - lanes: one per host family with its own concurrency + minimum spacing (Commons API 1 at a time, Openverse 1 per 3.5 s
     and a daily cap, archive.org API 2, archive.org downloads 6, Wayback 1 API call/s + 2 page loads, news sites 2 each,
-    ffmpeg $VSR_QUEUE_CPU = 2);
+    ffmpeg that reads over the web $VSR_QUEUE_CPU = 2). A cut or a sheet from a file on disk asks nobody: it has places of its
+    own (lane "local": by processor and memory, up to 8, $VSR_QUEUE_LOCAL sets another number);
   - back-off: a 429 / 503 / "too busy" / "throttled" answer blocks that lane (Retry-After or "available in N seconds" is
     honoured; else 15 s, 30 s, 60 s ... 10 min). The block is stored on disk, so a restart does not hit the host again.
     Searches do not wait on a blocked lane: they go straight to the fallback (Commons full-text -> the matching Commons
@@ -34,14 +40,17 @@ How it works
     7 days, item metadata 30 days, files and captures for good;
   - de-duplication: the same request in flight from two builders is done once, both get the answer;
   - one Chromium with a pool of pages ($VSR_QUEUE_PAGES, default 3) and a hard per-page timeout (Wayback 20 s
-    without JS then 35 s with JS, live 25 s, 150 s of page loads per capture in all; screenshots through CDP, so a page
-    never hangs on its web fonts): a blank / unstyled / walled page counts as a miss and the next route is tried: another
+    without JS, then with JS only when it answered, live 25 s, 45 s of page loads per capture in all (--limit), so a
+    dead archive page never holds the others; empty advert slots and cookie bars are closed (--raw: not); screenshots through CDP, so a page
+    never hangs on its web fonts; before them it waits for style sheets, fonts, pictures and the words of an embed, 10 s at most, and asks
+    once more for a style sheet an archive did not give; what is missing in the end is named: "not_loaded"): a blank / unstyled / walled page counts as a miss and the next route is tried: another
     Wayback timestamp, the live page, then the same story from another outlet (--alt URLs, else news links cited by the
     Wikipedia article of the story's subject whose URL shares >= 2 non-subject words with the story).
   Refused by rule: YouTube, Pexels, Pixabay, Dailymotion. No cookies, proxies or accounts.
   batch: a list of request objects ({"kind": "search", "provider": "commons", "q": "..."}, {"kind": "fetch", "url": ...},
   {"kind": "capture", "url": ..., "story": ...}, {"kind": "window", "src": ..., "ss": .., "t": ..}, ...) all sent at once
   with ONE deadline (--cap seconds, default 600); what is not done by then is reported as missing, with the reason.
+  A request with "out" also gets its file there (a capture: NAME.png, NAME_full.png, NAME.json).
 """
 import argparse
 import asyncio
@@ -65,6 +74,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
+import web_capture  # noqa: E402  (what a page needs before it is photographed; standard library only)
 try:
     import priority  # shared CPU priority helper (below normal, no efficiency-mode throttling)
 except Exception:  # noqa: BLE001
@@ -72,6 +82,7 @@ except Exception:  # noqa: BLE001
 
 PORT = int(os.environ.get("VSR_QUEUE_PORT", "8765"))
 CACHE = Path(os.environ.get("VSR_QUEUE_CACHE") or (Path.home() / ".cache" / "vsr_source_queue"))
+VERSION = 4                              # raised when the server's answers change: an older idle server is replaced
 PAGES = int(os.environ.get("VSR_QUEUE_PAGES", "3"))
 IDLE_EXIT = float(os.environ.get("VSR_QUEUE_IDLE", "3600"))
 API_UA = "vsr-source-queue/1.0 (video research tool; paced, low request rate)"
@@ -91,8 +102,10 @@ LANES = {
     "wayback-page": (2, 1.0, None),      # page loads in the browser
     "wikipedia": (1, 0.3, None),
     "nasa": (1, 0.5, None),
-    "cpu": (int(os.environ.get("VSR_QUEUE_CPU", "2")), 0.0, None),   # ffmpeg cuts / scans here, below normal
+    "cpu": (int(os.environ.get("VSR_QUEUE_CPU", "2")), 0.0, None),   # ffmpeg that reads a window over the web
+    "local": (max(1, int(os.environ.get("VSR_QUEUE_LOCAL") or min(8, max(2, (os.cpu_count() or 4) // 3)))), 0.0, None),   # files on disk
 }
+CUT_GB, KEEP_GB = 0.6, 3.0               # memory of one 1080p cut; what stays free for the others
 SITE_LANE = (2, 1.0, None)               # any other host (news sites, blogs, mixkit, flickr static)
 TTL = {"search": 7 * 86400, "meta": 30 * 86400, "info": 30 * 86400, "cat": 7 * 86400, "wayback": 30 * 86400,
        "cdx": 7 * 86400, "alts": 7 * 86400}
@@ -207,12 +220,26 @@ class Store:
 GROUP = {"commons-search": "wikimedia"}     # a 429 on one blocks the other (same per-IP limit)
 
 
+def free_gb():
+    try:
+        import psutil
+        return psutil.virtual_memory().available / 2 ** 30
+    except ImportError:
+        return None
+
+
+def cut_threads():
+    """CPU threads of one local cut: together the cuts fill the processor once, not eight times"""
+    return max(2, round((os.cpu_count() or 4) * 1.25 / LANES["local"][0]))
+
+
 class Lane:
     def __init__(self, name, conc, spacing, daily, store):
         self.name, self.spacing, self.daily, self.store = name, spacing, daily, store
         self.group = None                          # set by Engine.lane
         self.sem = threading.BoundedSemaphore(conc)
         self.lock = threading.Lock()
+        self.busy = 0
         self.next_t = 0.0
         self.blocked_until, self.why, self.strikes = 0.0, "", 0
         self.stats = {"requests": 0, "throttled": 0, "errors": 0, "bytes": 0, "busy_s": 0.0}
@@ -252,6 +279,25 @@ class Lane:
     def release(self, t0):
         self.stats["busy_s"] += now() - t0
         self.sem.release()
+
+    def acquire_local(self, deadline):
+        """a place for a cut from the disk: free when the processor has one and the memory too (the first one always starts)"""
+        t0 = self.acquire(deadline)
+        while True:
+            with self.lock:
+                gb = free_gb() if self.busy else None
+                if gb is None or gb >= KEEP_GB + CUT_GB:
+                    self.busy += 1
+                    return t0
+            if deadline and now() > deadline:
+                self.sem.release()
+                raise Deadline(f"{self.name}: no memory before the deadline")
+            time.sleep(0.5)
+
+    def release_local(self, t0):
+        with self.lock:
+            self.busy -= 1
+        self.release(t0)
 
     def block(self, secs, why):
         with self.lock:
@@ -315,18 +361,18 @@ class Browser:
         except Exception as e:  # noqa: BLE001
             self.err = f"browser start failed: {e}"
 
-    def shot(self, url, png, full_png, timeout, scale=2, width=1920, height=1080, wait_ms=1200, full_max=9000, js=True):
+    def shot(self, url, png, full_png, timeout, scale=2, width=1920, height=1080, wait_ms=300, js=True, opt=None):
         if not self.ready.wait(120) or self.err:
             raise Failed(self.err or "browser not ready after 120 s")
         fut = asyncio.run_coroutine_threadsafe(
-            self._shot(url, png, full_png, timeout, scale, width, height, wait_ms, full_max, js), self.loop)
+            self._shot(url, png, full_png, timeout, scale, width, height, wait_ms, js, opt or {}), self.loop)
         try:
             return fut.result(timeout + 900)                 # the page timeout is enforced inside; this only waits a free page
         except FutTimeout:
             fut.cancel()
             return {"ok": False, "why": f"hard timeout {timeout} s"}
 
-    async def _shot(self, url, png, full_png, timeout, scale, width, height, wait_ms, full_max, js):
+    async def _shot(self, url, png, full_png, timeout, scale, width, height, wait_ms, js, opt):
         async with self.sem:
             ctx = await self.browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=scale,
                                                  user_agent=WEB_UA, locale="en-US", java_script_enabled=js)
@@ -334,10 +380,11 @@ class Browser:
             page = await ctx.new_page()
             page.set_default_timeout(8000)
             try:
-                return await asyncio.wait_for(self._do(page, url, png, full_png, timeout, wait_ms, full_max), timeout + 6)
+                # the page has `timeout` s to answer; then come up to 10 s for its parts, 12 s for sheets asked again, 15 s for the pictures
+                return await asyncio.wait_for(self._do(page, url, png, full_png, timeout, wait_ms, scale, opt), timeout + 40)
             except asyncio.TimeoutError:
                 try:                                   # rescue: whatever is on screen now (page JS may be stuck)
-                    await asyncio.wait_for(_cdp_shot(page, png, None), 5)
+                    await asyncio.wait_for(_cdp_shot(page, png), 5)
                     usable = not _flat(png)
                 except Exception:  # noqa: BLE001
                     usable = False
@@ -350,16 +397,24 @@ class Browser:
                 except Exception:  # noqa: BLE001
                     pass
 
-    async def _do(self, page, url, png, full_png, timeout, wait_ms, full_max):
-        """soft load: commit -> DOM ready -> load, each bounded; the screenshot is taken at the end whatever still loads"""
+    async def _do(self, page, url, png, full_png, timeout, wait_ms, scale, opt):
+        """commit, DOM ready, then until its style sheets, fonts and pictures are there (each step bounded); the screenshot is taken at
+        the end whatever still loads, and the answer names what is missing"""
+        W = web_capture
         t0 = now()
         left = lambda: timeout - (now() - t0)
+        cdp = await page.context.new_cdp_session(page)              # CDP screenshots: no wait on web fonts
+        parts, do, embed = W.Parts(page, NOISE), W.ahands(page, cdp), bool(W.EMBED.search(url))
         resp = await page.goto(url, wait_until="commit", timeout=max(3000, left() * 0.6 * 1000))
-        for state, cap in (("domcontentloaded", 1e9), ("load", 6), ("networkidle", 3)):
-            try:
-                await page.wait_for_load_state(state, timeout=max(500, min(cap, left() - 9) * 1000))
-            except Exception:  # noqa: BLE001
-                pass
+        status = resp.status if resp else None
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=max(500, left() * 1000))
+        except Exception:  # noqa: BLE001
+            pass
+        good, waited = status is None or status < 400, 0.0
+        if good:
+            waited = await W.afollow(W.settle(parts, embed=embed), do)
+        t1 = now()
         clicked = None
         for frame in [page.main_frame] + [f for f in page.frames if f is not page.main_frame][:4]:
             try:
@@ -371,34 +426,53 @@ class Browser:
                         break
             except Exception:  # noqa: BLE001
                 pass
-            if clicked or left() < 8:
+            if clicked or now() - t1 > 5:
                 break
         try:
             await page.keyboard.press("Escape")
             await page.evaluate("""()=>{for(const s of ['#wm-ipp-base','#wm-ipp','#donato','#wm-ipp-print'])
                                          {const e=document.querySelector(s); if(e) e.remove()}}""")
+            if not opt.get("raw"):
+                await page.evaluate(web_capture.TIDY_JS, opt.get("hide") or [])
         except Exception:  # noqa: BLE001
             pass
-        await page.wait_for_timeout(max(0, min(wait_ms, (left() - 6) * 1000)))
+        missing, put = {}, 0
+        if good:                                                     # the tidy page asks for its late pictures
+            waited += await W.afollow(W.settle(parts, max(2.0, W.SETTLE_S - waited), embed), do)
+            missing, put = await W.afollow(W.complete(parts), do)
+        await page.wait_for_timeout(wait_ms)
         info = await page.evaluate("""()=>{const b=document.body; const t=(b&&b.innerText)||'';
             const ff=b?getComputedStyle(b).fontFamily:''; let css=0;
             for(const s of document.styleSheets){try{css+=s.cssRules.length}catch(e){css+=50}}
             return {title:document.title, text:t.length, head:t.slice(0,3000).toLowerCase(), font:ff, css:css,
                     h:Math.max(document.documentElement.scrollHeight, b?b.scrollHeight:0)}}""")
-        await _cdp_shot(page, png, None)                                  # CDP: no wait on web fonts
-        if full_png and left() > 3:
+        Path(png).write_bytes(await do("shot"))
+        got, y0, whole, cut, why_not = {}, 0, False, None, None
+        try:
+            got = await page.evaluate(web_capture.FIND_JS, opt.get("find") or [])
+        except Exception:  # noqa: BLE001
+            pass
+        if full_png:
             try:
-                await asyncio.wait_for(_cdp_shot(page, full_png, min(info["h"], full_max)), max(2, left() - 1))
-            except Exception:  # noqa: BLE001
-                pass
-        status = resp.status if resp else None
-        flat = _flat(png)
+                boxes = got.get("boxes") or {}
+                y0, tall = W.part_of(info["h"], scale, boxes, int(opt.get("top") or 0))
+                shots = await asyncio.wait_for(W.afollow(W.screens(y0, tall, page.viewport_size["height"]), do), 15)
+                W.join_screens(shots, y0, tall, scale, full_png)
+                whole, cut = True, W.said_cut(info["h"], y0, tall, scale, boxes)
+                if cut:
+                    boxes.update({k: None for k in cut["outside"]})
+            except Exception as e:  # noqa: BLE001
+                y0, why_not = 0, f"no picture of the whole page: {type(e).__name__} {e}"[:160]
+        found = {"boxes": got.get("boxes"), "column": got.get("column"), "pics": got.get("pics"), "y0": y0, "whole": whole}
+        flat = _flat(png, 0.6 if embed else 6.0)            # a post is a small card on a wide white page
         wall = any(w in info["head"] for w in WALL)
-        unstyled = info["css"] < 5 or re.fullmatch(r"\W*(times new roman|times|serif)\W*", (info["font"] or "").lower() or "x") is not None
-        ok = (status is None or status < 400) and not flat and not wall and info["text"] > 150
+        few = info["text"] <= (20 if embed else 150)
+        unstyled = not embed and (info["css"] < 5 or re.fullmatch(r"\W*(times new roman|times|serif)\W*", (info["font"] or "").lower() or "x") is not None)
+        ok = good and not flat and not wall and not few
         return {"ok": ok and not unstyled, "usable": ok, "status": status, "title": info["title"], "text_chars": info["text"],
-                "blank": flat, "wall": wall, "unstyled": unstyled, "consent": clicked, "secs": round(now() - t0, 1),
-                "why": None if ok and not unstyled else ("http %s" % status if status and status >= 400 else
+                "found": found, "blank": flat, "wall": wall, "unstyled": unstyled, "consent": clicked, "secs": round(now() - t0, 1),
+                "not_loaded": missing, "asked_again": put, "cut": cut, "no_full": why_not, "waited": round(waited, 1),
+                "why": None if ok and not unstyled else ("http %s" % status if not good else
                                                          "blank" if flat else "wall" if wall else
                                                          "unstyled" if unstyled else "no text")}
 
@@ -409,28 +483,16 @@ NOISE = re.compile(r"(doubleclick\.net|googlesyndication|googletagmanager|google
                    r"\.mp4(\?|$)|\.m3u8|\.webm(\?|$))", re.I)
 
 
-async def _cdp_shot(page, path, full_h):
-    import base64
-    cdp = await page.context.new_cdp_session(page)
-    try:
-        args = {"format": "png"}
-        if full_h:
-            vw = await page.evaluate("()=>document.documentElement.clientWidth || window.innerWidth")
-            args.update({"captureBeyondViewport": True, "clip": {"x": 0, "y": 0, "width": vw, "height": full_h, "scale": 1}})
-        r = await cdp.send("Page.captureScreenshot", args)
-        Path(path).write_bytes(base64.b64decode(r["data"]))
-    finally:
-        try:
-            await cdp.detach()
-        except Exception:  # noqa: BLE001
-            pass
+async def _cdp_shot(page, path):
+    """what is on screen now, even when the page's own scripts are stuck"""
+    Path(path).write_bytes(await web_capture.ahands(page, await page.context.new_cdp_session(page))("shot"))
 
 
-def _flat(png):
+def _flat(png, least=6.0):
     try:
         from PIL import Image, ImageStat
         im = Image.open(png).convert("L").resize((192, 108))
-        return ImageStat.Stat(im).stddev[0] < 6
+        return ImageStat.Stat(im).stddev[0] < least
     except Exception:  # noqa: BLE001
         return False
 
@@ -476,6 +538,16 @@ class Engine:
         kind = req.get("kind")
         if kind == "capture":                   # one key per page: http/https, :80 and if_/id_ variants of a snapshot
             req["url"] = _norm_wb(req.get("url", ""))
+            req["v"] = VERSION                  # captures of an older version have no boxes and open advert slots
+            if req.pop("narrow", None):
+                req = {"width": web_capture.NARROW[0], "height": web_capture.NARROW[1], "scale": web_capture.NARROW[2], **req}
+            req = {"full": True, "scale": 2, **req}
+        if kind in ("window", "sheet") and not re.match(r"https?://", str(req.get("src"))):
+            try:                                # a file on disk: another file under the same name is another cut
+                st = Path(req["src"]).stat()
+                req["stamp"] = f"{st.st_size}|{st.st_mtime_ns}"
+            except OSError:
+                return {"ok": False, "error": f"no such file: {req.get('src')}"}
         if not hasattr(self, "h_" + str(kind)):
             return {"ok": False, "error": f"unknown kind {kind!r}"}
         key = canon(req)
@@ -806,14 +878,14 @@ class Engine:
             with self.block_lock:
                 if self.browser is None:
                     self.browser = Browser(PAGES)
-        key = canon({k: v for k, v in r.items() if k in ("url", "when", "full", "scale")})
+        key = canon({k: v for k, v in r.items() if k in ("url", "when", "full", "scale", "v", "width", "height", "find", "hide", "raw", "top")})
         png, full = self.store.file("cap|" + key, ".png"), self.store.file("capfull|" + key, ".png")
         m = WB.match(url)
         orig, snap_ts = (m.group(2), m.group(1)) if m else (url, None)
-        order = r.get("order") or (["live", "wayback", "alt"] if r.get("live_first") else ["wayback", "live", "alt"])
+        order = r.get("order") or (["live"] if web_capture.EMBED.search(url) else ["live", "wayback", "alt"] if r.get("live_first") else ["wayback", "live", "alt"])
         tries, best = [], None
         t_wb, t_live = float(r.get("timeout_wayback", 35)), float(r.get("timeout_live", 25))
-        budget = float(r.get("budget", 150))                         # page-load seconds for the whole chain
+        budget = float(r.get("budget", 45))                          # page-load seconds for the whole chain
         spent = [0.0]
 
         def attempt(u, route, lane, tmo, js=True):
@@ -828,7 +900,8 @@ class Engine:
             ts = now()
             try:
                 res = self.browser.shot(u, str(png), str(full) if r.get("full", True) else None, tmo,
-                                        scale=float(r.get("scale", 2)), js=js)
+                                        scale=float(r.get("scale", 2)), js=js, width=int(r.get("width", 1920)),
+                                        height=int(r.get("height", 1080)), opt=r)
             finally:
                 ln.release(t0)
                 spent[0] += now() - ts
@@ -848,25 +921,57 @@ class Engine:
                 best = dict(res, path=str(keep), full=str(full) + ".best.png" if full.exists() else None)
             return None
 
+        def ask(req, secs):
+            """a lookup that may not eat the page's own time"""
+            try:
+                return self.sub(req, min(dl or 1e12, now() + secs)).get("result")
+            except Deadline:
+                return None
+
+        def finish(res, one, whole):
+            """close the empty bands, give the boxes in pixels of the picture they belong to"""
+            f, sc = res.get("found") or {}, float(r.get("scale", 2))
+            big = whole if whole and f.get("whole") and Path(whole).exists() else None
+            row, y0 = None, f.get("y0", 0) if big else 0
+            if big and not r.get("raw") and not web_capture.EMBED.search(r["url"]):      # (an embed is one small card on an empty page: all of it stays)
+                try:
+                    row = web_capture.close_gaps(big, sc, [(a - y0, b - y0) for a, b in f.get("pics") or []])
+                    if row and not y0:                                # the first screen of the tidy page
+                        from PIL import Image
+                        with Image.open(big) as im:
+                            im.crop((0, 0, im.width, min(im.height, int(r.get("height", 1080) * sc)))).save(one, format="PNG", compress_level=3)
+                except Exception as e:  # noqa: BLE001
+                    log(f"close_gaps: {e}")
+            boxes = web_capture.boxes_px(f.get("boxes") or {}, sc, y0, row)
+            return {"scale": sc, "boxes_in": "full" if big else "path", "boxes": boxes, "missing": [k for k, v in boxes.items() if not v],
+                    "column": {k: [round(x * sc) for x in v] for k, v in (f.get("column") or {}).items()}}
+
         def done(res):
-            return {"path": str(png), "full": str(full) if full.exists() else None, "route": res["route"],
+            return {**finish(res, str(png), str(full) if r.get("full", True) else None),
+                    "path": str(png), "full": str(full) if full.exists() else None, "route": res["route"],
                     "used_url": res["url"], "title": res.get("title"), "status": res.get("status"),
-                    "consent": res.get("consent"), "tries": tries}
+                    "consent": res.get("consent"), "tries": tries, **more(res)}
+
+        def more(res):
+            """what is not in the picture, for the one who uses it"""
+            return {k: res[k] for k in ("not_loaded", "asked_again", "cut", "no_full") if res.get(k)}
 
         for route in order:
             try:
                 if route == "wayback":
                     stamps = [snap_ts] if snap_ts else []
                     if not stamps:
-                        w = self.sub({"kind": "wayback", "url": orig, "when": r.get("when")}, dl)
-                        s = (w.get("result") or {}).get("snapshot")
-                        if s:
-                            stamps.append(WB.match(s).group(1))
+                        w = ask({"kind": "wayback", "url": orig, "when": r.get("when")}, 12)
+                        if w is None:                                 # the lookup is slow: the archive itself goes to the closest date
+                            stamps.append(str(r.get("when") or time.strftime("%Y")))
+                        elif w.get("snapshot"):
+                            stamps.append(WB.match(w["snapshot"]).group(1))
                     tried = 0
                     for k in range(2):
+                        if k and budget - spent[0] < 45:                     # keep the rest for the live page
+                            break
                         if k == len(stamps) and stamps:                      # first one(s) failed: other captures
-                            c = self.sub({"kind": "cdx", "url": orig, "limit": 40}, dl)
-                            caps = [x["timestamp"] for x in (c.get("result") or {}).get("captures", [])]
+                            caps = [x["timestamp"] for x in (ask({"kind": "cdx", "url": orig, "limit": 40}, 12) or {}).get("captures", [])]
                             target = int((r.get("when") or stamps[0])[:8].ljust(8, "0"))
                             caps = sorted((x for x in caps if x not in stamps), key=lambda x: abs(int(x[:8]) - target))
                             stamps += caps[:2]
@@ -878,8 +983,9 @@ class Engine:
                         res = attempt(wu, "wayback", "wayback-page", 20, js=False)
                         if res:
                             return done(res)
-                        if "unstyled" not in str(tries[-1].get("why")):
-                            res = attempt(wu, "wayback", "wayback-page", t_wb)
+                        why = str(tries[-1].get("why"))
+                        if "unstyled" not in why and "timeout" not in why.lower():      # it answered: its scripts may bring the text
+                            res = attempt(wu, "wayback", "wayback-page", max(12, min(t_wb, budget - spent[0] - 18)))
                             if res:
                                 return done(res)
                         tried += 1
@@ -896,8 +1002,7 @@ class Engine:
                         res = attempt(au, "alt", lane_of(au), t_live)
                         if res:
                             return done(res)
-                        w = self.sub({"kind": "wayback", "url": au}, dl)
-                        s = (w.get("result") or {}).get("snapshot")
+                        s = (ask({"kind": "wayback", "url": au}, 12) or {}).get("snapshot")
                         if s:
                             res = attempt(re.sub(r"/web/(\d+)/", r"/web/\1if_/", s), "alt-wayback", "wayback-page", t_wb)
                             if res:
@@ -907,8 +1012,8 @@ class Engine:
             except Deadline:
                 break
         if best:
-            return {"path": best["path"], "full": best.get("full"), "route": best["route"] + " (unstyled)",
-                    "used_url": best["url"], "title": best.get("title"), "tries": tries, "warning": "unstyled page"}
+            return {**finish(best, best["path"], best.get("full")), "path": best["path"], "full": best.get("full"), "route": best["route"] + " (unstyled)",
+                    "used_url": best["url"], "title": best.get("title"), "tries": tries, "warning": "unstyled page", **more(best)}
         raise Failed("no usable capture: " + "; ".join(f"{t['route']}:{t.get('why')}" for t in tries))
 
     def h_alts(self, r, dl):
@@ -954,7 +1059,7 @@ class Engine:
     # ---- footage windows: cut + vet (scdet + strip), on the cpu lane at low priority
     def h_window(self, r, dl):
         src, ss, t = r["src"], float(r["ss"]), float(r["t"])
-        key = canon({k: r.get(k) for k in ("src", "ss", "t", "vf")})
+        key = canon({k: r.get(k) for k in ("src", "ss", "t", "vf", "stamp")})
         out, strip = self.store.file("win|" + key, ".mp4"), self.store.file("winstrip|" + key, ".jpg")
         local = src
         if re.match(r"https?://", src):
@@ -977,28 +1082,30 @@ class Engine:
                     local = src
                 finally:
                     ln_.release(t1)
-        ln = self.lane("cpu")
-        t0 = ln.acquire(dl)
+        web = local.startswith("http")
+        ln = self.lane("cpu" if web else "local")
+        t0 = ln.acquire(dl) if web else ln.acquire_local(dl)
         try:
-            vf = (r.get("vf") or "") + "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30"
-            net = ["-reconnect", "1", "-reconnect_streamed", "1", "-rw_timeout", "30000000"] if local.startswith("http") else []
-            _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{ss}", "-t", f"{t}"] + net + ["-i", local, "-an", "-vf", vf,
-                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p", str(out)], dl)
-            cuts = []
-            if r.get("vet", True):
-                p = _run(["ffmpeg", "-nostdin", "-v", "info", "-i", str(out), "-vf", "scdet=threshold=10,metadata=print:file=-",
-                          "-an", "-f", "null", "-"], dl)
+            vf = ",".join(x for x in ((r.get("vf") or "").strip(" ,"), "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,setsar=1") if x)
+            net = ["-reconnect", "1", "-reconnect_streamed", "1", "-rw_timeout", "30000000"] if web else []
+            thr = [] if web else ["-threads", str(cut_threads())]
+            enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p", *thr, str(out)]
+            cuts, vet = [], bool(r.get("vet", True))
+            head = ["ffmpeg", "-nostdin", "-v", "error", "-y", *thr, "-ss", f"{ss}", "-t", f"{t}"] + net + ["-i", local, "-an"]
+            if vet:                                 # one reading of the source for the cut, its hard cuts and its strip
+                p = _run(head + ["-filter_complex", f"[0:v:0]{vf},split=3[a][b][c];[b]scdet=threshold=10,metadata=print:file=-[s];[c]fps=2,scale=320:-1,tile=6x1[t]",
+                                 "-map", "[a]", *enc, "-map", "[s]", "-f", "null", "-", "-map", "[t]", "-frames:v", "1", str(strip)], dl)
                 cuts = [float(x) for x in re.findall(r"lavfi\.scd\.time=([\d.]+)", p.stdout + p.stderr)]
-                _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(out), "-vf", "fps=2,scale=320:-1,tile=6x1",
-                      "-frames:v", "1", str(strip)], dl)
+            else:
+                _run(head + ["-vf", vf, *enc], dl)
         finally:
-            ln.release(t0)
+            ln.release(t0) if web else ln.release_local(t0)
         return {"path": str(out), "strip": str(strip) if strip.exists() else None, "cuts": cuts,
                 "clean": not [c for c in cuts if 0.04 < c < t - 0.04]}
 
     def h_sheet(self, r, dl):
         src = r["src"]
-        key = canon({k: r.get(k) for k in ("src", "n", "times")})
+        key = canon({k: r.get(k) for k in ("src", "n", "times", "stamp")})
         out = self.store.file("sheet|" + key, ".jpg")
         times = r.get("times")
         local = src
@@ -1035,8 +1142,8 @@ class Engine:
         if remote and not times:
             local = self.h_fetch({"url": src}, dl)["path"]
             remote = False
-        ln = self.lane("archive-dl" if remote and lane_of(src) == "archive-dl" else "cpu")
-        t0 = ln.acquire(dl)
+        ln = self.lane("local" if not remote else "archive-dl" if lane_of(src) == "archive-dl" else "cpu")
+        t0 = ln.acquire(dl) if remote else ln.acquire_local(dl)
         try:
             if times:
                 tmp = Path(str(out) + "_f")
@@ -1055,11 +1162,11 @@ class Engine:
                 _run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", local, "-vf",
                       f"fps={n / max(d, 1):.5f},scale=320:-1,tile=8x{(n + 7) // 8}", "-frames:v", "1", str(out)], dl)
         finally:
-            ln.release(t0)
+            ln.release(t0) if remote else ln.release_local(t0)
         return {"path": str(out)}
 
     def status(self):
-        return {"pid": os.getpid(), "port": PORT, "cache": str(CACHE), "inflight": len(self.inflight), "counts": self.counts,
+        return {"pid": os.getpid(), "version": VERSION, "port": PORT, "cache": str(CACHE), "inflight": len(self.inflight), "counts": self.counts,
                 "lanes": {n: dict(l.stats, blocked_s=round(max(0, l.blocked_until - now())), why=l.why)
                           for n, l in sorted(self.lanes.items())}}
 
@@ -1144,9 +1251,19 @@ def serve(_a=None):
     global ENGINE
     CACHE.mkdir(parents=True, exist_ok=True)
     if priority:
-        priority.apply("below")
+        priority.apply("below")                 # for its children: ffmpeg, the browser
+        if os.name == "nt":                     # the server itself only waits and copies: below normal it starves on a busy machine and
+            import ctypes                       # every builder with it (its start took over two minutes, the callers gave up after 15 s)
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = ctypes.c_void_p
+            k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x20)
     ENGINE = Engine(CACHE)
-    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"      # on Windows that would let two servers share the port
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError as e:
+        log(f"port {PORT} is taken, another server runs: {e}")
+        return 0
     httpd.daemon_threads = True
     (CACHE / "server.json").write_text(json.dumps({"pid": os.getpid(), "port": PORT, "started": now()}), encoding="utf-8")
     log(f"server up pid {os.getpid()} port {PORT}")
@@ -1169,27 +1286,42 @@ def _get(path, timeout=2):
 
 def ensure_server():
     try:
-        return _get("/status")
+        st = _get("/status")
+        if st.get("version", 0) >= VERSION:
+            return st
+        if st.get("inflight"):                    # an older copy of this skill is at work: let it finish
+            print("source_queue: an older server is busy; new capture options wait for `source_queue.py stop`", file=sys.stderr)
+            return st
+        _get("/stop")
+        time.sleep(1.5)
     except Exception:  # noqa: BLE001
         pass
     CACHE.mkdir(parents=True, exist_ok=True)
-    flags = 0
-    if os.name == "nt":
-        flags = 0x00000008 | 0x00000200 | 0x08000000 | 0x00004000   # detached, new group, no window, below normal
-    logf = open(CACHE / "server.out", "a")
-    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "serve"], stdout=logf, stderr=logf,
-                     stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True,
-                     start_new_session=(os.name != "nt"))
-    for _ in range(60):
+    lock = CACHE / f"starting_{PORT}"           # several builders call at once: one starts the server, the others wait for it
+    mine = not lock.exists() or now() - lock.stat().st_mtime > 100
+    if mine:
+        lock.write_text(str(os.getpid()), encoding="utf-8")
+        flags = 0x00000008 | 0x00000200 | 0x08000000 | 0x00000020 if os.name == "nt" else 0     # detached, new group, no window, normal
+        logf = open(CACHE / "server.out", "a")
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "serve"], stdout=logf, stderr=logf,
+                         stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True,
+                         start_new_session=(os.name != "nt"))
+    t_end = now() + 90                          # a busy machine needs its time to load Python
+    while now() < t_end:
         time.sleep(0.25)
         try:
-            return _get("/status")
+            st = _get("/status")
+            if mine:
+                lock.unlink(missing_ok=True)
+            return st
         except Exception:  # noqa: BLE001
             continue
     raise SystemExit("source_queue: could not start the server (see %s)" % (CACHE / "server.out"))
 
 
 def call(req, deadline=None):
+    if req.get("kind") in ("window", "sheet") and Path(str(req.get("src"))).exists():
+        req = dict(req, src=str(Path(req["src"]).resolve()))      # the server stands in another folder
     data = json.dumps({"req": req, "deadline": deadline}).encode("utf-8")
     for k in range(2):
         try:
@@ -1221,6 +1353,25 @@ def copy_out(res, out, names=(("path", ""),)):
     return res
 
 
+def save_capture(res, out):
+    """NAME.png, NAME_full.png and NAME.json (the boxes); a name given with .png does not get it twice"""
+    out = re.sub(r"\.(png|jpe?g|webp)$", "", str(out), flags=re.I)
+    copy_out(res, out, (("path", ".png"), ("full", "_full.png")))
+    if res.get("ok"):
+        r = res["result"]
+        big = r.get("out_full") if r.get("boxes_in") == "full" else r.get("out_path")
+        info = {"page": r.get("used_url"), "title": r.get("title"), "file": Path(big or r.get("out_path") or out).name,
+                **{k: r.get(k) for k in ("scale", "boxes", "column", "missing")}, **{k: r[k] for k in ("not_loaded", "cut") if r.get(k)}}
+        Path(out + ".json").write_text(json.dumps(info, indent=1, ensure_ascii=False), encoding="utf-8")
+        r["out_boxes"] = out + ".json"
+        name = Path(out).name
+        web_capture.say_missing({k: v for k, v in (r.get("not_loaded") or {}).items()})
+        for k in ("cut", "no_full", "warning"):
+            if r.get(k):
+                print(f"  {name}: {'CUT: ' + r[k]['why'] if k == 'cut' else r[k]}", file=sys.stderr)
+    return res
+
+
 # ------------------------------------------------------------------------------------------------ batch (film cap)
 def batch(a):
     reqs = json.loads(Path(a.requests).read_text(encoding="utf-8"))
@@ -1238,6 +1389,8 @@ def batch(a):
         q = {k: v for k, v in r.items() if k not in ("sec", "t0", "note")}
         try:
             res = call(q, deadline)
+            if r.get("out"):
+                res = save_capture(res, r["out"]) if r["kind"] == "capture" else copy_out(res, r["out"])
         except Exception as e:  # noqa: BLE001
             res = {"ok": False, "error": f"client: {e}"}
         out[i], done_t[i] = res, now()
@@ -1305,7 +1458,13 @@ def main(argv=None):
     s = sp.add_parser("cdx"); s.add_argument("url"); s.add_argument("--from", dest="frm"); s.add_argument("--to"); s.add_argument("--limit", type=int, default=25)
     s = sp.add_parser("capture"); s.add_argument("url"); s.add_argument("--out", required=True); s.add_argument("--when")
     s.add_argument("--alt", action="append", default=[]); s.add_argument("--story", default=""); s.add_argument("--live-first", action="store_true")
-    s.add_argument("--no-full", action="store_true"); s.add_argument("--scale", type=float, default=2)
+    s.add_argument("--no-full", action="store_true"); s.add_argument("--scale", type=float, help="default 2, 3 with --narrow")
+    s.add_argument("--narrow", action="store_true", help="470 css px wide, scale 3: for a quote the camera comes close to")
+    s.add_argument("--find", action="append", metavar="PHRASE", help="give the boxes of this phrase, line by line; repeat")
+    s.add_argument("--width", type=int); s.add_argument("--height", type=int); s.add_argument("--hide", action="append", metavar="CSS")
+    s.add_argument("--limit", type=float, default=45, help="seconds of page loads for this page, all routes together")
+    s.add_argument("--raw", action="store_true", help="leave cookie bars and empty advert slots as they are")
+    s.add_argument("--top", type=int, help="the css row the picture of the whole page starts at (it has 16,000 px at most)")
     s = sp.add_parser("window"); s.add_argument("src"); s.add_argument("--ss", type=float, required=True); s.add_argument("--t", type=float, required=True)
     s.add_argument("--out", required=True); s.add_argument("--vf", default=""); s.add_argument("--remote", action="store_true"); s.add_argument("--no-vet", action="store_true")
     s = sp.add_parser("sheet"); s.add_argument("src"); s.add_argument("--out", required=True); s.add_argument("--n", type=int, default=24); s.add_argument("--times")
@@ -1348,10 +1507,10 @@ def main(argv=None):
     elif a.cmd == "cdx":
         res = call({"kind": "cdx", "url": a.url, "from": a.frm, "to": a.to, "limit": a.limit})
     elif a.cmd == "capture":
-        req = {"kind": "capture", "url": a.url, "when": a.when, "alts": a.alt, "story": a.story, "full": not a.no_full, "scale": a.scale}
-        if a.live_first:
-            req["live_first"] = True
-        res = copy_out(call(req), a.out, (("path", ".png"), ("full", "_full.png")))
+        req = {"kind": "capture", "url": a.url, "when": a.when, "alts": a.alt, "story": a.story, "full": not a.no_full, "budget": a.limit}
+        req.update({k: v for k, v in (("live_first", a.live_first), ("narrow", a.narrow), ("find", a.find), ("width", a.width), ("height", a.height),
+                                      ("hide", a.hide), ("raw", a.raw), ("top", a.top), ("scale", a.scale)) if v})
+        res = save_capture(call(req), a.out)
     elif a.cmd == "window":
         res = copy_out(call({"kind": "window", "src": a.src, "ss": a.ss, "t": a.t, "vf": a.vf, "remote": a.remote, "vet": not a.no_vet}),
                        a.out, (("path", ""),))

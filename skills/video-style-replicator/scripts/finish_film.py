@@ -65,7 +65,7 @@ def size_of(f):
 
 def has_nvenc():
     """a real test encode: the encoder can be listed by ffmpeg and still fail (no card, old driver, no free session)"""
-    r = sh(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=640x360:r=30:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"])
+    r = sh(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=640x360:r=30:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"])
     return r.returncode == 0
 
 
@@ -153,7 +153,7 @@ def main():
              else ["-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-threads", str(a.threads)])
     enc = [*codec, "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
            "-color_range", "tv", "-r", f"{fps:g}"]
-    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, *extra_in]
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, *extra_in]
     if a.audio:
         audio_sources=recorded_audio.verify(a.audio)
         cmd += ["-i", a.audio]

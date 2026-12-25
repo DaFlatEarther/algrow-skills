@@ -18,10 +18,17 @@ Reads REAP_DIR/analysis/<video>_<k>/analysis.json + keyframes (from analyze.py) 
 4. Colours: the accent colours of the graphic shots (chroma > 30) present in enough videos, and the usual background.
 
 Writes style_report.json and REPORT.md in REAP_DIR.
+
+Without a graphics card, and with an inventory (analyze.py channel inventory) already there, the picture model and the OCR
+are skipped: the inventory has grouped the same looks and you label those. The report then holds the pace, the camera and the
+colours only, in seconds. `channel devices --force` runs everything.
 """
 import json
 import math
+import os
+import shutil
 import sys
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -115,36 +122,115 @@ def _key(path):
     return f"{path}|{int(Path(path).stat().st_mtime)}"
 
 
-def siglip(paths, texts, cache=None):
-    """(image embeddings, logits vs texts); image embeddings are cached per keyframe file between runs"""
+def device():
+    """where the picture model runs: "cuda" (NVIDIA), "mps" (Mac), else "cpu" """
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    mps = getattr(torch.backends, "mps", None)
+    return "mps" if mps and mps.is_available() else "cpu"
+
+
+def _model():
     import subject_check
-    import torch
-    from PIL import Image
     m = subject_check._load()
     if m is None:
         sys.exit("style_devices needs torch + transformers (pip install torch transformers)")
-    proc = subject_check._M["p"]
+    return m, subject_check._M["p"]
+
+
+def embed_pictures(batches, dev=None):
+    """unit SigLIP embeddings (numpy) of each batch of PIL pictures, on the graphics card when there is one. The model goes back
+    to the processor at the end: the other checks of the skill use it there"""
+    import torch
+    m, proc = _model()
+    dev = dev or device()
+    try:
+        m.to(dev)
+        for ims in batches:
+            x = proc(images=ims, return_tensors="pt")
+            with torch.no_grad():
+                try:
+                    I = _feat(m.get_image_features(**{k: v.to(dev) for k, v in x.items()}))
+                except RuntimeError as e:                     # the card is full (a render runs on it): the processor goes on
+                    if dev == "cpu":
+                        raise
+                    print(f"  {dev}: {str(e).splitlines()[0][:80]}: the processor goes on", flush=True)
+                    dev = "cpu"
+                    m.to(dev)
+                    I = _feat(m.get_image_features(**x))
+            yield (I / I.norm(dim=-1, keepdim=True)).float().cpu().numpy()
+    finally:
+        m.to("cpu")
+
+
+def _save_cache(cache, known):
+    tmp = Path(f"{cache}.{os.getpid()}.tmp.npz")
+    np.savez(tmp, paths=np.array(list(known)), embs=np.stack(list(known.values())))
+    tmp.replace(cache)
+
+
+def pictures(paths, cache=None, seconds=None, least=200):
+    """{path: embedding}. Each picture is read once; the cache is saved every 200 pictures, so a run that was stopped goes on
+    where it was. seconds: no new batch after that long (but `least` pictures at least), in the order given"""
+    from PIL import Image
     known = {}
     if cache and Path(cache).exists():
-        z = np.load(cache, allow_pickle=True)
-        known = dict(zip(z["paths"].tolist(), z["embs"]))
+        try:
+            with np.load(cache, allow_pickle=True) as z:      # closed again: Windows cannot replace an open file
+                known = dict(zip(z["paths"].tolist(), z["embs"]))
+        except (OSError, ValueError, KeyError):
+            pass
+    paths = list(dict.fromkeys(paths))
     todo = [p for p in paths if _key(p) not in known]
-    with torch.no_grad():
-        ti = proc(text=texts, padding="max_length", return_tensors="pt")
-        T = _feat(m.get_text_features(**ti))
-        T = (T / T.norm(dim=-1, keepdim=True)).numpy()
-        for i in range(0, len(todo), 16):
-            ims = [Image.open(p).convert("RGB") for p in todo[i:i + 16]]
-            I = _feat(m.get_image_features(**proc(images=ims, return_tensors="pt")))
-            I = (I / I.norm(dim=-1, keepdim=True)).numpy()
-            known.update(zip([_key(p) for p in todo[i:i + 16]], I))
-            print(f"  siglip {min(i + 16, len(todo))}/{len(todo)}", end="\r")
-        scale, bias = float(m.logit_scale.exp()), float(m.logit_bias)
     if todo:
-        print()
-        if cache:
-            np.savez(cache, paths=np.array(list(known)), embs=np.stack(list(known.values())))
-    E = np.stack([known[_key(p)] for p in paths])
+        dev, t0, said, n = device(), time.time(), 0, 0
+        if dev == "cpu" and shutil.which("nvidia-smi"):
+            print("  note: there is an NVIDIA card here, but the installed torch only knows the processor (much slower for this "
+                  "step). The CUDA build of torch: https://pytorch.org/get-started/locally/", flush=True)
+        print(f"  picture model: {len(todo)} pictures on {'the processor' if dev == 'cpu' else dev}"
+              + (f", {seconds:.0f} s at most" if seconds else ""), flush=True)
+        size = 16 if dev == "cpu" else 64
+        parts = [todo[i:i + size] for i in range(0, len(todo), size)]
+
+        def load():
+            nonlocal t0
+            for k, part in enumerate(parts):
+                if k == 1:
+                    t0 = time.time()                          # the first batch waits for the model
+                if seconds and n >= least and time.time() - t0 > seconds:
+                    return
+                yield [Image.open(p).convert("RGB") for p in part]
+        for part, I in zip(parts, embed_pictures(load(), dev)):
+            known.update(zip([_key(p) for p in part], I))
+            n += len(part)
+            if n - said >= 200 or n == len(todo):
+                said, el = n, time.time() - t0
+                if cache:
+                    _save_cache(cache, known)
+                print(f"  picture model: {n}/{len(todo)}, {el:.0f} s", flush=True)
+        if cache and n != said:
+            _save_cache(cache, known)
+    return {p: known[_key(p)] for p in paths if _key(p) in known}
+
+
+def text_side(texts):
+    """(unit text embeddings, scale, bias) of the same model"""
+    import torch
+    m, proc = _model()
+    with torch.no_grad():
+        T = _feat(m.get_text_features(**proc(text=texts, padding="max_length", return_tensors="pt")))
+        return (T / T.norm(dim=-1, keepdim=True)).numpy(), float(m.logit_scale.exp()), float(m.logit_bias)
+
+
+def siglip(paths, texts, cache=None):
+    """(image embeddings, logits vs texts); image embeddings are cached per keyframe file between runs"""
+    known = pictures(paths, cache)
+    T, scale, bias = text_side(texts)
+    E = np.stack([known[p] for p in paths])
     return E, E @ T.T * scale + bias
 
 
@@ -318,7 +404,7 @@ def text_devices(shots, nvid, req, outdir, reap):
     ocr = RapidOCR()
     cpath = reap / "_ocr_cache.json"
     cache = json.loads(cpath.read_text(encoding="utf-8")) if cpath.exists() else {}
-    hits = []
+    hits, new = [], 0
     for n, s in enumerate(shots):
         ck = _key(s["kf"])
         if ck not in cache:
@@ -330,7 +416,10 @@ def text_devices(shots, nvid, req, outdir, reap):
                 xs, ys = [p[0] for p in box], [p[1] for p in box]
                 found.append([min(xs) / W, min(ys) / H, max(xs) / W, max(ys) / H, txt, float(conf)])
             cache[ck] = found
-            print(f"  ocr {n + 1}/{len(shots)}", end="\r")
+            new += 1
+            if new % 50 == 0:
+                cpath.write_text(json.dumps(cache), encoding="utf-8")
+                print(f"  ocr {n + 1}/{len(shots)}", flush=True)
         bs = [h for h in cache[ck] if h[5] >= 0.6 and len(h[4].strip()) >= 2 and h[3] - h[1] >= TEXT_MIN_H]
         if not bs:
             continue
@@ -339,7 +428,6 @@ def text_devices(shots, nvid, req, outdir, reap):
             if h[:4] in still:
                 hits.append({"s": s, "box": tuple(h[:4]), "text": h[4]})
     cpath.write_text(json.dumps(cache), encoding="utf-8")
-    print()
     # group by place: a 3x3 grid cell of the box centre + its height class
     groups = defaultdict(list)
     for h in hits:
@@ -370,8 +458,16 @@ def text_devices(shots, nvid, req, outdir, reap):
 
 
 # ---------------------------------------------------------------- main
-def run(reap):
+def by_pixels(shots):
+    """without the picture model: a graphic is a frame of flat colour areas with sharp edges. Good enough for the colours only"""
+    for s in shots:
+        flat, edges = pixel_feats(cv2.imread(s["kf"]))
+        s.update(kind="graphic" if flat >= 0.45 and edges >= 0.03 else "footage", flat=round(flat, 3), edges=round(edges, 4), graphic_kind=None)
+
+
+def run(reap, force=False):
     reap = Path(reap)
+    light = not force and device() == "cpu" and (reap / "inventory" / "inventory.json").exists()
     shots, wins = load(reap)
     CACHE["path"] = str(reap / "_siglip_cache.npz")
     if not shots:
@@ -380,7 +476,12 @@ def run(reap):
     nvid, req = len(vids), need(len({s["video"] for s in shots}))
     studied_min = sum(w["len"] for w in wins.values()) / 60
     print(f"{len(shots)} shots from {nvid} videos ({studied_min:.1f} min); a device must repeat in {req} videos")
-    classify(shots)
+    if light:
+        print("devices: SKIPPED the picture model and the OCR (no graphics card, and the inventory has grouped the same looks: label "
+              "those groups). Pace, camera and colours are measured. `channel devices --force` runs all of it.", flush=True)
+        by_pixels(shots)
+    else:
+        classify(shots)
     outdir = reap / "devices"
     outdir.mkdir(exist_ok=True)
     for f in outdir.glob("*.jpg"):
@@ -409,7 +510,11 @@ def run(reap):
     # graphic devices
     gs = [s for s in shots if s["kind"] == "graphic"]
     devs = []
-    if gs:
+    if light:
+        mix, pace["median_by_kind_s"] = {}, {}
+        moves = Counter(s.get("move", "?") for s in shots)
+        footage_moves = {k: round(v / len(shots), 3) for k, v in moves.most_common()}
+    elif gs:
         X = np.stack([s["_emb"] for s in gs])          # SigLIP alone groups better than with the colour layout
         X /= np.linalg.norm(X, axis=1, keepdims=True)
         cl = sorted(avg_linkage(X, CLUSTER_DIST), key=len, reverse=True)
@@ -446,9 +551,10 @@ def run(reap):
             montage(rest[:12], outdir / "one_offs.jpg", f"graphic shots that do not repeat across videos ({len(rest)})")
 
     footage = [s for s in shots if s["kind"] in ("footage", "talking_head")]
-    print("  text on footage (OCR)")
-    texts = text_devices(footage, nvid, req, outdir, reap)
-    print("  colours")
+    if not light:
+        print("  text on footage (OCR)", flush=True)
+    texts = [] if light else text_devices(footage, nvid, req, outdir, reap)
+    print("  colours", flush=True)
     col = colours(gs, nvid, req) if gs else {}
 
     for k in ("talking_head", "drawn", "black"):
@@ -459,6 +565,7 @@ def run(reap):
 
     rep = {"videos": vids, "studied_min": round(studied_min, 1), "need_videos": req, "pace": pace, "mix": mix,
            "footage_moves": footage_moves, "graphic_devices": devs, "text_devices": texts, "colours": col,
+           **({"skipped": "picture model and OCR: no graphics card, the inventory holds the looks"} if light else {}),
            "shots": [{k: v for k, v in s.items() if not k.startswith("_")} for s in shots]}
     (reap / "style_report.json").write_text(json.dumps(rep, indent=1, ensure_ascii=False), encoding="utf-8")
     write_md(reap, rep)
@@ -469,6 +576,7 @@ def write_md(reap, r):
     p = r["pace"]
     L = [f"# Style report ({len(r['videos'])} videos, {r['studied_min']} min studied)", "",
          "Numbers are measured on the windows; every device below must be checked on its montage before it goes in STYLE.md.",
+         *(["", "NOT measured here (no graphics card): shot kinds, graphic devices, text on footage. Take them from the inventory."] if r.get("skipped") else []),
          "", "## Pace",
          f"- median shot {p['median_shot_s']} s (p10 {p['p10_s']} / p90 {p['p90_s']}), {p['cuts_per_min']} cuts/min",
          f"- hook (first minute): median shot {p['hook_median_shot_s']} s",
@@ -498,4 +606,4 @@ def write_md(reap, r):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    run(sys.argv[1])
+    run(sys.argv[1], "--force" in sys.argv)

@@ -85,7 +85,7 @@ def find_shapes(img):
     """the GPU-filter glitch: a region of ONE exact grey level (no grain), not touching the frame edge, over lit
     footage. Real footage always has texture, so its pixels spread over many levels; a glitch slab does not.
     Hard rule (blocker): a flat dark slab of level 4-14, >= 5 % of the frame and wide, or any flat dark region >= 8 %,
-    with the surroundings at least 45 bright."""
+    with the surroundings at least 45 bright, right outside its box as well."""
     h, w, _ = img.shape
     f = img.astype(np.float32)
     lum = np.rint(0.299 * f[..., 0] + 0.587 * f[..., 1] + 0.114 * f[..., 2])
@@ -105,7 +105,11 @@ def find_shapes(img):
             rm = float(lum[ring].mean()) if ring.any() else 0.0
             ar = area / float(h * w)
             fill = area / float((x1 - x0) * (y1 - y0))
-            if rm >= 45 and fill >= 0.35 and ((4 <= lvl <= 14 and ar >= 0.05 and (x1 - x0) >= 0.25 * w) or (lvl >= 4 and ar >= 0.08)):   # level 0-3 = crushed black in real footage (black clothes)
+            # the picture right outside the box has to be lit too: white words inside a dark ground's own box are no lit surroundings
+            o = max(6, h // 45)
+            Y0, Y1, X0, X1 = max(0, y0 - o), min(h, y1 + o), max(0, x0 - o), min(w, x1 + o)
+            rim = np.concatenate([lum[Y0:y0, X0:X1].ravel(), lum[y1:Y1, X0:X1].ravel(), lum[y0:y1, X0:x0].ravel(), lum[y0:y1, x1:X1].ravel()])
+            if rm >= 45 and fill >= 0.35 and rim.size and np.median(rim) >= 45 and ((4 <= lvl <= 14 and ar >= 0.05 and (x1 - x0) >= 0.25 * w) or (lvl >= 4 and ar >= 0.08)):   # level 0-3 = crushed black in real footage (black clothes)
                 kind = "box" if fill > 0.9 else "slab"
                 hits.append({"kind": kind, "level": lvl, "box": [int(x0), int(y0), int(x1), int(y1)],
                              "fill": round(fill, 2), "area": round(ar, 3), "ring_luma": round(rm, 1)})

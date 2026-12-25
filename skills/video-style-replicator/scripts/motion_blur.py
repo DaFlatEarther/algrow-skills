@@ -3,10 +3,11 @@
     python motion_blur.py join FILM.mp4 OUT.mp4 [--blur build/blur] [--crf 12]             puts them over the film's own frames, only there: same length to the frame, sound copied
     python motion_blur.py join project/renders project/renders_blur                        the same for the parts of local_render.py (times from project/parts.json)
 JOB holds build/scenes.json (the clock of scenekit.py) and project/compositions/<id>.html; a composition names its arrival (AR='dive') and its fast moments
-inside the scene (FAST=[[t0, t1], ...]). A glitch stays sharp. --resume keeps the frames an interrupted run has made. Each worker is a browser: 2 on a PC in use.
-A worker that misses a picture or a font stops and is started again; run motion_blur_check.py on the result before the join. The pages have no look (vignette, grain,
+inside the scene (FAST=[[t0, t1], ...]). A glitch stays sharp. --resume keeps the frames an interrupted run has made. Each worker is a browser: 1 with `lib/priority.py power light`, when somebody
+works on the PC.
+A worker that misses a picture or a font films nothing and is started again. Every run keeps its marks in its own folder in Temp, so two runs never clean up each other's. Run motion_blur_check.py on the result before the join. The pages have no look (vignette, grain,
 grade): join BEFORE finish_film.py, which then treats every frame alike. The picture is encoded again (--crf 0 = without any loss, large files)."""
-import functools, http.server, io, json, multiprocessing as mp, os, re, shutil, subprocess, sys, threading, time, types
+import functools, http.server, io, json, multiprocessing as mp, os, re, shutil, subprocess, sys, tempfile, threading, time, types
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -29,7 +30,7 @@ def windows(film):
 
 
 def work(a):
-    film, port, P, frames, out, shutter = a
+    film, port, P, frames, out, shutter, own = a
     sys.path.insert(0, str(Path(__file__).resolve().parent)); import edge_check as e, os
     from playwright.sync_api import sync_playwright
     LOAD = e.LOAD.replace("s.innerHTML='';", '').replace('s.appendChild(c)', "{const w=document.createElement('div');w.id='w_'+id;w.style.cssText='position:absolute;inset:0;display:none';w.appendChild(c);s.appendChild(w)}")
@@ -44,7 +45,13 @@ def work(a):
      for(const f of document.fonts)if(f.status!=='loaded')for(let k=0;k<8;k++){try{await f.load();break}catch(e){await wait(120);if(k===7)bad.add('font '+f.family)}}
      for(const w of document.querySelectorAll('#stage image')){const h=w.getAttribute('href');if(h){w.setAttribute('href',h)}}
      await document.fonts.ready;return [...bad]}"""
-    n = 0; live = out / f'live_{frames[0]}'; live.touch()          # its date tells main() that this worker is moving
+    def end(code):                                             # closing Chrome can hang, leaving it open eats the memory of the PC: end this worker's own browser
+        import psutil
+        for c in psutil.Process().children(recursive=True):
+            try: c.kill()
+            except psutil.Error: pass
+        os._exit(code)
+    n = 0; live = own / f'live_{frames[0]}'; live.touch()          # its date tells main() that this worker is moving
     with sync_playwright() as pw:
         b = pw.chromium.launch(channel='chrome', args=['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--force-color-profile=srgb'], timeout=200000); g = b.new_page(viewport={'width': 1920, 'height': 1080}); g.set_default_timeout(200000); live.touch(); g.goto(f'http://127.0.0.1:{port}/_edge'); live.touch()
         for p in P:
@@ -53,7 +60,7 @@ def work(a):
         for f in ends: g.evaluate(SEEK, [[p['id'], min(max((f - p['f0']) / 30, .0005), (p['f1'] - p['f0']) / 30 - .0005)] for p in P if p['f0'] <= f < p['f1']]); g.wait_for_timeout(250)      # fonts and grounds of a hidden scene only load once it is shown
         bad = g.evaluate(READY)
         live.touch()
-        if bad: print('NOT LOADED', frames[0], bad[:4], flush=True); os._exit(3)
+        if bad: print('NOT LOADED', frames[0], bad[:4], flush=True); end(3)
         for f in frames:
             L = [p for p in P if p['f0'] <= f < p['f1']]
             def shot(x):
@@ -63,13 +70,8 @@ def work(a):
             A, B, C = shot(lo(f - w / 2)), shot(f), shot(f + w / 2); n += 3; df = lambda p, q: np.abs(p[::6, ::6].astype('i2') - q[::6, ::6]).mean(); v = max(df(A, B), df(B, C))      # how much changes while the shutter is open decides how many pictures the frame needs
             if v < .5: I = [B]
             else: M = 6 if v < 3 else 10 if v < 8 else 20 if v < 22 else 36; I = [shot(lo(f - w / 2 + w * (k + .5) / M)) for k in range(M)]; n += M
-            m = sum(SRGB[i] for i in I) / len(I); Image.fromarray((np.clip(m, 0, 1) ** (1 / 2.2) * 255 + .5).astype('uint8')).save(out / f'tmp{f}.png', compress_level=1); os.replace(out / f'tmp{f}.png', out / f'f{f:06d}.png')
-        import psutil
-        (out / f'done_{frames[0]}.txt').write_text(str(n))
-        for c in psutil.Process().children(recursive=True):       # closing Chrome can hang, leaving it open eats the memory of the PC: end this worker's own browser
-            try: c.kill()
-            except psutil.Error: pass
-        os._exit(0)
+            m = sum(SRGB[i] for i in I) / len(I); Image.fromarray((np.clip(m, 0, 1) ** (1 / 2.2) * 255 + .5).astype('uint8')).save(out / f'tmp{os.getpid()}_{f}.png', compress_level=1); os.replace(out / f'tmp{os.getpid()}_{f}.png', out / f'f{f:06d}.png')
+        (own / f'done_{frames[0]}.txt').write_text(str(n)); end(0)
 
 
 def main():
@@ -77,13 +79,17 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent)); import edge_check as e
     P, W = windows(film); only = g('--only', '').split(',') if '--only' in sys.argv else None; W = [w for w in W if not only or w[2] in only]; ALL = windows(film)[1]; out = Path(g('--out', str(film / 'build/blur'))).resolve(); out.mkdir(parents=True, exist_ok=True)
     if '--list' in sys.argv: print(W); return
-    for f in [*out.glob('done_*'), *out.glob('live_*'), *out.glob('tmp*.png')]: f.unlink()
+    for f in out.glob('tmp*.png'):
+        if time.time() - f.stat().st_mtime > 3600: f.unlink()       # left by a run that was stopped; a fresh one belongs to a run that is still working
     if not only and '--resume' not in sys.argv: [f.unlink() for f in out.glob('f*.png')]
     F = [f for a, b, _ in W for f in range(a, b)]; ok = set()
     if '--resume' in sys.argv:                                 # keep the frames an interrupted run has finished (a half-written one is made again)
         for f in F:
             try: Image.open(out / f'f{f:06d}.png').load(); ok.add(f)
             except Exception: pass
+    for f in F:
+        if f not in ok: (out / f'f{f:06d}.png').unlink(missing_ok=True)      # an old frame must not hide one that fails now
+    own = Path(tempfile.mkdtemp(prefix='motion_blur_'))
     print(len(W), 'windows', len(F), 'frames', len(ok), 'kept', flush=True)
 
     class H(http.server.SimpleHTTPRequestHandler):
@@ -97,24 +103,25 @@ def main():
     J = []                                                     # pieces of a dozen frames, inside one window
     for a, b, _ in W:
         k = max(1, round((b - a) / 12)); c = [a + (b - a) * j // k for j in range(k + 1)]; J += [q for q in ([f for f in range(x, y) if f not in ok] for x, y in zip(c, c[1:])) if q]
-    J.sort(key=len, reverse=True); T = time.time(); run = []; todo = list(J); K = int(g('--procs', '2')); tries = {}
+    J.sort(key=len, reverse=True); T = time.time(); run = []; todo = list(J); K = int(g('--procs', '1' if priority.power() == 'light' else '2')); tries = {}
     while todo or run:
-        while todo and len(run) < K: j = todo.pop(0); p = mp.Process(target=work, args=((film, srv.server_port, P, j, out, float(g('--shutter', '230'))),)); p.start(); run.append((p, j, time.time()))
+        while todo and len(run) < K: j = todo.pop(0); p = mp.Process(target=work, args=((film, srv.server_port, P, j, out, float(g('--shutter', '230')), own),)); p.start(); run.append((p, j, time.time()))
         time.sleep(.2); keep = []
         for p, j, t in run:
-            f = out / f'live_{j[0]}'; t = max(t, f.stat().st_mtime if f.exists() else 0)          # 4 minutes without any progress, not 4 minutes in all: a slow PC is not a stuck one
+            f = own / f'live_{j[0]}'; t = max(t, f.stat().st_mtime if f.exists() else 0)          # 4 minutes without any progress, not 4 minutes in all: a slow PC is not a stuck one
             if p.is_alive() and time.time() - t < 240: keep.append((p, j, t)); continue
             if p.is_alive():
                 import psutil
                 for q in psutil.Process(p.pid).children(recursive=True): q.kill()
                 p.kill()
-            if not (out / f'done_{j[0]}.txt').exists():
+            if not (own / f'done_{j[0]}.txt').exists():
                 tries[j[0]] = tries.get(j[0], 0) + 1
                 if tries[j[0]] < 5: todo.append(j)
                 else: print('FAILED', j[0], j[-1], flush=True)
         run = keep
-    n = sum(int(f.read_text()) for f in out.glob('done_*')); miss = [f for f in F if not (out / f'f{f:06d}.png').exists()]; [f.unlink() for f in out.glob('live_*')]
+    n = sum(int(f.read_text()) for f in own.glob('done_*')); miss = [f for f in F if not (out / f'f{f:06d}.png').exists()]; shutil.rmtree(own, ignore_errors=True)
     print(f'{len(F) - len(miss)} frames from {n} pictures in {time.time() - T:.0f} s; missing {miss[:10]}'); (out / 'windows.json').write_text(json.dumps([w for w in ALL if all((out / f'f{f:06d}.png').exists() for f in range(w[0], w[1]))]))
+    if miss: sys.exit(1)
 
 
 def pieces(src):
@@ -147,7 +154,7 @@ def put(src, f0, out, blur, have, crf):
     w, h, n, space, full = probe(src); mine = {f - f0 for f in have if f0 <= f < f0 + n}; tmp = out.with_name('tmp_' + out.name); size = w * h * 3 // 2; pix = 'yuvj420p' if full else 'yuv420p'; k = 0
     tag = f"setparams=range={'pc' if full else 'tv'}" + (f':colorspace={space}' if space not in ('unknown', 'gbr') else '')
     dec = subprocess.Popen(['ffmpeg', '-v', 'error', '-nostdin', '-threads', '2', '-i', str(src), '-map', '0:v:0', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', pix, '-'], stdout=subprocess.PIPE, bufsize=size)
-    enc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', pix, '-s', f'{w}x{h}', '-r', '30', '-i', '-', '-i', str(src), '-map', '0:v', '-map', '1:a?', '-c:a', 'copy', '-vf', tag, '-c:v', 'libx264', '-crf', str(crf), '-preset', 'medium',
+    enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', pix, '-s', f'{w}x{h}', '-r', '30', '-i', '-', '-i', str(src), '-map', '0:v', '-map', '1:a?', '-c:a', 'copy', '-vf', tag, '-c:v', 'libx264', '-crf', str(crf), '-preset', 'medium',
                             '-threads', '3', '-video_track_timescale', '15360', '-movflags', '+faststart', str(tmp)], stdin=subprocess.PIPE)
     while len(b := dec.stdout.read(size)) == size: enc.stdin.write(yuv(blur / f'f{k + f0:06d}.png', w, h, space, full) if k in mine else b); k += 1
     enc.stdin.close(); bad = enc.wait() or dec.wait(); m = probe(tmp)[2] if not bad else 0; same = not bad and sound(src) == sound(tmp)

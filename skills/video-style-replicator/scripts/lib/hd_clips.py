@@ -34,10 +34,14 @@ import shutil
 import subprocess
 import threading
 import time
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import priority  # noqa: E402
 
 MIN_H = 720
 MAX_SIDE = 1920
@@ -352,7 +356,7 @@ class Job:
                 pass
         self.files, self.records = None, Records(self.hd)
         n = cpus()
-        self.jobs = max(1, min(MAX_JOBS, jobs or n // 2))
+        self.jobs = max(1, min(MAX_JOBS, jobs or min(n // 2, priority.jobs())))
         self.threads = max(1, min(4, n // self.jobs))
         self.n = {k: 0 for k in ("local", "youtube", "there", "mismatched", "fixed", "failed")}
         self.lock, self.made, self.left, self.wrong, self.cuts = threading.Lock(), set(), [], {}, []

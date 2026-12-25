@@ -6,14 +6,15 @@ only.
 LABELS.md: one line per group, the label after the last `->`:
     - G012 shot 37x 9/12 videos ... sheet groups/G012.jpg -> device date-title
   A label is one of
-    device ID            a device of the style (new id, or an id the pack already has: D03, S01, C01 ...)
+    device ID            a device of the style (new id, or an id the pack already has: D03, L01, C01 ...)
     preset ID            a camera preset (style/camera.json)                  - for camera-move groups
     sfx ID               a sound-design entry (style/sfx_map.json)            - for sound groups
     base: WHY            the channel's base footage / everyday picture, not a device (WHY: 3 words at least)
     one-off: WHY         content-specific, seen once, not the style (WHY: 3 words at least)
     same as G007         the same thing as another group (that group carries the label)
-  A rare bucket (R###: single items, numbered #1 #2 ... on its sheet) may mix labels, separated by `;`:
+  Any group (G### or R###) whose sheet shows different things may mix labels, separated by `;`. The numbers are those on the sheet:
     -> #3 device bar-chart; #7 one-off: a sponsor logo; rest base: stock city footage
+  In a rare bucket (R###: single items) every item needs a label, or `rest ...`.
   Group ids in WHY texts are fine. `?` (or nothing) is unlabelled.
 
 CATEGORIES.md: a `## key` section per category, with one `answer:` line:
@@ -247,8 +248,20 @@ def parse_answer(ans):
     return res
 
 
-def categories_md(existing=None):
-    """the CATEGORIES.md template; answers already written are kept"""
+LABELS_HEAD = """# Inventory labels
+
+Label EVERY line after `->` (replace the `?`). One of: `device ID` | `preset ID` (camera moves) | `sfx ID` (sounds) |
+`base: why` | `one-off: why` | `same as G012`. A group that mixes things, G### or R###, takes several labels by the numbers on
+its sheet: `#3 device bar-chart; #7, #9 one-off: why here; rest base: why here`.
+Look at OVERVIEW_*.jpg first (12 groups a page, `analyze.py pack groups REAP`), then at groups/<id>.jpg where the small pictures do not settle it.
+A device id may be one the pack already has (D03, L01, C01) or a new one. Every labelled device gets a composition
+and a BREAKDOWN.md section: run.py checks both.
+
+"""
+
+
+def categories_md(existing=None, sheets=None):
+    """the CATEGORIES.md template; answers already written are kept. sheets = the names in categories/ that exist, when they are known"""
     old = parse_categories(existing or "")
     L = ["# Category checklist", "",
          "Answer EVERY category after looking at the inventory (INDEX_*.jpg, groups/, categories/<key>.jpg) and the sweep.",
@@ -258,7 +271,10 @@ def categories_md(existing=None):
          "  Camera answers name `preset ID` (style/camera.json), typography `role NAME` (style.json type_roles +",
          "  theme.css --font-NAME), sound `sfx ID` (style/sfx_map.json, with its music_bed).",
          "- `answer: no | what you looked at and why it is absent` (4 words at least).",
-         "A category sheet shows what a picture model ranked highest: it can be wrong both ways. Your eyes decide.", ""]
+         "A category sheet shows what a picture model ranked highest: it can be wrong both ways. Your eyes decide. A sheet that is named here and",
+         "is not in the folder was not made, because nothing ranked for it: look at the OVERVIEW / INDEX pages before you answer no.", ""]
     for key, kind, title, look, _ in CATEGORIES:
+        if sheets is not None and key not in sheets and f"categories/{key}.jpg" in look:
+            look = look.replace(f"categories/{key}.jpg", f"the OVERVIEW pages (no sheet categories/{key}.jpg: nothing ranked for it)")
         L += [f"## {key}", f"{title}. Look at: {look}.", f"answer: {old.get(key) or '?'}", ""]
     return "\n".join(L)

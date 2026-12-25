@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """The sound design of a reference: where its effects land, what kind they are, and how loud its music sits.
 
-    python analyze.py sound VIDEO --out DIR [--analysis analysis.json] [--words transcript.json|subs.json] [--stems]
+    python analyze.py sound VIDEO --out DIR [--analysis analysis.json] [--words transcript.json|subs.json] [--stems [--stems-wait 3]]
 
-1. Audio: mono 22.05 kHz from ffmpeg. With --stems and Demucs installed (pip install demucs; free, local, slow on a
-   CPU), the voice is split off first (htdemucs, two stems) and every effect is read on the rest.
+1. Audio: mono 22.05 kHz from ffmpeg. With --stems the voice is taken off first and every effect is read on the rest. Two ways, the
+   output says which one was taken and why:
+     demucs   (pip install demucs; free, local): seconds on a graphics card, about 25 s per second of sound on the processor. It is taken
+              when a card can do it, or when the processor needs no more than --stems-wait minutes.
+     sides    left minus right: the voice stands in the middle and cancels, seconds for a whole video. Low booms stand in the middle too
+              and are read on the full mix. Needs stereo with something at its sides; without that the plain reading below is used.
 2. Effects with --stems: a band's energy (under 150 Hz, 150 Hz-5 kHz, over 5 kHz) jumping >= 9 dB over its own last
    second, at a local peak, >= 0.15 s apart; it lasts until its band is back within 3 dB of the level before it (max 3 s).
    Without --stems (see plain_events): only booms (under 60 Hz, >= 8 dB above the voice) and whooshes / risers (over
@@ -18,6 +22,9 @@
      hit     peak in its first 25 % and shorter than 0.6 s
      whoosh  everything else
    on_cut = within 0.12 s of a picture cut (cuts from --analysis, else ffmpeg scene > 0.15).
+   chance = are the hits on the cuts because somebody put them there? The same hits are moved along the video 1000 times: when they fall
+   on the cuts as often then, they are probably the music's bass notes and hats (against_chance). The inventory makes the same test
+   with the graphics of all videos together (sound_check in inventory.json): that one decides.
 3. Music: the tempo from the autocorrelation of the onset envelope (60-180 bpm, needs > 4 s), and the continuous bed
    (music, pad or drone) read in the pauses of the voice (music.bed): pauses = gaps >= 0.25 s between words when --words
    has word timings (or sentence timings that do not overlap), else the quiet class of the 250-8000 Hz loudness (Otsu);
@@ -31,6 +38,7 @@
    whisper.cpp -oj ({transcription: [{offsets: {from, to}}]}, ms).
 
 Writes DIR/sound_map.json {duration, cuts, events[{t, dur, kind, db, on_cut}], per_min, on_cut_share, kinds,
+chance{n, on, by_chance, p, verdict},
 music{tempo, db_under_voice, voice_db, bed_db, how, bed{...}}} and DIR/sound_map.png (waveform, events coloured by kind, cuts as ticks): VIEW it, then
 LISTEN to 3-4 events before you write the sound rules into STYLE.md. Never copy the reference's music or sounds:
 pick your own licensed effects of the same kind at the same moments. Needs ffmpeg, numpy, opencv-python.
@@ -72,6 +80,58 @@ def rms(y):
     return np.sqrt((y[idx] ** 2).mean(1))
 
 
+CPU_RATE = 25                                             # seconds the processor needs for one second of sound (demucs, htdemucs)
+NEAR = 0.25                                               # a hit this close to an event of the picture is "on" it (s)
+
+
+def stems_way(path, dur, wait_min):
+    """(which way takes the voice off, what to say about it): "demucs" or "sides". The time is known before anything starts"""
+    have = shutil.which("demucs") or not subprocess.run([sys.executable, "-c", "import demucs"], capture_output=True).returncode
+    if not have:
+        return "sides", "demucs is not installed"
+    p = subprocess.run([sys.executable, "-c", "import torch; print(int(torch.cuda.is_available() or getattr(torch.backends, 'mps', None) is not None "
+                        "and torch.backends.mps.is_available()))"], capture_output=True, text=True)
+    if p.stdout.strip() == "1":
+        return "demucs", "on the graphics card"
+    need = dur * CPU_RATE / 60
+    card = " (there is a graphics card, but this torch is the build for processors: a CUDA build does it in seconds)" if shutil.which("nvidia-smi") else ""
+    if need <= wait_min:
+        return "demucs", f"on the processor, about {max(1, round(need))} min{card}"
+    return "sides", f"demucs would take about {round(need)} min on the processor, --stems-wait is {wait_min:g}{card}"
+
+
+def sides(path):
+    """left minus right: what does not stand in the middle, without the voice. None when the sound is mono or nearly so"""
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-vn", "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True).stdout
+    y = np.frombuffer(raw, np.float32)
+    y = y[:len(y) // 2 * 2].reshape(-1, 2)
+    if not len(y):
+        return None
+    side, mid = (y[:, 0] - y[:, 1]) / 2, y.mean(1)
+    return side.copy() if 20 * np.log10((side.std() + 1e-9) / (mid.std() + 1e-9)) > -30 else None
+
+
+def against_chance(tracks, near=NEAR, goes=1000):
+    """do the hits land on the events more often than they would by accident? tracks: [(times of the hits, times of the events, seconds)], one per
+    video or piece. Every go moves all hits of a piece by the same random time (round its end): as many hits, in the same rhythm, at other
+    moments. -> {n, on, by_chance, p, better}; on and by_chance are shares, p = how often accident does as well. better is None under 8 hits"""
+    tr = [(np.asarray(t, float), np.sort(np.asarray(m, float)), float(d)) for t, m, d in tracks if len(t) and d > 0]
+
+    def on(t, m):
+        if not len(m):
+            return 0
+        i = np.searchsorted(m, t)
+        return int((np.minimum(np.abs(m[np.clip(i, 0, len(m) - 1)] - t), np.abs(m[np.clip(i - 1, 0, len(m) - 1)] - t)) <= near).sum())
+    n = sum(len(t) for t, _, _ in tr)
+    if not n:
+        return {"n": 0, "on": 0.0, "by_chance": 0.0, "p": 1.0, "better": None}
+    rnd = np.random.default_rng(7)
+    real = sum(on(t, m) for t, m, _ in tr)
+    luck = np.array([sum(on((t + rnd.uniform(0, d)) % d, m) for t, m, d in tr) for _ in range(goes)])
+    p = float((luck >= real).mean())
+    return {"n": n, "on": round(real / n, 2), "by_chance": round(float(luck.mean()) / n, 2), "p": round(p, 3), "better": None if n < 8 else p <= 0.02}
+
+
 def separate(path, tmp):
     """(voice, rest) with Demucs, or None"""
     if not shutil.which("demucs") and subprocess.run([sys.executable, "-c", "import demucs"], capture_output=True).returncode:
@@ -104,6 +164,15 @@ def onsets(S, freqs, bands=None):
     return np.array(out, int), flux
 
 
+def before(e, pre_n):
+    """for every moment, the usual level (median) of the second before it"""
+    out = np.array([np.median(e[max(0, i - pre_n):max(1, i - 2)]) for i in range(min(len(e), pre_n))])
+    if len(e) > pre_n:
+        win = np.lib.stride_tricks.sliding_window_view(e, pre_n - 2)[:len(e) - pre_n]
+        out = np.concatenate([out, np.median(win, axis=1)])
+    return out
+
+
 def band_events(X, freqs, bands, voice_band=None):
     """effects = a band's energy jumping >= 9 dB over its own last second, at a local peak (>= 0.15 s apart).
     Without voice separation the band must rise >= 8 dB more than the voice band, and a high-band jump that comes
@@ -116,7 +185,7 @@ def band_events(X, freqs, bands, voice_band=None):
     out = []
     for name, m in bands.items():
         e = np.convolve(dbb(m), np.ones(3) / 3, "same")
-        pre = np.array([np.median(e[max(0, i - pre_n):max(1, i - 2)]) for i in range(len(e))])
+        pre = before(e, pre_n)
         rise = e - pre
         p50 = np.median(e)
         for i in range(pre_n, len(e) - 1):
@@ -157,7 +226,7 @@ def plain_events(S, freqs):
     pre_n = int(fps)
     sm3 = lambda e: np.convolve(e, np.ones(3) / 3, "same")
     dbb = lambda m: sm3(10 * np.log10((S[:, m] ** 2).sum(1) + 1e-10))
-    prev = lambda e: np.array([np.median(e[max(0, i - pre_n):max(1, i - 2)]) for i in range(len(e))])
+    prev = lambda e: before(e, pre_n)
     v, sub, hi = dbb((freqs >= 300) & (freqs <= 3400)), dbb(freqs < 60), dbb(freqs > 5000)
     vmed = float(np.median(v))
     out = []
@@ -463,7 +532,8 @@ def main():
     ap.add_argument("--analysis")
     ap.add_argument("--words")
     ap.add_argument("--offset", type=float, help="the video's start in the --words timeline (default: read from a reap's windows.json)")
-    ap.add_argument("--stems", action="store_true", help="split the voice off with Demucs when installed")
+    ap.add_argument("--stems", action="store_true", help="take the voice off first (Demucs, or left minus right when that would take too long)")
+    ap.add_argument("--stems-wait", type=float, default=3.0, help="the most minutes the processor may take for Demucs (0: never, always left minus right)")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
@@ -477,26 +547,48 @@ def main():
     if not len(y):
         sys.exit("no audio track")
     dur = len(y) / SR
-    voice = rest = None
+    voice = rest = side = None
     if a.stems:
-        with tempfile.TemporaryDirectory() as tmp:
-            sp = separate(a.video, tmp)
-        if sp:
-            voice, rest = sp
+        way, why = stems_way(a.video, dur, a.stems_wait)
+        if way == "demucs":
+            print(f"taking the voice off with demucs, {why}", flush=True)
+            with tempfile.TemporaryDirectory() as tmp:
+                sp = separate(a.video, tmp)
+            if sp:
+                voice, rest = sp
+            else:
+                why = "demucs failed"
+        if rest is None:
+            side = sides(a.video)
+            print(f"{why}: " + ("the quick way, left minus right (the voice in the middle cancels)" if side is not None
+                                else "and the sound is mono, so the voice stays in: booms and whooshes only"), flush=True)
     S = stft(y)
     freqs = np.fft.rfftfreq(NFFT, 1 / SR)
     R = rms(y)
     cuts = picture_cuts(a.video, a.analysis)
     if rest is not None:
         X, bands = stft(rest), {"low": freqs < 150, "mid": (freqs >= 150) & (freqs <= 5000), "high": freqs > 5000}
-        voice_band = None
         src = "demucs (voice removed)"
+    elif side is not None:
+        X = stft(side)
+        src = "left minus right (the voice in the middle cancels; booms on the full mix)"
     else:
-        X, bands = S, {"low": freqs < 150, "high": freqs > 5000}
-        voice_band = (freqs >= 300) & (freqs <= 3400)
+        X = S
         src = "no voice separation: booms and whooshes only (clicks / dings need --stems)"
     _, flux = onsets(X, freqs)
-    ev = band_events(X, freqs, bands) if rest is not None else plain_events(S, freqs)
+    hats = 0
+    if rest is not None:
+        ev = band_events(X, freqs, bands)
+    elif side is not None:
+        n = min(len(X), len(S))
+        ev = [e for e in plain_events(S, freqs) if e["kind"] == "boom"]
+        top = band_events(X[:n], freqs, {"mid": (freqs >= 150) & (freqs <= 5000), "high": freqs > 5000})
+        bright = [e for e in top if e["band"] == "high"]
+        if len(bright) > 40 * dur / 60 and not against_chance([([e["i"] * HOP / SR for e in bright], cuts, dur)])["better"]:
+            hats, top = len(bright), [e for e in top if e["band"] != "high"]      # more than 40 a minute, anywhere: the music's hats
+        ev = sorted(ev + top, key=lambda e: e["i"])
+    else:
+        ev = plain_events(S, freqs)
     for e in ev:
         i, n = e["i"], e["n"]
         kind = e.pop("kind", None) or classify(S[i:i + n], R[i:i + n], freqs, n * HOP / SR)
@@ -521,10 +613,13 @@ def main():
         nz = R[R > 1e-3]
         voice_db = float(20 * np.log10(np.percentile(nz, 80))) if len(nz) else None
         bed_db = db(rest) if rest is not None else (float(20 * np.log10(np.percentile(nz, 20))) if len(nz) else None)
+    luck = against_chance([([e["t"] for e in ev], cuts, dur)])
+    luck["verdict"] = ("too few hits or cuts to tell" if luck["better"] is None or len(cuts) < 5 else "the hits follow the cuts" if luck["better"]
+                       else "no better than chance on the cuts: count none of them as an effect until the inventory has compared them with the graphics too (sound_check)")
     kinds = {}
     for e in ev:
         kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
-    res = {"video": Path(a.video).name, "duration": round(dur, 1), "effects_read_on": src, "cuts": len(cuts), "events": ev,
+    res = {"video": Path(a.video).name, "duration": round(dur, 1), "effects_read_on": src, "cuts": len(cuts), "events": ev, "chance": luck,
            "per_min": round(len(ev) / dur * 60, 1) if dur else 0, "kinds": kinds,
            "on_cut_share": round(sum(e["on_cut"] for e in ev) / len(ev), 2) if ev else 0,
            "cuts_with_effect": round(sum(any(abs(e["t"] - c) <= 0.12 for e in ev) for c in cuts) / len(cuts), 2) if cuts else None,
@@ -565,6 +660,9 @@ def main():
     print(f"on a cut: {int(res['on_cut_share'] * 100)} % of effects; cuts carrying an effect: "
           f"{'-' if res['cuts_with_effect'] is None else str(int(res['cuts_with_effect'] * 100)) + ' %'}; music tempo {res['music']['tempo']} bpm, "
           f"bed {res['music']['db_under_voice']} dB under the voice -> {out / 'sound_map.json'}, VIEW {out / 'sound_map.png'}")
+    if hats:
+        print(f"{hats} short bright hits ({hats / dur * 60:.0f} a minute, not on the cuts) are the music's hats: left out")
+    print(f"against chance: {int(100 * luck['on'])} % of the hits are within {NEAR} s of a cut, {int(100 * luck['by_chance'])} % at random moments: {luck['verdict']}")
     if bed and bed.get("kind"):
         print(f"music bed: {bed['kind']}; pauses at {bed['bed_dbfs_median']} dBFS, voice {bed['voice_dbfs']} dBFS "
               f"({bed['db_under_voice']} dB); centroid {bed['centroid_hz']} Hz, {int(100 * bed['low_share_under_200hz'])} % under 200 Hz, "

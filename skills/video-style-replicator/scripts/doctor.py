@@ -31,13 +31,19 @@ for mod, pkg, required in [("numpy", "numpy", True), ("cv2", "opencv-python", Tr
                            ("PIL", "Pillow", True), ("scipy", "scipy", True),
                            ("scenedetect", "scenedetect[opencv]", True), ("requests", "requests", True),
                            ("yt_dlp", "yt-dlp", False), ("torch", "torch", False), ("transformers", "transformers", False),
-                           ("sentencepiece", "sentencepiece", False), ("faster_whisper", "faster-whisper", False)]:
+                           ("sentencepiece", "sentencepiece", False), ("faster_whisper", "faster-whisper", False),
+                           ("psutil", "psutil", False), ("playwright", "playwright", False)]:
     try:
         importlib.import_module(mod)
         line("OK", pkg)
     except ImportError:
         line("MISSING" if required else "OPTIONAL", pkg, f"pip install {pkg}"
              + ("" if required else "  (fallback / feature off without it)"))
+
+if shutil.which("nvidia-smi") and "torch" in sys.modules:   # the words, the picture search and the cut-outs run on the card with it
+    if not sys.modules["torch"].cuda.is_available():
+        line("OPTIONAL", "torch for the NVIDIA card", "this torch uses the processor only; the build for the card (pytorch.org, 2 to 3 GB) makes "
+             "picture search and cut-outs several times faster")
 
 try:   # OCR: rapidocr-onnxruntime (Python <= 3.12) or rapidocr + onnxruntime (3.13+), same engine
     importlib.import_module("rapidocr_onnxruntime")

@@ -8,8 +8,7 @@
 - `ffmpeg` and `ffprobe` on PATH (ffmpeg 8 is recommended)
 - Node.js 22 or newer, for the HyperFrames CLI: `npx hyperframes@0.8.162` installs it at first use. The scripts are tested with that
   version and GSAP 3.14.2. Only route A (ffmpeg) works without it.
-- Page and document captures: `pip install playwright pymupdf`, then `playwright install chromium` (`doctor.py` does not
-  check these two)
+- Page and document captures: `pip install playwright pymupdf`, then `playwright install chromium` (`doctor.py` sees whether playwright is there, not whether its browser is)
 - `yt-dlp`, included in the requirements, for reference links and subject footage. Keep it current. Its fallback needs
   `deno` or `node`.
 
@@ -25,9 +24,11 @@
 
 | Package or tool | What it adds |
 |---|---|
-| `psutil` | keeps analysis and device clips on 4 cores |
+| `psutil` | the power switch and the memory guard: how many browsers and measuring programs run at once |
 | `caffeinate` (part of macOS), `systemd-inhibit` (most Linux systems) | keep the computer awake during a job; Windows needs nothing |
-| `demucs` | separates voice and effects (`analyze.py sound --stems`), slow on a processor |
+| `demucs` | separates voice and effects (`analyze.py sound --stems`); quick only with a torch built for the graphics card, otherwise the tool takes a quick way without it |
+| `rembg` with `onnxruntime` (and `pymatting` for finer edges) | cut-outs from photos (`source.py cutout`) |
+| `fonttools` | `analyze.py text patch` |
 | `cairosvg`, Inkscape or `rsvg-convert` | SVG logos to PNG |
 | a RunPod account, an SSH key and `pod-dev.mjs` | rendering on a rented GPU ([render hosts](references/render-hosts.md)) |
 | `NARA_API_KEY` (free) | direct search of the US National Archives |

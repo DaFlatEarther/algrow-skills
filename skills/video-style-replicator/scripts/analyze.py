@@ -30,6 +30,7 @@ import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+import speech_holes  # noqa: E402
 if __name__ == "__main__":
     frontdoor.start("analyze.py", frontdoor.ANALYZE, "VIDEO --out DIR [--transcribe]   (measure one video)")
 import argparse
@@ -102,7 +103,7 @@ def lowres_curves(path, fps):
     luma, diff (to the previous frame), d10 (to 10 frames back), border (mean of the outer 3 px ring),
     sharp (mean absolute gradient), changed (share of pixels that moved over 25 levels since the previous frame),
     hrow / hstr (row and strength of the strongest horizontal edge: the horizon)."""
-    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-an",
+    proc = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-an",
                              "-vf", f"scale={LOW_W}:{LOW_H},format=gray", "-f", "rawvideo", "-"],
                             stdout=subprocess.PIPE)
     fsz = LOW_W * LOW_H
@@ -750,7 +751,7 @@ def palette(pixels, k=6):
 # ---------------------------------------------------------------- audio
 def audio_stats(path, cuts, duration):
     out = {}
-    r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn",
+    r = run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(path), "-vn",
              "-af", "silencedetect=noise=-35dB:d=0.35,loudnorm=print_format=json", "-f", "null", "-"])
     err = r.stderr
     m = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", err, re.S)
@@ -766,7 +767,7 @@ def audio_stats(path, cuts, duration):
 
     # sound-effect spikes on cuts: energy just around the cut vs the surrounding 4 s
     sr = 8000
-    raw = run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sr),
+    raw = run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sr),
                "-f", "f32le", "-"], binary=True).stdout
     a = np.frombuffer(raw, dtype=np.float32)
     if len(a) > sr:
@@ -816,6 +817,11 @@ def transcribe(path, model_size, outdir, cuts, duration):
         model = WhisperModel(model_size, device="cpu", compute_type="int8")
         segs, info = model.transcribe(str(path), word_timestamps=True, vad_filter=True)
         segs = list(segs)
+    end = duration or float(info.duration or 0)
+    segs, holes5, back = speech_holes.fill(model, path, segs, end, info.language)
+    if back or holes5:
+        print(f"  over 5 s without a word: {back} words found on a second reading; still empty and not counted: "
+              + (", ".join(f"{a:.0f}-{b:.0f} s" for a, b in holes5) or "nothing"))
     segments, words = [], []
     for s in segs:
         ws = [{"w": w.word.strip(), "s": r3(w.start), "e": r3(w.end)} for w in (s.words or [])]
@@ -825,11 +831,14 @@ def transcribe(path, model_size, outdir, cuts, duration):
                                                        ensure_ascii=False, indent=1), encoding="utf-8")
     speech = sum(s["e"] - s["s"] for s in segments)
     timed = [w for w in words if w["s"] is not None and w["e"] is not None]
-    holes = [(b["s"] - a["e"]) for a, b in zip(timed, timed[1:]) if b["s"] - a["e"] > .12]
+    holes = [(b["s"] - a["e"]) for a, b in zip(timed, timed[1:]) if .12 < b["s"] - a["e"] <= speech_holes.HOLE_S]
+    lost = sum(b - a for a, b in holes5)                      # no text there: neither speech nor a pause that was measured
+    inner = sum(b - a for a, b in holes5 if timed and a >= timed[0]["s"] and b <= timed[-1]["e"])
     res = {"language": info.language, "words": len(words),
-           "pause_pct": r3(100 * sum(holes) / max(.1, timed[-1]["e"] - timed[0]["s"])) if len(timed) > 1 else None,
+           "pause_pct": r3(100 * sum(holes) / max(.1, timed[-1]["e"] - timed[0]["s"] - inner)) if len(timed) > 1 else None,
            "pause_median_s": r3(np.median(holes)) if holes else None,
-           "wpm_overall": r3(len(words) / duration * 60) if duration else None,
+           "wpm_overall": r3(len(words) / max(1.0, duration - lost) * 60) if duration else None,
+           "no_text": [[r3(a), r3(b)] for a, b in holes5],
            "wpm_while_speaking": r3(len(words) / speech * 60) if speech else None,
            "avg_sentence_words": r3(np.mean([len(s["words"]) for s in segments])) if segments else None,
            "hook_first_30s": " ".join(s["text"] for s in segments if s["s"] < 30)}

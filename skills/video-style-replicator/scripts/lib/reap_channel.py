@@ -12,7 +12,7 @@
     python analyze.py channel style --out DIR                                  # lib/channel_style.py: style/CHANNEL_STYLE.md
     python analyze.py channel sweep --out DIR [--sweep-n 10] [--top 3] [--cover 1] [--height 360] [--plan-only]   # whole videos, low res
     python analyze.py channel sweep --out DIR FILE [FILE ...]                  # the same from files on disk (nothing copied)
-    python analyze.py channel inventory --out DIR                              # lib/inventory.py: every moment, grouped -> LABELS.md
+    python analyze.py channel inventory --out DIR [--inv-minutes 10]           # lib/inventory.py: every moment, grouped -> LABELS.md
     python analyze.py channel clip --out DIR VIDEO_ID@MM:SS [...] [--list FILE] [--from FILE_OR_DIR] [--dur 8]   # 720p+ clips, all in one call
 
 A style is what REPEATS across a channel's videos, so the skill studies several videos, not one:
@@ -42,7 +42,8 @@ A style is what REPEATS across a channel's videos, so the skill studies several 
   local    the same windows cut from files on disk (no download): a reference the user sent, or full downloads.
            --whole keeps each file whole (short references).
   analyze  runs analyze.py on every window: cuts, shot lengths, moves, transitions, look, keyframes, contact sheets.
-  devices  lib/style_devices.py: shot kinds with SigLIP, graphic looks, OCR text on footage, colours (REPORT.md).
+  devices  lib/style_devices.py: shot kinds with SigLIP, graphic looks, OCR text on footage, colours (REPORT.md). Without a
+           graphics card and after the inventory: pace, camera and colours only, the inventory has the looks (--force: all).
   style    lib/channel_style.py: cuts vs pop-ins ("something new every X s"), documentary device labels, text that appears,
            overlays and the channel bug, device classes (style / label only / occasional / one-off / base layer),
            palette, grade, structure -> style/CHANNEL_STYLE.md + dev_<k>.jpg + palette.png + look.jpg + sheets/.
@@ -161,10 +162,11 @@ def same_series(a, b):
 
 
 # ---------------------------------------------------------------- pick
-def list_channel(url, limit=120, kind="long"):
+def list_channel(url, limit=120, kind="long", proxies=None):
     import yt_fast
+    lanes = yt_fast.load_lanes(proxies)                          # refuses when only the home connection is left and it is forbidden
     base = re.sub(r"/(videos|shorts|streams|featured|playlists)/?$", "", url.rstrip("/"))
-    lane = yt_fast.Lane(None)
+    lane = next((ln for ln in lanes if ln.ok()), lanes[0])
     with yt_fast._ydl(lane, extract_flat=True, playlistend=limit) as y:    # paces and counts each request yt-dlp sends
         info = y.extract_info(base + ("/shorts" if kind == "short" else "/videos"), download=False)
     out = []
@@ -193,7 +195,7 @@ def skip_reason(v, kind, med_dur):
 
 def pick(a):
     out = _out(a)
-    name, vids = list_channel(a.url, a.limit, a.kind)
+    name, vids = list_channel(a.url, a.limit, a.kind, a.proxies)
     if not vids:
         sys.exit("no videos found on that channel (check the link, or try --kind short)")
     durs = [v["duration"] for v in vids if v["duration"]]
@@ -402,6 +404,7 @@ def whisper_subs(out, vid, lang=None, model="small"):
     """the spoken words of a video's windows from their own audio (faster-whisper), when YouTube's subtitles were skipped
     (--no-subs) or refused: subs/<id>.json ([[start, end, text]] in the VIDEO's time, as the subtitles) + words/<window>.json
     ({"words": [{word, start, end}]} in the window's time). Needs the windows' audio (fetch --audio or local files)."""
+    import speech_holes
     try:
         from faster_whisper import WhisperModel
     except ImportError:
@@ -433,6 +436,9 @@ def whisper_subs(out, vid, lang=None, model="small"):
             print(f"  {w['file']}: no audio in the window (fetch with --audio): no words")
             continue
         segs, info = transcribe(str(f))
+        segs, empty, back = speech_holes.fill(cpu[0] or m, f, segs, float(info.duration or 0), info.language)      # music hides speech from whisper's filter
+        if back or empty:
+            print(f"  {w['file']}: {back} words found on a second reading" + (f"; no text at {', '.join(f'{a:.0f}-{b:.0f} s' for a, b in empty)}" if empty else ""))
         words = []
         for s in segs:
             lines.append([round(w["start"] + s.start, 2), round(w["start"] + s.end, 2), s.text.strip()])
@@ -498,6 +504,31 @@ def add_audio(info, lane, start, dur, video):
     return True
 
 
+def take(info, lane, s, l, dest, audio_from=None):
+    """one window of a stream (+ its sound), checked: a file that is not whole is asked for once more. -> its start time"""
+    import yt_fast
+    raw = dest.with_suffix(".part.mp4")
+    for go in (1, 2):
+        got = yt_fast.window(info, lane, s, l, raw)
+        remux(raw, dest)
+        if audio_from and not add_audio(audio_from, lane, got, l, dest):
+            print(f"  {dest.name}: no audio stream found (video only)")
+        why = yt_fast.short(dest, l)
+        if not why:
+            return got
+        dest.unlink(missing_ok=True)
+        print(f"  {dest.name}: {why}: " + ("asked for again" if go == 1 else "left out"), flush=True)
+    raise RuntimeError(f"{dest.name} came back short twice ({why})")
+
+
+def whole_files(files):
+    """stops when a file given by the user is not whole: a download that ended early keeps a correct header"""
+    import yt_fast
+    bad = [f"  {f}: {why}" for f in files if Path(f).exists() for why in [yt_fast.short(f)] if why]
+    if bad:
+        sys.exit("not whole, download it again (over 40 minutes: in ranges, `source.py yt --ranges SECONDS`, then `--join`):\n" + "\n".join(bad))
+
+
 def fetch(a):
     import yt_fast
     out = _out(a)
@@ -550,11 +581,7 @@ def fetch(a):
                 if dest.exists() and dest.stat().st_size > 10000:
                     continue
                 t0 = time.time()
-                raw = dest.with_suffix(".part.mp4")
-                got = yt_fast.window(info, lane, s, l, raw)
-                remux(raw, dest)
-                if a.audio and not add_audio(info, lane, got, l, dest):
-                    print(f"  {dest.name}: no audio stream found (video only)")
+                got = take(info, lane, s, l, dest, info if a.audio else None)
                 log.append({"id": v["id"], "k": k, "start": round(got, 2), "len": l, "file": dest.name, "height": info.get("height")})
                 print(f"  {dest.name}: {got:7.1f}s +{l:.0f}s  ({time.time() - t0:.1f} s)")
         except yt_fast.Blocked as e:
@@ -589,18 +616,28 @@ def fetch(a):
                   f"`reap_channel.py words --out {out}` later")
 
 
+def fetch_behind(a):
+    """fetch --small-first: whole videos in 360p now, the sharp windows by a process behind. One after the other: never two at YouTube at once"""
+    import yt_fast
+    sweep(a)
+    keep = [x for x in sys.argv[1:] if x != "--small-first"]
+    log = _out(a) / "fetch.log"
+    pid = yt_fast.behind([sys.executable, str(Path(__file__).resolve()), *keep], log)
+    print(f"look and measure now: `channel inventory`. The sharp windows come behind it (process {pid}, {log}); no other `channel` download until it ends")
+
+
 # ---------------------------------------------------------------- sweep: whole videos at low resolution (the inventory)
 SWEEP_N, SWEEP_TOP, SWEEP_H = 10, 3, 360
 SWEEP_MAX_MIN = 40               # minutes studied per video at most (a 3-hour video is spread over 40 min)
 SWEEP_MIN_FREE_GB = 1.5          # the sweep never fills the disk past this
 
 
-def sweep_videos(out, pj, n, top, url=None):
+def sweep_videos(out, pj, n, top, url=None, proxies=None):
     """the videos the sweep studies: the `top` most watched, then the picks (best for their age), then the bench, then the
     next most watched, up to n; two parts of one series count once (the more watched / better one stays)"""
     by_views = pj.get("by_views")
     if by_views is None and (url or pj.get("url")):
-        _, vids = list_channel(url or pj["url"], 120, pj.get("kind", "long"))
+        _, vids = list_channel(url or pj["url"], 120, pj.get("kind", "long"), proxies)
         durs = [v["duration"] for v in vids if v["duration"]]
         med = statistics.median(durs) if durs else None
         by_views = sorted([v for v in vids if v["id"] and not skip_reason(v, pj.get("kind", "long"), med)], key=lambda v: -v["views"])
@@ -673,6 +710,7 @@ def sweep(a):
     old = _j(out / "sweep.json") or {}
     if a.files:                                          # files on disk: nothing to download, the sweep points at them
         vids = []
+        whole_files(a.files)
         for f in map(Path, a.files):
             if not f.exists():
                 sys.exit(f"no such file: {f}")
@@ -688,7 +726,7 @@ def sweep(a):
     pj = _j(out / "picks.json")
     if not pj:
         sys.exit("no picks.json: run `analyze.py channel pick URL --out DIR` first (the sweep adds the most watched videos to its picks)")
-    chosen = sweep_videos(out, pj, a.sweep_n, a.top)
+    chosen = sweep_videos(out, pj, a.sweep_n, a.top, proxies=a.proxies)
     plan_secs = sum(sum(l for _, l in sweep_spans(v.get("duration") or 900, a.cover)) for v in chosen)
     mb = plan_secs * (0.06 if a.height <= 360 else 0.11) + plan_secs * 0.016 * (0 if a.no_audio else 1)
     print(f"[sweep plan] {len(chosen)} videos, ~{plan_secs / 60:.0f} min at ~{a.height}p, ~{mb:.0f} MB, "
@@ -739,12 +777,7 @@ def sweep(a):
                 dest = sdir / f"{v['id']}_{k}.mp4"
                 if not (dest.exists() and dest.stat().st_size > 10000):
                     t0 = time.time()
-                    raw = dest.with_suffix(".part.mp4")
-                    got = yt_fast.window(fmt, lane, s, l, raw)
-                    remux(raw, dest)
-                    if not a.no_audio and not add_audio(info, lane, got, l, dest):
-                        print(f"  {dest.name}: no audio stream found (video only)")
-                    s = got
+                    s = take(fmt, lane, s, l, dest, None if a.no_audio else info)
                     print(f"  {dest.name}: {s:7.1f}s +{l:.0f}s  {dest.stat().st_size / 1e6:.1f} MB  ({time.time() - t0:.1f} s)")
                 spans.append({"file": str(dest), "start": round(s, 2), "len": round(l, 1)})
             done[v["id"]] = dict(v, duration=dur, spans=spans, height=fmt.get("height"), fps=fmt.get("fps"))
@@ -782,7 +815,7 @@ def clip(a):
 
 def inventory(a):
     import inventory as inv
-    inv.run(_out(a), every=a.inv_fps, force=a.force)
+    inv.run(_out(a), every=a.inv_fps, force=a.force, minutes=inv.READ_MIN if a.inv_minutes is None else a.inv_minutes)
 
 
 def write_windows(out, log):
@@ -808,6 +841,7 @@ def local(a):
     for d in ("windows", "meta"):
         (out / d).mkdir(exist_ok=True)
     files = [Path(f) for f in a.files]
+    whole_files(files)
     picks, log = [], []
     for rank, f in enumerate(files, 1):
         if not f.exists():
@@ -871,7 +905,7 @@ def words(a):
 
 def devices(a):
     import style_devices
-    style_devices.run(_out(a))
+    style_devices.run(_out(a), a.force)
 
 
 def style(a):
@@ -895,6 +929,8 @@ def main():
     ap.add_argument("--audio", action="store_true", help="fetch: add the window's audio too (for sound_map.py; ~2 more requests a window)")
     ap.add_argument("--every", type=float, default=1.5, help="style: seconds between sampled frames")
     ap.add_argument("--skip-analyze", action="store_true", help="all: skip analyze.py + style_devices (channel_style only)")
+    ap.add_argument("--small-first", action="store_true", help="fetch: the low resolution sweep first, so you can look and measure at once; the sharp "
+                    "windows come behind it in a process of their own (OUT/fetch.log)")
     ap.add_argument("--no-subs", action="store_true", help="fetch: skip YouTube's subtitles (whisper reads the windows' audio instead; needs --audio)")
     ap.add_argument("--no-whisper", action="store_true", help="fetch: no whisper fallback when subtitles are missing")
     ap.add_argument("--force-words", action="store_true", help="words: transcribe again even where subs/<id>.json exists")
@@ -912,7 +948,9 @@ def main():
                     "a file, a folder (that folder only) with the video id in the names, or VIDEO_ID=FILE")
     ap.add_argument("--jobs", type=int, default=0, help="clip: cuts at once (default: half the CPU threads, 6 at most)")
     ap.add_argument("--inv-fps", type=float, default=10.0, help="inventory: frames a second read (default 10)")
-    ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there")
+    ap.add_argument("--inv-minutes", type=float, help="inventory: minutes read of a video over 20 min, in windows from start to end (default 10; 0 = all)")
+    ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there; "
+                    "devices: run the picture model even without a graphics card")
     a = ap.parse_intermixed_args()        # files after an option too, on every Python version
     if a.step in ("local", "sweep", "clip"):
         a.files = ([a.url] if a.url else []) + a.files
@@ -920,23 +958,16 @@ def main():
             sys.exit("give the video files" if a.step == "local" else "give VIDEO_ID@MM:SS, or --list FILE")
     sys.stdout.reconfigure(encoding="utf-8")
     import priority                       # heavy work: keep the computer usable (children follow the level)
-    priority.apply()                      # the shared level: below normal, efficiency-mode throttling off
-    try:                                  # and 4 CPU threads at most
-        import os
-        import psutil
-        pr = psutil.Process()
-        if hasattr(pr, "cpu_affinity"):
-            n = os.cpu_count() or 1           # clip: short, and several cuts side by side: 3/4 of the CPU threads
-            pr.cpu_affinity(list(range(min(max(4, n * 3 // 4) if a.step == "clip" else 4, n))))
-    except Exception:
-        pass
+    priority.apply()                      # the shared level and the power switch (priority.py): no other limit here
     if a.step in ("all", "pick"):
         if not a.url:
             sys.exit("give the channel link")
         pick(a)
     if a.step == "plan":
         plan(a)
-    if a.step in ("all", "fetch"):
+    if a.step == "fetch" and a.small_first:
+        fetch_behind(a)
+    elif a.step in ("all", "fetch"):
         fetch(a)
     if a.step == "local":
         local(a)

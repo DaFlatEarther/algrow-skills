@@ -84,7 +84,7 @@ def probe(path):
 
 def decode(path, t0, t1, fps, w, h):
     """grey frames (h, w) uint8 from t0 to t1 at fps"""
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t0):.4f}", "-i", str(path), "-t", f"{t1 - t0:.4f}", "-an",
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{max(0.0, t0):.4f}", "-i", str(path), "-t", f"{t1 - t0:.4f}", "-an",
            "-vf", f"fps={fps},scale={w}:{h}:flags=area", "-pix_fmt", "gray", "-f", "rawvideo", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     n = w * h

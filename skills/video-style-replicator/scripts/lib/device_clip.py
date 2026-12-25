@@ -23,6 +23,11 @@ Writes:
   with --ref: DIR/ref.mp4      the reference from --ref-at for the same duration, at the clip's fps and size
               DIR/side_by_side.mp4 (ref | build, half size) and DIR/pairs.jpg (4 moments, ref on top)
 
+The quick way, taken by itself for one scene (--scene): the scene is shown from its own folder in the browser that look.py keeps
+open: no copy of the project, no snapshot run, the same pictures, a fraction of the time. A scene that needs HyperFrames' own
+runtime (Lottie, a scene inside a scene, a font that is not in the project) and a range of the whole project take the old way
+below, and so does everything with --full-path. clip.json holds the sha1 of the scene file as it was filmed.
+
 Light on purpose: device clips only (refuses more than 10 s or 300 frames unless --force; finals and full
 previews render on a cloud GPU). Runs itself at below-normal priority on 4 cores (the browser and ffmpeg inherit it).
 The snapshot CLI writes state files into the project's .hyperframes/, so the tool works on a temporary copy
@@ -34,6 +39,7 @@ Score the clip against the reference moment with compare.py diff (the command is
 Needs Node (npx), ffmpeg on PATH, numpy, opencv-python; psutil optional (priority).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -47,7 +53,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import priority
 
 HF = "hyperframes@0.8.162"
@@ -56,7 +62,7 @@ SKIP_DIRS = {"renders", ".hyperframes", "node_modules", ".git", "__pycache__"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 
 
-def lower_priority(cores=4):
+def lower_priority(cores=None):
     try:
         import priority
         priority.apply()                  # the shared level: below normal, efficiency-mode throttling off
@@ -66,8 +72,7 @@ def lower_priority(cores=4):
         import psutil
         p = psutil.Process()
         try:
-            n = psutil.cpu_count() or cores
-            if n > cores:
+            if cores and (psutil.cpu_count() or cores) > cores:
                 p.cpu_affinity(list(range(cores)))
         except Exception:
             pass
@@ -251,6 +256,57 @@ def pairs_sheet(ref_mp4, clip_frames, fps, path, n=4):
     cv2.imwrite(str(path), np.hstack(cols), [cv2.IMWRITE_JPEG_QUALITY, 88])
 
 
+def snapshots(a, project, html, wrapper, times, fps, out, fdir):
+    """the old way: a copy of the project, one HyperFrames snapshot run per batch of frames"""
+    exe = npx()
+    tmp = Path(tempfile.mkdtemp(prefix="device_clip_"))
+    proj = tmp / "project"
+    copy_project(project, proj, html)
+    if wrapper:
+        (proj / "index.html").write_text(wrapper, encoding="utf-8")
+    n = len(times)
+    print(f"{n} frames at {fps:g} fps, project time {a.start:g}-{a.start + n / fps:g} s, working copy {proj}")
+    done = 0
+    try:
+        with priority.slot("vsr_device_clip", priority.browsers()), open(out / "snapshot.log", "w", encoding="utf-8") as log:
+            for b0 in range(0, n, max(1, a.batch)):
+                chunk = times[b0:b0 + a.batch]
+                tb = time.time()
+                stills = snap_batch(exe, proj, chunk, tmp / f"snap_{b0:05d}", a, log)
+                for j, p in enumerate(stills):
+                    shutil.move(str(p), str(fdir / f"f_{b0 + j:05d}.png"))
+                done += len(chunk)
+                print(f"  frames {b0}-{b0 + len(chunk) - 1} in {time.time() - tb:.1f} s")
+    finally:
+        if a.keep_copy:
+            print(f"copy kept: {proj}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def quick(project, scene, times, fps, fdir, clip, crf):
+    """the scene filmed in the kept browser (look.py); returns (its warnings, "") or (None, why the old way is needed)"""
+    try:
+        import look
+        sc = look.Scene(project, str(scene))
+        why = sc.needs_render()
+        if why:
+            return None, f"it holds {why}"
+        c = look.Clip(clip, fps, ("-c:v", "libx264", "-preset", "medium", "-crf", str(crf)))
+
+        def save(i, t, data):
+            (fdir / f"f_{i:05d}.png").write_bytes(data)
+            c.add(i, t, data)
+        q = look.Job(look.Stage(project, [sc]), times, save)
+        look.film([q])
+        c.stop()
+    except (Exception, SystemExit) as e:  # noqa: BLE001     (whatever it is, the old way still works)
+        return None, str(e)[:300]
+    if q.loose:
+        return None, f"no font file in the project for {', '.join(q.loose)}, HyperFrames brings its own"
+    return [f"did not load: {x}" for x in q.lost] + q.warn, ""
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project", help="HyperFrames project folder (with index.html), or one scene .html file")
@@ -270,8 +326,9 @@ def main():
     ap.add_argument("--software-gl", action="store_true", help="SwiftShader instead of the GPU (deterministic, "
                     "slower on the CPU, but leaves the GPU alone)")
     ap.add_argument("--crf", type=int, default=14)
-    ap.add_argument("--cores", type=int, default=4)
+    ap.add_argument("--cores", type=int, default=None, help="only these first CPU threads (default: what priority.py power says)")
     ap.add_argument("--keep-copy", action="store_true", help="keep the temporary project copy")
+    ap.add_argument("--full-path", action="store_true", help="the old way: a copy of the project and a HyperFrames snapshot run")
     ap.add_argument("--force", action="store_true", help=f"allow more than {MAX_S:g} s / {MAX_FRAMES} frames")
     a = ap.parse_args()
 
@@ -330,37 +387,28 @@ def main():
         shutil.rmtree(fdir)
     fdir.mkdir()
 
-    exe = npx()
-    tmp = Path(tempfile.mkdtemp(prefix="device_clip_"))
-    proj = tmp / "project"
-    t0 = time.time()
-    copy_project(project, proj, html)
-    if si is not None:
-        (proj / "index.html").write_text(wrapper, encoding="utf-8")
-    print(f"{n} frames at {fps:g} fps, project time {a.start:g}-{a.start + n / fps:g} s, working copy {proj}")
-    done = 0
-    try:
-        with priority.slot("vsr_device_clip", priority.browsers()), open(out / "snapshot.log", "w", encoding="utf-8") as log:
-            for b0 in range(0, n, max(1, a.batch)):
-                chunk = times[b0:b0 + a.batch]
-                tb = time.time()
-                stills = snap_batch(exe, proj, chunk, tmp / f"snap_{b0:05d}", a, log)
-                for j, p in enumerate(stills):
-                    shutil.move(str(p), str(fdir / f"f_{b0 + j:05d}.png"))
-                done += len(chunk)
-                print(f"  frames {b0}-{b0 + len(chunk) - 1} in {time.time() - tb:.1f} s")
-    finally:
-        if a.keep_copy:
-            print(f"copy kept: {proj}")
+    t0, how, warns, sha = time.time(), "full", [], hashlib.sha1(scene.read_bytes()).hexdigest() if scene else None
+    if si is not None and not (a.full_path or a.software_gl or a.keep_copy):
+        warns, why = quick(project, scene, times, fps, fdir, out / "clip.mp4", a.crf)
+        if warns is not None:
+            how = "quick"
+            for w in warns:
+                print("WARNING: " + w)
         else:
-            shutil.rmtree(tmp, ignore_errors=True)
+            warns = []
+            print(f"the old way for this scene: {why}")
+            for f in fdir.glob("*.png"):
+                f.unlink()
+    if how == "full":
+        snapshots(a, project, html, si and wrapper, times, fps, out, fdir)
     t_snap = time.time() - t0
     first = cv2.imread(str(fdir / "f_00000.png"))
     H, W = first.shape[:2]
-    ffmpeg(["-framerate", f"{fps:g}", "-i", str(fdir / "f_%05d.png"), "-c:v", "libx264", "-preset", "medium",
-            "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-            str(out / "clip.mp4")])
-    res = {"project": str(project), "start_s": a.start, "dur_s": round(n / fps, 4), "fps": fps, "frames": n,
+    if how == "full":
+        ffmpeg(["-framerate", f"{fps:g}", "-i", str(fdir / "f_%05d.png"), "-c:v", "libx264", "-preset", "medium",
+                "-crf", str(a.crf), "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", str(out / "clip.mp4")])
+    res = {"project": str(project), "scene_sha1": sha, "made": how, "warnings": warns, "start_s": a.start, "dur_s": round(n / fps, 4), "fps": fps, "frames": n,
            "size": [W, H], "times": times, "clip": str(out / "clip.mp4"), "frames_dir": str(fdir),
            "seconds": round(t_snap, 1), "seconds_per_frame": round(t_snap / n, 2),
            "gpu": "software (SwiftShader)" if a.software_gl else "auto",
@@ -380,7 +428,7 @@ def main():
                                    f"--ref-to {a.ref_at + n / fps:.3f} \"{out / 'clip.mp4'}\" --build-from 0 "
                                    f"--box X,Y,W,H --out DIR")})
     (out / "clip.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
-    print(f"{n} frames in {t_snap:.1f} s ({t_snap / n:.2f} s/frame, mostly the browser start)")
+    print(f"{n} frames in {t_snap:.1f} s ({t_snap / n:.2f} s/frame, the {'quick way' if how == 'quick' else 'old way: mostly the browser start'})")
     print(f"-> {out / 'clip.mp4'}" + (f"  {out / 'side_by_side.mp4'}  {out / 'pairs.jpg'}" if a.ref else ""))
     if a.ref:
         print("score it: " + res["match_diff"])

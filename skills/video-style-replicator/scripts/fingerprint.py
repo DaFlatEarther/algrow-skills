@@ -2,7 +2,8 @@
 
   fingerprint.py measure VIDEO... --out style/fingerprint.json     the reference's range (whole videos of ONE era)
   fingerprint.py gate FILM --ref style/fingerprint.json --out review/fingerprint.json    exit 1 when out of range
-  fingerprint.py sheet VIDEO --out sheet.jpg [--from 0 --to 60 --step 1 --cols 10]       timeline sheet with times
+  fingerprint.py sheet VIDEO --out sheet.jpg [--from 0 --to 60 --step 1 --cols 10]       timeline sheet with times (no --step: the
+                       whole stretch in about 120 pictures; from 4 s a step on, the nearest key picture with its true time, --exact: not)
   fingerprint.py blind FILM --ref VIDEO... --out review/blind       unlabelled strips for a reviewer; key kept apart
 
 What is measured, on 4 small pictures per second: share of dark, white and coloured pixels, each colour family, black
@@ -10,10 +11,12 @@ gaps, movement, and WORLDS. A world is a stretch that keeps the same ground and 
 the camera may travel. Worlds per minute and the time spent in long worlds are what a viewer feels as "his pacing"; the
 cut count does not show it.
 """
-import argparse, json, random, subprocess, sys
+import argparse, json, random, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cv2, numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+import priority  # noqa: E402  (shared level, and no efficiency mode)
 
 FPS, W, H = 4, 160, 90
 # metric: (absolute tolerance added round the reference's own min-max, what to do when it is out)
@@ -41,7 +44,7 @@ def frames(v):
     """decode in 4 pieces at once"""
     d = duration(v); n = 4 if d > 60 else 1; seg = d / n
     def part(i):
-        c = ["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{i * seg:.3f}", "-t", f"{seg:.3f}", "-i", str(v), "-an", "-vf",
+        c = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{i * seg:.3f}", "-t", f"{seg:.3f}", "-i", str(v), "-an", "-vf",
              f"fps={FPS},scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
         return np.frombuffer(subprocess.run(c, capture_output=True, check=True).stdout, np.uint8).reshape(-1, H, W, 3)
     with ThreadPoolExecutor(n) as ex:
@@ -111,23 +114,47 @@ def cmd_gate(a):
     print("FINGERPRINT", "OUT OF RANGE: " + ", ".join(bad) if bad else "OK"); sys.exit(bool(bad))
 
 
+CELL = 320 * 180 * 3
+PAGE = 200                                               # pictures on one sheet; more go on to sheet_2.jpg, sheet_3.jpg
+
+
+def key_picture(video, t):
+    """(its true time, the bytes) of the key picture at or before t: a seek and one picture, whatever the length of the video"""
+    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-threads", "1", "-copyts", "-noaccurate_seek", "-skip_frame", "nokey", "-ss", f"{t:.3f}", "-i", str(video),
+                        "-an", "-frames:v", "1", "-vf", "showinfo,scale=320:180", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True)
+    m = re.search(rb"pts_time:\s*([\d.]+)", r.stderr)
+    return (float(m.group(1)) if m else t), r.stdout
+
+
+def stretch(video, t0, n, step):
+    """[(time, bytes)] of n pictures, one every step s: one seek, then only this stretch is decoded"""
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{t0:.3f}", "-t", f"{n * step:.3f}", "-i", str(video), "-an", "-vf",
+                        f"fps={1 / step:.6f}:start_time=0:round=up,scale=320:180", "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+    return [(t0 + i * step, r[i * CELL:(i + 1) * CELL]) for i in range(n)]
+
+
 def cmd_sheet(a):
-    end = a.to or duration(a.video); n = max(1, int((end - a.frm) / a.step)); rows = -(-n // a.cols)
+    end = a.to or duration(a.video); a.step = a.step or max(1.0, round((end - a.frm) / 120, 1)); n = max(1, int((end - a.frm) / a.step))
+    each = max(8, -(-n // 8))                            # a dense sheet: 8 stretches side by side
+    with ThreadPoolExecutor(max(2, min(8, priority.jobs()))) as ex:
+        if a.step >= 4 and not getattr(a, "exact", False):
+            raw = list(ex.map(lambda i: key_picture(a.video, a.frm + i * a.step), range(n)))
+        elif a.step >= 4:
+            raw = [x for p in ex.map(lambda i: stretch(a.video, a.frm + i * a.step, 1, .2), range(n)) for x in p]
+        else:
+            raw = [x for p in ex.map(lambda i: stretch(a.video, a.frm + i * a.step, min(each, n - i), a.step), range(0, n, each)) for x in p]
     cells = []
-    def grab(i):
-        t = a.frm + i * a.step
-        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(a.video), "-frames:v", "1", "-vf", "scale=320:180",
-                            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
-        im = np.frombuffer(r, np.uint8).reshape(180, 320, 3).copy() if len(r) == 172800 else np.zeros((180, 320, 3), np.uint8)
+    for t, b in raw:
+        im = np.frombuffer(b, np.uint8).reshape(180, 320, 3).copy() if len(b) == CELL else np.zeros((180, 320, 3), np.uint8)
         if not a.no_times:
             cv2.putText(im, f"{int(t // 60)}:{t % 60:04.1f}", (6, 18), cv2.FONT_HERSHEY_SIMPLEX, .5, (0, 255, 255), 1, cv2.LINE_AA)
-        return im
-    with ThreadPoolExecutor(6) as ex:
-        cells = list(ex.map(grab, range(n)))
-    cells += [np.zeros((180, 320, 3), np.uint8)] * (rows * a.cols - n)
-    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(a.out), np.vstack([np.hstack(cells[r * a.cols:(r + 1) * a.cols]) for r in range(rows)]), [cv2.IMWRITE_JPEG_QUALITY, 88])
-    print("->", a.out)
+        cells.append(im)
+    out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True); page = max(1, PAGE // a.cols) * a.cols
+    for k in range(0, n, page):
+        part = cells[k:k + page]; rows = -(-len(part) // a.cols); part += [np.zeros((180, 320, 3), np.uint8)] * (rows * a.cols - len(part))
+        f = out if not k else out.with_name(f"{out.stem}_{k // page + 1}{out.suffix}")
+        cv2.imwrite(str(f), np.vstack([np.hstack(part[r * a.cols:(r + 1) * a.cols]) for r in range(rows)]), [cv2.IMWRITE_JPEG_QUALITY, 88])
+        print("->", f)
 
 
 def cmd_blind(a):
@@ -152,7 +179,7 @@ if __name__ == "__main__":
     p = sp.add_parser("measure"); p.add_argument("videos", nargs="+"); p.add_argument("--out", required=True); p.set_defaults(f=cmd_measure)
     p = sp.add_parser("gate"); p.add_argument("film"); p.add_argument("--ref", required=True); p.add_argument("--out", default="review/fingerprint.json"); p.set_defaults(f=cmd_gate)
     p = sp.add_parser("sheet"); p.add_argument("video"); p.add_argument("--out", required=True); p.add_argument("--from", dest="frm", type=float, default=0)
-    p.add_argument("--to", type=float); p.add_argument("--step", type=float, default=1); p.add_argument("--cols", type=int, default=10); p.add_argument("--no-times", action="store_true"); p.set_defaults(f=cmd_sheet)
+    p.add_argument("--to", type=float); p.add_argument("--step", type=float); p.add_argument("--exact", action="store_true", help="the picture of each time itself, also with long steps"); p.add_argument("--cols", type=int, default=10); p.add_argument("--no-times", action="store_true"); p.set_defaults(f=cmd_sheet)
     p = sp.add_parser("blind"); p.add_argument("film"); p.add_argument("--ref", nargs="+", required=True); p.add_argument("--out", default="review/blind")
     p.add_argument("--n", type=int, default=5); p.add_argument("--seed", type=int, default=7); p.set_defaults(f=cmd_blind)
-    a = ap.parse_args(); a.f(a)
+    a = ap.parse_args(); priority.apply(); a.f(a)

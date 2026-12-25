@@ -25,7 +25,7 @@ the level above has nothing:
 | a product, a launch, an event, a person on video | YouTube, official channels first | `source.py library`, then `cut` |
 | a page, an article, a store, an app | a capture of the real page, or its archived copy | `source_queue.py capture`, `source.py capture page` |
 | a video, a channel | its real thumbnail and title | `source.py capture yt` |
-| a document | the real page, with the boxes of the phrases to highlight | `source.py capture pdf --find` |
+| a document | the real page, with the boxes of the phrases to highlight; a wall of documents needs as many different ones as it shows | `source.py capture pdf --find` |
 | a post or a comment | the real post | `source.py posts` |
 | a logo, press or store pictures | Wikidata, the official site, the stores | `source.py real` |
 | a place, history, science, space | Commons, Internet Archive, NASA | `source_queue.py search`, `window` |
@@ -55,6 +55,7 @@ the same file twice:
 ```bash
 python $S/source_queue.py search commons "EXACT NAME" --n 20           # also openverse, archive (--video), nasa
 python $S/source_queue.py capture https://... --out captures/s021 --when 20190517   # archived copy, then the live page
+python $S/source_queue.py capture https://... --out captures/s021 --narrow --find "the quoted words"     # a page the camera comes close to
 python $S/source.py capture pdf https://... --page 3 --find "the phrase" --out captures/s030
 python $S/source_queue.py batch build/requests.json --cap 600 --report build/sourcing_report.json   # many at once, 10 minutes at most
 ```
@@ -62,6 +63,14 @@ python $S/source_queue.py batch build/requests.json --cap 600 --report build/sou
 Use the queue for Commons, Openverse, archive.org, the Wayback Machine and news pages, especially with several builders:
 separate scripts hitting the same site get everyone blocked. It refuses YouTube, which has its own budget in
 `source.py`. If a program already uses port 8765, set `VSR_QUEUE_PORT`.
+
+A capture that prints `NOT COMPLETE` or `CUT` is not finished: look at it, then take it again or use `--top`.
+A page that is quoted is captured narrow (470 px wide, sharp): its column then fits the frame when the camera is close, and `NAME.json` gives the boxes of
+each `--find` phrase, line by line. Copy that file beside the picture into `project/assets/`: `edge_check.py` then follows the marked words.
+
+The channel's recurring place (a monitor on a desk in the dark, a table, a wall) is one composed picture, made once from the subject's own footage:
+`python $S/source.py place --back CLIP.mp4@2.6 --desk WOOD.jpg --out project/assets_src/place.jpg`. Furnish it like the reference does (a phone, papers, a lamp:
+real cut-outs with a shadow where they stand); an empty desk is the first thing a viewer notices. Cut-outs: `python $S/source.py cutout PHOTO.jpg --out DIR`.
 
 **3. Cut and look.** The library is cut on this machine without new requests:
 
@@ -102,11 +111,22 @@ python $S/reframe.py fix CLIP.mp4 --box auto --out build/clips            # a sm
 - When you will render on a rented host with a fast connection, large sources can be cut there instead: see
   [render hosts](../references/render-hosts.md).
 
-**6. Write the records** as you go.
+**6. Are the pictures clean?** (rule R30)
+
+```bash
+python $S/asset_check.py project/assets --kit style/pack/assets --out review      # -> review/CLEAN.md, review/clean.jpg
+```
+It names cut-outs that are cropped straight on a side (`cut-flat`) or at the bottom (`cut-foot`: a camera without its base looks like a square), have a line of the old background round them or bits beside them, pictures that are too small, blown up or full of
+jpeg squares. Look at `clean.jpg`, then clean the picture or take a better one. One that is fine as it is used: `- asset NAME: why` in
+`review/DISMISSED.md`. Prefer the largest file of the source page, never its thumbnail.
+
+**7. Write the records** as you go.
 
 - `ASSETS.md`, one line per visual: `- s014: real | https://... | the keynote, 17 May 2019`. Kinds: `real`, `capture`,
-  `alt` (other footage of the same subject), `rebuilt`, `procedural` (a motion graphic). A rebuilt picture of something
-  real needs `searched: what you tried and why it failed`.
+  `alt` (other footage of the same subject), `procedural` (a map, a chart, arrows, type, a ground), `drawn` (only what the channel
+  itself draws, `as in VIDEO@9:32`, or what the user asked for, `asked: ...`). **Every scene with a picture has its line**: a picture without one stops
+  the render.
+  Write the seconds of the source into every `real` row of a clip (`45.2-49.9 s`): a picture used twice is found by address and seconds, whatever the file is called.
 - `CREDITS.md`: `pick --credits` writes its own block; add the files you found through the queue by hand, with author,
   page and licence.
 
@@ -134,7 +154,7 @@ picture belongs to. Most lines about the subject show the subject itself.
 ## Common mistakes
 
 - **Choosing by title or by score, without looking.** Automatic matching picks logo cards and presenters.
-- **A page captured whole.** Unreadable on a phone. Capture sharply (`--scale 2`), then plan to frame the passage the
+- **A page captured whole.** Unreadable on a phone. Capture it narrow (`--narrow`), then plan to frame the passage the
   voice reads, so that no line of text is cut at an edge.
 - **A photo with a watermark, or a low-quality logo pulled from a thumbnail.** Use the official file. Show logos
   unaltered, in their own shape.

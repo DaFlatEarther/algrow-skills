@@ -58,7 +58,7 @@ For each device, write down: **trigger** (what in the script calls it), **count 
 - **Labels and callouts**: arrows, circles, boxes and underlines drawn over footage, often animated (stroke draw-on).
 - **Numbers**: counters that tick up, big stat cards, dates.
 - **Section cards / chapter titles**: their frequency tells the video's structure.
-- **Quotes / documents / tweets**: highlighted lines on a document, a fake tweet / headline card, a zoom into the text.
+- **Quotes / documents / tweets**: highlighted lines on a document, a real post / headline card, a zoom into the text.
 
 ## Graphics
 - **Maps**: flat or 3D, route lines that draw, pins, country highlights, zoom from globe to city.

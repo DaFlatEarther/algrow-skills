@@ -132,6 +132,38 @@
     const tr = texts.map(() => []), br = outl.map(() => []), mr = media.map(() => []), tops = [], states = [];
     const cards = all.filter((e) => e instanceof HTMLElement && !mediaSet.has(e) && bgOf(e) > .6), kr = cards.map(() => []);
     const mIdx = new Map(media.map((e, i) => [e, i]));
+
+    // things that are drawn while the shot runs (a marker sweep, an underline, a circle, a bar): [how much of it is there, how visible it is, how much of it is in the frame]
+    const num = (v, whole) => (/%$/.test(v) ? (parseFloat(v) / 100) * whole : parseFloat(v) || 0);
+    const drawn = (e, kind) => {
+      const c = cs(e);
+      if (kind === "sweep") {
+        const w = e.offsetWidth || 1, h = e.offsetHeight || 1, q = c.clipPath;
+        if (q.startsWith("inset(")) { const m = q.slice(6, -1).split(" round ")[0].trim().split(/\s+/), [t, r, b, l] = [m[0], m[1] ?? m[0], m[2] ?? m[0], m[3] ?? m[1] ?? m[0]]; return Math.min(1, Math.max(0, 1 - (num(l, w) + num(r, w)) / w)) * Math.min(1, Math.max(0, 1 - (num(t, h) + num(b, h)) / h)); }
+        if (q.startsWith("polygon(")) { const p = q.slice(8, -1).replace(/^(nonzero|evenodd),\s*/, "").split(",").map((x) => x.trim().split(/\s+/)), x = p.map((v) => num(v[0], w)), y = p.map((v) => num(v[1], h)); return Math.min(1, (Math.max(...x) - Math.min(...x)) / w) * Math.min(1, (Math.max(...y) - Math.min(...y)) / h); }
+        return 1;
+      }
+      if (kind === "stroke") {
+        if (c.strokeDasharray === "none") return 1;
+        const d = c.strokeDasharray.split(/[ ,]+/).map(parseFloat), L = +e.getAttribute("pathLength") || e.getTotalLength(), o = Math.abs(parseFloat(c.strokeDashoffset) || 0);
+        return d[0] >= .9 * L ? 1 - Math.min(1, o / d[0]) : (d[1] || 0) >= .5 * L && !o ? Math.min(1, d[0] / L) : 1;
+      }
+      const m = /^matrix\(([^)]+)\)/.exec(c.transform), k = m ? m[1].split(",").map(parseFloat) : [1, 0, 0, 1], w = (parseFloat(c.width) || 0) * Math.abs(k[0]), h = (parseFloat(c.height) || 0) * Math.abs(k[3]);
+      return Math.abs(k[1]) + Math.abs(k[2]) > .02 ? null : [w, h];
+    };
+    const grow = [], inDefs = (e) => e.closest("mask,clipPath"), cand = Array.from(root.querySelectorAll("*")).filter((e) => !e.closest("script,style,filter,template") && (inDefs(e) || !e.closest("defs")));
+    if (cand.length < 6000) {
+      const kinds = cand.map((e) => (e instanceof HTMLElement ? (mediaSet.has(e) || bgOf(e) <= .6 ? ["sweep"] : ["sweep", "bar"]) : e instanceof SVGGeometryElement ? (e.tagName === "rect" ? ["stroke", "bar"] : ["stroke"]) : [])), seen = cand.map(() => ({}));
+      for (let t = 0; t < dur + .5; t += .5) { seek(t); cand.forEach((e, i) => kinds[i].forEach((k) => { if (k === "sweep" && cs(e).clipPath === "none" && !seen[i][k]) return; const v = drawn(e, k); (seen[i][k] = seen[i][k] || []).push(v); })); }
+      cand.forEach((e, i) => { for (const k of kinds[i]) { const v = (seen[i][k] || []).filter((x) => x !== null); if (v.length < 2) continue;
+        let on = e; const d = inDefs(e); if (d) { on = Array.from(root.querySelectorAll("*")).find((x) => [x.getAttribute("mask"), x.getAttribute("clip-path"), x.getAttribute("style")].some((q) => q && q.includes("#" + d.id + ")"))); if (!on) continue; }
+        if (k === "bar") {                              // one side grows from (nearly) nothing, the other one stays: not a thing that pops up as a whole
+          const w = v.map((q) => q[0]), h = v.map((q) => q[1]), W1 = Math.max(...w), H1 = Math.max(...h), at = (l, m) => Math.min(...l) < .35 * m, side = at(w, W1) && !at(h, H1) ? 0 : at(h, H1) && !at(w, W1) ? 1 : -1;
+          if (side < 0 || [W1, H1][side] < 60 || W1 * H1 > .35 * W * H) continue; grow.push({ e, on, kind: k, side, max: [W1, H1][side], row: [] });
+        } else if (Math.max(...v) - Math.min(...v) > .3) grow.push({ e, on, kind: k, row: [] });
+      } });
+    }
+    const typed = texts.map(() => []);
     let html0 = root.textContent.length;
     for (const t of T) {
       seek(t); memo = new Map();
@@ -142,6 +174,9 @@
         if (b.svg && c.strokeDasharray !== "none" && parseFloat(c.strokeDashoffset) / (parseFloat(c.strokeDasharray) || 1) > .05) o = 0;
         br[i].push(o > .03 ? [o, R(b.el.getBoundingClientRect())] : [o, null]); });
       cards.forEach((e, i) => { const o = shown(e); kr[i].push(o > .03 ? [o, R(e.getBoundingClientRect())] : [o, null]); });
+      for (const g of grow) { let v = drawn(g.e, g.kind); if (g.kind === "bar") v = v ? v[g.side] / g.max : 0; const b = R(g.on.getBoundingClientRect()); g.row.push([v, shown(g.on), area(b) ? area(inter(b, [0, 0, W, H])) / area(b) : 1, b]); }
+      texts.forEach((x, i) => { while (typed.length < texts.length) typed.push(Array(T.indexOf(t)).fill(["", 0])); const q = tr[i][tr[i].length - 1], b = q[1];
+        typed[i].push([b ? x.nodes.filter((n) => shown(n.parentElement) >= .5).map((n) => n.nodeValue).join("").replace(/[\s\u00a0]+/g, "") : "", b && area(b) ? area(inter(b, [0, 0, W, H])) / area(b) : 0]); });
       if (texts.length < 60) {                          // [text, x, y, letter size] of everything readable, reading order
         const now = [];
         texts.forEach((x, i) => { const q = tr[i][tr[i].length - 1]; if (!q[1] || q[0] < .25 || area(inter(q[1], [0, 0, W, H])) < .5 * area(q[1])) return;
@@ -178,6 +213,34 @@
     const vis = (row) => { const mx = Math.max(...row.map((r) => r[0])), k = row.map((r, i) => (r[1] && r[0] >= .3 * mx && area(inter(r[1], [0, 0, W, H])) > 0 ? i : -1)).filter((i) => i >= 0); return k.length ? [k[0], k[k.length - 1]] : null; };
     const tailV = (row) => { const n = row.length - 1, i = Math.max(0, n - Math.round(.2 / dt)); return row[n][1] && row[i][1] && n > i ? speed(row[n][1], row[i][1], T[n] - T[i]) : 0; };
     const N = T.length - 1;
+
+    // ---- what is drawn, typed or counted: when it is complete and when it leaves (gone null: it stays until the cut)
+    out.grows = [];
+    const cover = (x, y, own) => { for (const e of document.elementsFromPoint(x, y)) { if (e === own || own.contains(e) || e.contains(own)) return null; if (root.contains(e) && shown(e) > .9 && cs(e).mixBlendMode === "normal" && (mediaSet.has(e) || bgOf(e) > .9)) return e; } return null; };
+    const stays = Math.round(.5 / dt), off = (row, k1, out_) => row.findIndex((q, k) => k > k1 && out_(q, k) && !row.slice(k + 1, k + 1 + stays).some((z, n) => !out_(z, k + 1 + n)));   // gone and not back within half a second (a flash, a twin in another colour)
+    const leave = (o, k1, gone, own, at) => {            // a new layer over it also ends it: looked at for the half second that counts
+      let was; for (let k = k1; k <= N && T[k] <= T[k1] + .5 && (gone < 0 || k < gone); k++) { seek(T[k]); memo = new Map(); const [x, y] = at(k); if (x < 2 || y < 2 || x > W - 2 || y > H - 2) break; const c = cover(x, y, own); if (k === k1) was = c; else if (c && c !== was) { gone = k; break; } }
+      out.grows.push({ ...o, done: T[k1], gone: gone < 0 ? null : T[gone] });
+    };
+    for (const g of grow) {
+      const v = g.row.map((q) => (q[1] > .3 ? q[0] : 0)), k0 = v.findIndex((x) => x > .02); if (k0 < 0) continue;
+      // every stretch in which it grows: a marker may be used twice
+      for (let i = Math.max(1, k0); i <= N; i++) {
+        if (v[i] <= v[i - 1] + .004) continue;
+        const from = i, lo = v[i - 1]; let j = i; while (j < N && v[j + 1] >= v[j] - .004 && (v[j + 1] > v[j] + .0005 || v[Math.min(N, j + 2)] > v[j] + .0005)) j++;
+        i = j; if (v[j] - lo < .3 || j - from < 1) continue;
+        const k1 = from + v.slice(from, j + 1).findIndex((x) => x >= .98 * v[j]), was = g.row[k1], gone = off(g.row, k1, (q, k) => q[1] < .5 * was[1] || q[2] < .5 * was[2] || v[k] < .5 * v[j]);
+        const under = texts.find((x) => x.el === g.on || g.on.contains(x.el));
+        leave({ kind: g.kind, part: name(g.on), text: under ? under.text.slice(0, 60) : "", from: T[from], share: Math.round(v[j] * 100) / 100, box: was[3] }, k1, gone, g.on, (k) => { const b = g.row[k][3]; return [b[0] + .7 * (b[2] - b[0]), (b[1] + b[3]) / 2]; });
+      }
+    }
+    texts.forEach((x, i) => {
+      const s = typed[i]; if (!s) return; let steps = 0, digits = 0, k0 = -1, k1 = -1;
+      for (let k = 1; k <= N; k++) { const a = s[k - 1][0], b = s[k][0]; if (a === b || b.length < a.length || !b) continue; if (!steps) k0 = k; steps++; k1 = k; if (a && a.length === b.length && /\d/.test(b)) digits++; }
+      if (steps < 3 || k1 < 0 || /\d:\d\d/.test(s[k1][0])) return;                     // words that appear at once, and a running clock, are not this
+      const n = s[k1][0].length, gone = off(s, k1, (q) => q[0].length < .5 * n || q[1] < .5 * s[k1][1]);
+      leave({ kind: digits > 1 ? "counter" : "typed", part: name(x.el), text: x.text.slice(0, 60), from: T[k0], share: 1, box: R(tr[i][k1][1] || [0, 0, 0, 0]) }, k1, gone, x.el, (k) => { const b = tr[i][k][1] || [0, 0, 0, 0]; return [b[0] + .7 * (b[2] - b[0]), (b[1] + b[3]) / 2]; });
+    });
 
     // ---- pass 2: settled geometry
     out.texts = [];

@@ -23,7 +23,7 @@ W, H = 160, 90
 def frames(path, fps=None):
     vf = (f"fps={fps}," if fps else "") + f"scale={W}:{H}:flags=area"
     ss = ["-ss", sys.argv[sys.argv.index("--ss") + 1]] if "--ss" in sys.argv else []   # e.g. skip a render pre-roll
-    p = subprocess.Popen(["ffmpeg", "-v", "error"] + ss + ["-i", path, "-vf", vf, "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error"] + ss + ["-i", path, "-vf", vf, "-pix_fmt", "gray", "-f", "rawvideo", "-"],
                          stdout=subprocess.PIPE)
     while True:
         b = p.stdout.read(W * H)
@@ -62,12 +62,56 @@ def ring_mean(b, pix):
     return sum(r) / max(1, len(r)), (min(xs), min(ys), max(xs), max(ys))
 
 
+def outside(b, bb, pad=4):
+    """the middle grey level of a frame of `pad` px round the box, the box itself left out: a glitch slab lies on a lit picture; a
+    dark ground with white words on it does not (its words are inside the box)"""
+    x0, y0, x1, y1 = bb
+    X0, X1, Y0, Y1 = max(0, x0 - pad), min(W - 1, x1 + pad), max(0, y0 - pad), min(H - 1, y1 + pad)
+    r = sorted(b[y * W + x] for y in range(Y0, Y1 + 1) for x in range(X0, X1 + 1) if not (x0 <= x <= x1 and y0 <= y <= y1))
+    return r[len(r) // 2] if r else 0
+
+
+def stray(small, c1, c2):
+    """is small[c1:c2] a picture that belongs to neither side? Both sides are calm (a whip, a slide or a time lapse changes on every
+    frame) and the piece is not a mix of the two (a short dissolve)"""
+    dist = lambda x, y: sum(abs(a - c) for a, c in zip(x, y)) / len(x)
+    n = len(small)
+    if c1 < 5 or c2 + 5 > n:
+        return False
+    if max(dist(small[k], small[k - 1]) for k in list(range(c1 - 3, c1)) + list(range(c2 + 1, c2 + 4))) > 14:
+        return False
+    A, C = small[c1 - 1], small[c2]
+    span = [c - a for a, c in zip(A, C)]
+    size = sum(v * v for v in span)
+    for k in range(c1, c2):
+        X = small[k]
+        d = min(dist(X, A), dist(X, C))
+        u = sum((x - a) * v for x, a, v in zip(X, A, span)) / size if size else 0
+        mix = sum(abs(x - a - u * v) for x, a, v in zip(X, A, span)) / len(X)
+        if d > 14 and not (0 < u < 1 and mix < .45 * d):
+            return True
+    return False
+
+
+def graded(a, b, step=37):
+    """is picture b picture a in another light? A grade, a vignette or a fade changes the light smoothly from the middle to the corners; a
+    camera that flies at a white board also changes all four corners, but it moves the picture. The lighter one has to explain the darker one
+    (measured: a late vignette leaves 23 to 31 % of the change unexplained, a push 57 % and more). a, b: every step-th pixel of a W x H frame"""
+    import numpy as np
+    f, g = (np.asarray(list(v), float) for v in (a, b))
+    at = np.arange(len(f)) * step
+    r = (at % W / (W / 2) - 1) ** 2 + (at // W / (H / 2) - 1) ** 2
+    x, y = (f, g) if f[r > 1].mean() > g[r > 1].mean() else (g, f)
+    A = np.c_[x, x * r, x * r * r, np.ones_like(x), r]
+    return float(np.abs(A @ np.linalg.lstsq(A, y, rcond=None)[0] - y).mean()) < .42 * max(float(np.abs(g - f).mean()), 1e-6)
+
+
 def main():
     path = sys.argv[1]
     off = float(sys.argv[sys.argv.index("--offset") + 1]) if "--offset" in sys.argv else 0.0
     fps = 30.0
     # (a) flashes, every frame; also per frame the corner / centre luma and a coarse picture for cut detection
-    lum, cor, cen, small, cpx = [], [], [], [], []
+    lum, cor, cen, small, cpx, corners = [], [], [], [], [], []
     md, edges, prevb = [], [], None
     for b in frames(path):
         md.append(0.0 if prevb is None else sum(abs(x - y) for x, y in zip(b[::7], prevb[::7])) / len(b[::7]))
@@ -80,10 +124,9 @@ def main():
             ed.append(sd < 2.5 and m < 40 and abs(m - mi) > 12 and isd > 6)     # flat dark band against a textured picture
         edges.append(ed)
         lum.append(sum(b) / (W * H))
-        c = 0
-        for y in list(range(0, 14)) + list(range(H - 14, H)):
-            c += sum(b[y * W:y * W + 24]) + sum(b[y * W + W - 24:y * W + W])
-        cor.append(c / (4 * 24 * 14))
+        four = [sum(sum(b[y * W + x:y * W + x + 24]) for y in ys) / (24 * 14) for ys in (range(0, 14), range(H - 14, H)) for x in (0, W - 24)]
+        corners.append(four)
+        cor.append(sum(four) / 4)
         cen.append(sum(sum(b[y * W + 56:y * W + 104]) for y in range(31, 59)) / (48 * 28))
         small.append(b[::37])
         cpx.append(bytes(b[y * W + x] for y in range(31, 59, 3) for x in range(56, 104, 3)))
@@ -113,7 +156,7 @@ def main():
                     fill = len(pix) / ((bb[2] - bb[0] + 1) * (bb[3] - bb[1] + 1))
                     # the GPU glitch: a flat dark slab (not crushed pure black), wide, >= 5 % of the frame, over lit
                     # footage. Pure-black crushed shadows, flat white cards and set walls are listed for a look only.
-                    hard = lvl < 128 and rm >= 45 and fill >= 0.35 and (
+                    hard = lvl < 128 and rm >= 45 and fill >= 0.35 and outside(b, bb) >= 45 and (
                         (6 <= lvl <= 14 and ar >= 0.05 and bb[2] - bb[0] >= 40) or (lvl >= 4 and ar >= 0.08))
                     # (pure black, level 0-3, is crushed shadow in real footage: black clothes, night skies)
                     (blobs if hard else looks).append({"t": t, "kind": "dark" if lvl < 128 else "bright", "level": lvl,
@@ -141,7 +184,12 @@ def main():
                 if g >= n or cen[f] < 25:
                     break
                 same_centre = sum(abs(x - y) for x, y in zip(cpx[f], cpx[g])) / len(cpx[f]) < 5
-                if same_centre and abs(cor[g] - cor[f]) > max(8, 0.15 * cor[f]):
+                # a grade steps in all four corners the same way; a page or a card that slides through a corner does not
+                step = [q - p for p, q in zip(corners[f], corners[g])]
+                if same_centre and abs(cor[g] - cor[f]) > max(8, 0.15 * cor[f]) and min(abs(v) for v in step) > 4 and (min(step) > 0 or max(step) < 0) and graded(small[f], small[g]):
+                    j = max(range(f, g), key=lambda q: abs(cor[q + 1] - cor[q]))        # the one frame that carries most of it is a change of light too
+                    if abs(cor[j + 1] - cor[j]) > .5 * abs(cor[g] - cor[f]) and not graded(small[j], small[j + 1]):
+                        continue
                     hit = (f, g)
                     break
             if hit:
@@ -158,7 +206,7 @@ def main():
     for c1, c2 in zip(cuts, cuts[1:]):
         if c2 - c1 < 5:
             t = off + c1 / fps
-            if not any(abs(t - d) < 0.3 for d in designed):
+            if not any(abs(t - d) < 0.3 for d in designed) and stray(small, c1, c2):
                 micro.append(round(t, 3))
     # (g) short freezes inside a moving shot: >= 0.3 s with no change after >= 0.5 s of motion
     sfreeze, cutset, k = [], set(cuts), 15
@@ -178,7 +226,7 @@ def main():
         if any(e and not e0 for e, e0 in zip(edges[k], edges[shot0])) or (k == shot0 and False):
             if not bands or off + k / fps - bands[-1] > 1.0:
                 bands.append(round(off + k / fps, 2))
-    fz = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vf", "freezedetect=n=0.002:d=2.5", "-an", "-f", "null", "-"],
+    fz = subprocess.run(["ffmpeg", "-nostdin", "-v", "info", "-i", path, "-vf", "freezedetect=n=0.002:d=2.5", "-an", "-f", "null", "-"],
                         capture_output=True, text=True).stderr
     freezes = [round(off + float(l.split("freeze_start:")[1].split()[0]), 2) for l in fz.splitlines() if "freeze_start:" in l]
     print(json.dumps({"frames": len(lum), "flashes": flashes, "blobs": blobs, "flat_to_look_at": looks, "box_candidates": boxes, "freezes": freezes, "grade_pops": pops, "cuts": len(cuts),

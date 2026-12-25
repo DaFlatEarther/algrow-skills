@@ -15,7 +15,10 @@ Read this before the first scene is built. A film can have the right pictures an
 - **Vary**: the same visible device (a torn hole, a burn) once or twice in a film, never two neighbours of the same kind.
 - About 16 frames, slow start, fast middle, long soft landing. A glitch: 5 frames, sharp.
 
-The first word of a row is what you write in the 4th column of `build/scenes.txt`; `$S/scenekit.py` then moves both cameras (its header has the options and an example each).
+**In the shot book** (`shotbook.py`): `arrive="slide u"`, `whip l`, `push` or `dissolve` in the meta of the scene that arrives; both sides move from one table (`$S/lib/transitions.py`). The last
+sentence of a scene is over before the next one starts to arrive, 9 to 12 frames before the cut.
+
+**In a scenekit scene** the first word of a row is what you write in the 4th column of `build/scenes.txt`; `$S/scenekit.py` then moves both cameras (its header has the options and an example each).
 
 | Kind | Leaves | Arrives |
 |---|---|---|
@@ -33,6 +36,8 @@ The same moves serve **inside** a scene when the place changes (`through()` in t
 **Traps**
 - Never dive into a white area: the frame flashes. Aim at something dark or at one flat colour.
 - From a light ground to a dark one, or back, the light must not jump in one frame: `lens`, or a colour after the kind (`dive #2a0302`).
+- Two eased moves in a row into an opening: the camera stops in front of it and the eye sees a stutter. One curve ([camera moves](camera-moves.md)).
+- A huge letter or picture close to the lens gets jagged and loses pieces in Chrome: fade it out just before it is wider than the frame.
 - No cut in the middle of a camera move: the move lands and holds first, or it is itself the transition.
 - Do not switch the lights off to say that something is negative: the words, the picture and the sound say it.
 

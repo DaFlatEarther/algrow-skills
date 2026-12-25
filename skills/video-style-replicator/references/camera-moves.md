@@ -95,6 +95,21 @@ CameraRig.add(tl, {
 - Events can use `at` (timeline time) instead of `t` (seconds from the shot start).
 - Tested with HyperFrames 0.8.162 and GSAP 3.14.2. Pin those versions in the project, so a CLI update cannot change how the media treatment or the seek works under you.
 
+## Through an opening, in one curve (`scenekit.py`)
+
+Flying through a letter, a ring or a window with two keys (one that stops in front of it, one that goes on) is a stutter: `motion_check.py` reports `camera-stop`.
+Write one curve for the whole way as close `lin` keys. The side move is over before half of the way, the way in goes on, then it glides:
+
+```python
+E = lambda u: u * u * (3 - 2 * u); n = round(d * 30)           # from (x0, y0, z0) at t0, d seconds, through the opening at (ox, oy, oz)
+for k in range(n + 1):
+    u = k / n; c = E(min(1, u / .46))                          # on the centre of the opening long before it passes
+    s.cam(t0 + u * d, x=x0 + (ox - x0) * c, y=y0 + (oy - y0) * c, z=z0 + (z1 - z0) * E(u), ease='lin')
+s.cam(t0 + d + 2, z=z1 - 60, ease='lin')                       # it keeps gliding
+```
+
+The lens is at `z + 1600 / s`: take `z1` so that it ends well behind `oz`. What the camera passes (the ring, the letter) fades out just before it is wider than the frame.
+
 ## 5. Verify
 
 ```bash

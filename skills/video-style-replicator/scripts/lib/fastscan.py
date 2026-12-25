@@ -37,25 +37,16 @@ def grid(path):
             z = np.load(cache)
             _MEM[key] = (z["t"], z["e"], list(z["cuts"]), float(z["dur"]))
             return _MEM[key]
-        import torch
         from PIL import Image
-        m = subject_check._load()
-        proc = subject_check._M["p"]
+        import style_devices
         w, h = _probe(path)
         W, H = 384, max(2, int(round(384 * h / w / 2)) * 2)
-        p = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-an", "-vf", f"fps={FPS},scale={W}:{H}",
+        p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-an", "-vf", f"fps={FPS},scale={W}:{H}",
                             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
         a = np.frombuffer(p.stdout, np.uint8)
         n = a.size // (W * H * 3)
         frames = a[: n * W * H * 3].reshape(n, H, W, 3)
-        embs = []
-        with torch.no_grad():
-            for i in range(0, n, 16):
-                ims = [Image.fromarray(f) for f in frames[i:i + 16]]
-                inp = proc(images=ims, return_tensors="pt")
-                e = m.get_image_features(**inp)
-                e = e.pooler_output if hasattr(e, "pooler_output") else e
-                embs.append(torch.nn.functional.normalize(e, dim=-1).numpy())
+        embs = list(style_devices.embed_pictures([Image.fromarray(f) for f in frames[i:i + 16]] for i in range(0, n, 16)))
         e = np.concatenate(embs) if embs else np.zeros((0, 768), np.float32)
         t = (np.arange(n) + 0.5) / FPS
         cuts = yt_fast.hard_cuts(path, fps=8)
