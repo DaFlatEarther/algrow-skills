@@ -601,7 +601,7 @@ def sheet(a):
     def ours(i):
         m, clip = marks.get(i), sd / "proof" / i / "ours" / "clip.mp4"
         if reel and isinstance(m, dict):
-            return six(reel, float(m["start"]), float(m["end"])), "reel"
+            return six(reel, float(m["start"]), float(m["end"]) - .05), "reel"      # its last picture, not the next device's first
         if clip.exists():
             r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(clip)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
             return six(clip, 0, float(r.stdout or 1)), "proof clip"
