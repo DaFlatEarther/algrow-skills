@@ -8,6 +8,9 @@ library / cut / real / stock / pick) records it as "source_id"; the builder reco
 
     source_id(entry)   -> "yt:<11-char id>" for any YouTube link or id, host + path (+ the query minus time / share
                           parameters) for any other page, else "file:<stem>" with derived suffixes stripped
+    uses(job)          -> every moving or still picture of a film: its scene, its original, the seconds inside it (ASSETS.md,
+                          the `<file>.txt` note beside a cut clip: `source|in|dur|filter`)
+    repeats(uses)      -> pairs of scenes that show the same picture, whatever the files are called
 """
 import re
 from pathlib import Path
@@ -73,3 +76,113 @@ def tag(cands):
             if k:
                 c["source_id"] = k
     return cands
+
+
+# ------------------------------------------------------------------ no picture twice: the address and the second inside it
+FAR = 30.0            # s between two moments of one video: far enough to be another picture
+_ROW = re.compile(r"^\s*[-*]\s*([^:|]+):\s*([A-Za-z]+)\s*\|(.*)$")
+_URL = re.compile(r"https?://[^\s|,;)]+")
+_T = r"(?:\d+:)?\d+(?:\.\d+)?"
+_RANGE = re.compile(rf"(?<![\w.$/:#-])({_T})\s*(s|sec)?\s*(?:to|-|\u2013|\.\.)\s*({_T})(?![\w:%/-]|\.\d)\s*(s\b|sec\b)?(?!\s*(?:million|billion|thousand|percent|years?|%|px|x\b))", re.I)
+_POINT = re.compile(rf"\b(?:at|from)\s+({_T})\s*(?:s\b|sec\b)", re.I)
+_VIA = re.compile(r"([\w.@-]+\.(?:mp4|mov|mkv|webm|m4v))(?:\s*\([^)]*?\bfrom\s+([\d.:]+)\s*s?\))?", re.I)
+_MOVING = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
+_STILL = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+
+
+def _sec(v):
+    a = str(v).split(":")
+    return float(a[0]) if len(a) == 1 else float(a[0]) * 60 + float(a[1])
+
+
+def _windows(text):
+    """[(t0, t1)] written in a row: `45.2-49.9 s`, `45.2 to 49.9`, `4:44.6-4:50.7`, `at 79 s`"""
+    out = []
+    for a, u, b, v in _RANGE.findall(text):
+        x, y = _sec(a), _sec(b)
+        if y > x and y - x < 600 and (u or v or "." in a + b or ":" in a + b or (len(a) < 4 and len(b) < 4)):
+            out.append((x, y))
+    return out or [(_sec(a), None) for a in _POINT.findall(text)]
+
+
+def uses(job, windows=None):
+    """[{"id", "key", "t0", "t1", "via", "still"}] from the job's ASSETS.md, one per window. `via`: the seconds count inside that cut
+    file, not inside the original. windows {scene id: [(file name, in, out)]}: what the booked film plays of each file."""
+    job, out = Path(job), []
+    try:
+        rows = (job / "ASSETS.md").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in rows:
+        m = _ROW.match(line)
+        if not m or m.group(2).lower() != "real":
+            continue
+        fields = [f.strip() for f in m.group(3).split("|")]
+        u = next((_URL.search(f) for f in fields if _URL.search(f)), None)
+        if not u:
+            continue
+        at = next(i for i, f in enumerate(fields) if _URL.search(f))
+        url, files = u.group(0), " ".join(fields[:at])
+        key, tail = from_value(url), " | ".join([_URL.sub(" ", fields[at])] + fields[at + 1:])
+        path = urlsplit(url).path.lower()
+        still = path.endswith(_STILL)                          # a picture file or a file page; an article is a page, not a picture
+        moving = key.startswith("yt:") or path.endswith(_MOVING) or any(x in files.lower() for x in _MOVING)
+        if not (still or moving):
+            continue
+        wins, via, off = [], None, 0.0
+        if not still:
+            v = _VIA.search(tail)
+            head = tail[:v.start()] if v else tail
+            wins = _windows(head if _windows(head) else tail)
+            if v and not _windows(head):
+                via, off = v.group(1).lower(), _sec(v.group(2)) if v.group(2) else 0.0
+                wins = _windows(tail[v.end():])
+                if v.group(2):
+                    via = None
+            if not wins:                                       # the note beside the cut clip
+                for f in re.findall(r"[^\s,]+\.(?:mp4|mov|mkv|webm|m4v)", files, re.I):
+                    for n in sorted((job / f).parent.glob(Path(f).stem + ".txt")) if (job / f).parent.is_dir() else []:
+                        q = n.read_text(encoding="utf-8", errors="replace").strip().split("|")
+                        try:
+                            wins.append((float(q[1]), float(q[1]) + float(q[2])))
+                            via = Path(q[0]).name.lower()
+                        except (IndexError, ValueError):
+                            pass
+        for sid in re.split(r"[\s,+/]+", m.group(1).strip()):
+            mine = wins
+            if not wins and not still:                         # one long file, played from two places
+                mine = [(a, b) for f, a, b in (windows or {}).get(sid, []) if a > .05]
+            for t0, t1 in mine or [(None, None)]:
+                e = dict(id=sid, key=key, t0=None if t0 is None else t0 + off, t1=None if t0 is None else (t1 if t1 is not None else t0) + off,
+                         via=via, still=still)
+                if e not in out:
+                    out.append(e)
+    return out
+
+
+def repeats(rows, far=FAR):
+    """[(kind, a, b, gap)]: "same" = the same picture (the windows meet, or one still in two scenes), "near" = the same video, moments
+    less than `far` s apart, "unknown" = (ids, key): the rows do not say which seconds. One entry per pair of scenes, the worst."""
+    by, best, dark = {}, {}, {}
+    for r in rows:
+        by.setdefault(r["key"], []).append(r)
+    for key, L in by.items():
+        for i, a in enumerate(L):
+            for b in L[i + 1:]:
+                if a["id"] == b["id"]:
+                    continue
+                if a["still"] or b["still"]:
+                    kind, gap = "same", 0.0
+                elif a["t0"] is None or b["t0"] is None or a["via"] != b["via"]:
+                    dark.setdefault(key, {}).update({a["id"]: 1, b["id"]: 1})
+                    continue
+                else:
+                    gap = max(0.0, max(a["t0"], b["t0"]) - min(a["t1"], b["t1"]))
+                    if gap >= far:
+                        continue
+                    kind = "same" if gap <= 0.5 else "near"
+                k = tuple(sorted((a["id"], b["id"])))
+                if k not in best or (kind, gap) > (best[k][0], -best[k][3]) and kind == "same":
+                    best[k] = (kind, a, b, gap)
+    out = sorted(best.values(), key=lambda q: (q[0] != "same", q[3]))
+    return out + [("unknown", list(ids), key, None) for key, ids in dark.items() if len(ids) > 1]

@@ -34,8 +34,8 @@ other work is possible. Give every download a time limit, and search in named fo
 
 ## Who does what
 
-If you have a tool that starts subagents, use it. One agent alone took 4 hours for 88 devices, half of it waiting for
-clips and photo searches.
+If you have a tool that starts subagents, use it, and follow [the timetable](0-timetable.md): it has the minutes, the two waves and the way to
+hand out work. One agent alone took 4 hours for 88 devices, half of it waiting for clips and photo searches.
 
 | Who | When | What |
 |---|---|---|
@@ -43,7 +43,7 @@ clips and photo searches.
 | the lead (you) | from the start | sweep and inventory in the background; the labels, `DNA.md`, `pack init`, the `moment` of every device; tells the user what will not match; hands out the work and merges it |
 | one agent for pictures, one for sounds | at the same time | real pages, photos and footage into `style/pack/assets/<ID>_*`: the hardest device first, then one device of each builder in turn; the recordings of `sfx_map.json` and the music bed |
 | the lead | next | the hardest frequent device. It settles the shared fonts and colours |
-| builders, one per 6 to 10 devices, 8 at most (then more devices each) | then, all in one go | study, build and prove their own devices (sections 3 and 4) |
+| builders, 6 to 8, at most 5 devices each at a time, the main wave (`pack waves`) first | as soon as the list of moments is checked, all in one go | study, build and prove their own devices (sections 3 and 4) |
 | fresh reviewers, one for each line `run.py review` prints, all in one go | when every device is proven, before the reel | compare devices they did not build with the originals (section 5) |
 
 **Limits.** `compare.py prove`, `compare.py device` and `stills_check.py` wait for their turn by themselves (2 to 4 browsers on the machine): start
@@ -81,9 +81,9 @@ python $S/analyze.py channel fetch --out reap --audio                # short win
 python $S/analyze.py channel sweep --out reap --plan-only            # what the next line will cost
 python $S/analyze.py channel sweep --out reap                        # 10 whole videos at 360p: nothing is missed
 python $S/analyze.py channel analyze --out reap                      # pace, cuts, camera, loudness -> merged.json
-python $S/analyze.py channel devices --out reap
+python $S/analyze.py channel inventory --out reap                    # every moment, grouped, on numbered sheets -> reap/inventory/
+python $S/analyze.py channel devices --out reap                      # after the inventory: it then has much less to do
 python $S/analyze.py channel style --out reap                        # -> reap/style/CHANNEL_STYLE.md
-python $S/analyze.py channel inventory --out reap                    # every moment, grouped -> reap/inventory/
 ```
 
 **With Algrow, download everything at once.** Inside the Algrow app the commands above already do it: go on with them. Outside it, when you
@@ -96,8 +96,12 @@ python $S/analyze.py channel local reap/full/*.mp4 --out reap      # the windows
 python $S/analyze.py channel sweep --out reap ref/360/*.mp4       # start it as soon as the small files are there
 ```
 
+Check them at once: `python $S/source.py yt --check ref/360/*.mp4 reap/full/*.mp4` names every file that was cut short. A video over 40 minutes comes in the
+ranges that `source.py yt --ranges SECONDS` prints, and `--join OUT PART...` puts them together.
+
 Every sharp clip is then cut on this machine, with no other download. Details and limits:
-[youtube access](../references/youtube-access.md). Without Algrow, go on with the commands above.
+[youtube access](../references/youtube-access.md). Without Algrow, go on with the commands above. Either way
+look and measure on the 360p files as soon as they are there, and never wait for the sharp ones.
 
 For files on disk, replace pick and fetch with `analyze.py channel local FILE... --out reap`, and give the files to the
 sweep: `analyze.py channel sweep --out reap FILE...`. Run the downloads and the inventory in the background and look at
@@ -112,7 +116,8 @@ The windows give you sharp frames. The sweep and the inventory are the real extr
 rarely falls inside a window.
 
 Then look, in this order: `reap/inventory/INDEX_*.jpg`, `reap/inventory/groups/*.jpg`,
-`reap/inventory/categories/*.jpg`, then the sheets in `reap/style/`. Label every recurring group in
+`reap/inventory/categories/*.jpg`, then the sheets in `reap/style/`. The inventory puts 12 groups on each
+`OVERVIEW_*.jpg`: label from these. Label every recurring group in
 `reap/inventory/LABELS.md`, after the arrow:
 
 ```
@@ -160,15 +165,18 @@ python $S/fingerprint.py sheet A.mp4 --out reap/style/timeline_1.jpg --from 0 --
 ```bash
 python $S/analyze.py pack init reap --out style --name "Own name"   # a name of your own, never the channel's
                                                        # -> style.json, STYLE.md, pack/ with a placeholder per device
-python $S/analyze.py pack sync style --reap reap       # later: adds newly labelled devices, keeps your compositions
+python $S/analyze.py pack sync style --reap reap --data-only    # later: adds newly labelled devices, touches no page and no theme
+python $S/analyze.py pack waves style                  # marks the 15 to 20 devices to build first (priority: main)
 ```
 
-Both commands write `style/pack/theme.css` again from `style.json`. Change colours and font names in `style.json`, and
-after each of them add the shot book's base classes and one `@font-face` per font file (`style/pack/assets/`):
+The first two commands write `style/pack/theme.css` again from `style.json`: change colours and font names there, put the font files into
+`style/pack/assets/`, and add one `@font-face` per file.
 
-```bash
-python -c "import sys; sys.path[:0]=['$S','$S/lib']; import shotbook; open('style/pack/theme.css','a',encoding='utf-8').write(shotbook.BASE_CSS)"
-```
+**The starter.** `pack init` also brings three files (an older pack: `pack starter style --reap reap`). It never writes over yours:
+
+- `pack/devices/common.py`: ground, page with focus and marker, typing on the word times, card, cut-out, a camera that never stops, and five whole devices to start from;
+- `pack/devices/kit.json`: every value of the channel in one place. Correct it before anybody builds: fonts, marker colour (only guessed), ground, camera;
+- `BUILDER.md`: the one-page brief. Fill the `{{blanks}}` once and give it to each builder with its ids.
 
 Look inside the biggest groups before you label them: the largest often hold several different effects.
 
@@ -201,6 +209,9 @@ python $S/analyze.py channel clip --out reap VIDEO_ID@4:12.3-4:15.6 VIDEO_ID@9:0
 python $S/analyze.py channel clip --out reap --list style/style.json     # or: the moment of every device and 2 more examples
 ```
 
+Compare the font on three lines that hold M, I, i, l, t, 0 and 1 (`text font` with `--line "AT;BOX;TEXT"` twice, then look at `font_match.jpg`): one line has misled us
+between two faces of the same family. One wrong detail (a plain zero, a footed 1): `text patch`, once, before anybody builds.
+
 `clip` cuts from `reap/full/` at once when the video is there, and downloads only when it is not. Give it every moment in one
 call (`--list FILE`: one a line). `@4:12-4:15` is exactly those seconds; `@9:03` alone is 8 s with that moment in the middle. On `MISMATCH` (the
 sweep shows another picture at that time), look at the clip before you use it. Make a clip of the moments a film will be compared with: the whole videos are deleted with the pack's end, clips stay.
@@ -217,6 +228,7 @@ Write, from what you saw:
   [device catalog](../references/device-catalog.md). They catch the rare devices the grouping misses.
 - In `style.json`, `type_roles` (font, weight, case, size and colour of each text role) and the fonts' `note`; in
   `style/camera.json`, the easing of each preset; in `style/sfx_map.json`, the sounds and the music bed.
+  Read `sound_check` in `reap/inventory/inventory.json` first: "no effects on its graphics" means that the channel's pops and transitions are silent, and so are yours.
 - `style/STYLE.md`: replace the short one `pack init` wrote with the [template](../references/style-spec-template.md), one `### D07` section per device,
   and a Feasibility section made with [feasibility](../references/feasibility.md). Tell the user which effects will
   match, which will be substitutes and which you cannot make, then
@@ -295,7 +307,7 @@ appear with real text lengths and real pictures.
 
 **No real, identifiable person as sample content** on an effect that accuses, mocks, crosses out or hides somebody (a bar over
 the eyes, a red cross, a "liar" stamp), and no private person's name, comment or picture on any effect. The user publishes
-these samples without looking twice. Use a public-domain portrait, an object, a drawn character or the user's own material.
+these samples without looking twice. Use a public-domain portrait, an object or the user's own material.
 
 **Build in batches of about 10, the most used first, and prove each batch before the next.** Builders working side by side each do so with
 their own devices. One command renders, scores and
@@ -305,7 +317,11 @@ checks what changed, several devices at once, and tries a failed render again by
 python $S/compare.py prove style                  # every device without a proof of its composition as it is now
 python $S/compare.py prove style --only D07,D12   # these
 python $S/stills_check.py pack style --only D07   # box, screen, text and card faults, measured in the page
+python $S/look.py strips --pair REF.mp4@251.3 style/proof/D07/ours/clip.mp4@0 D07 --seconds 3 --fps 10 --out look/D07.jpg   # its entrance and exit, theirs above
 ```
+
+A device that hands over to the next clip, or leaves on purpose, says so on its root: `data-ends="handover 5.4"` or `"exit 5.4"`, `data-starts="handover .4"`.
+A marker behind words is `data-role="marker"`. The finish check then does not list them.
 
 It says, for each device, what a viewer would notice: "the reference moves at 1.40 s and the build does not", "300 ms late".
 Look at `style/proof/D07/worst.jpg` and the strips, fix the largest difference first, run it again. Three answers need care:
@@ -346,16 +362,15 @@ the user can accept it.
 1. Run `npx hyperframes@0.8.162 check --json` in `style/pack`, then `python $S/stills_check.py pack style` (every device,
    -> `style/proof/FINISH.md`), and fix what they report. `run.py` wants that file newer than the last device edit and every
    row closed: fixed, or dismissed in `style/proof/DISMISSED.md` as `- D07 box-fit: why (D07/worst.jpg)`.
-2. Order `style/pack/index.html` so that every device plays once at its real duration, on one subject. Render it and
-   add the sounds, which the sounds agent has ready by now, from recordings ([recorded audio](../references/recorded-audio.md) has the manifest format):
+2. Order `style/pack/index.html` so that every device plays once at its real duration, on one subject. The reel is joined from the proof
+   clips (nothing is rendered twice), with the sounds the sounds agent has ready by now ([recorded audio](../references/recorded-audio.md) has the
+   manifest format):
    ```bash
-   npx hyperframes@0.8.162 render style/pack --fps 30 --output style/reel_picture.mp4
-   python $S/lib/recorded_audio.py style/reel_picture.mp4 style/audio-sources.json style/pack/renders/reel.mp4
-   python $S/analyze.py reel style/pack/renders/reel.mp4 --out style/reel_sheet.jpg
+   python $S/analyze.py pack reel style --audio-sources style/audio-sources.json     # -> style/pack/renders/, reel_marks.json, the sheet
    ```
    The newest MP4 in `style/pack/renders/` is the one checked. If the user asked for a silent reel, quote them in
    `style/SILENT.md`.
-3. Write the exact interval of each device in `style/reel_marks.json`: `{"D07": {"start": 12.4, "end": 15.5}}`, then
+3. `pack reel` has written the exact interval of each device in `style/reel_marks.json`. Run
    `python $S/run.py check fidelity --dir .` (-> `review/fidelity/`, each device in the reel against its moment).
 4. You see still frames and hear nothing. Look at the reel sheet, and at a dense strip of each join between two devices
    (`analyze.py frames REEL --at T --span 0.6 --fps 30`). `finish` tells the user that nobody listened to it; leave that in.

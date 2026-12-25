@@ -195,7 +195,7 @@ def src_frame(src, t, pr, cache):
         f.mkdir(exist_ok=True)
         o = f / (re.sub(r"\W", "_", p.stem) + f"_{t:.2f}.png")
         if not o.exists():
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{float(t):.3f}", "-i", str(p), "-frames:v", "1", str(o)],
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{float(t):.3f}", "-i", str(p), "-frames:v", "1", str(o)],
                            stdin=subprocess.DEVNULL)
         im = Image.open(o).convert("RGB") if o.exists() else None
     cache[key] = im
@@ -324,7 +324,7 @@ def find(lines, want, W, H):
 
 
 def ref_frame(ref, t, w, h, tmp):
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{max(t, 0):.3f}", "-i", ref, "-frames:v", "1", "-vf",
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{max(t, 0):.3f}", "-i", ref, "-frames:v", "1", "-vf",
                     f"scale={w}:{h}", str(tmp)], check=False, stdin=subprocess.DEVNULL)
     return Image.open(tmp).convert("RGB") if tmp.exists() else Image.new("RGB", (w, h), "gray")
 
@@ -543,7 +543,7 @@ def check(a):
         def pull(t):
             f = stills / f"at-{t:g}s.png"
             if not f.exists():
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", a.video, "-frames:v", "1",
+                subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{t:.3f}", "-i", a.video, "-frames:v", "1",
                                 str(f)], check=False, stdin=subprocess.DEVNULL)
         list(ex.map(pull, times))
     else:

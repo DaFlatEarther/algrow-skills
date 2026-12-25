@@ -7,6 +7,7 @@ A tag ("dark", "tense") does not say whether a track holds under a voice for min
 --seconds of it (give the length its part of the film needs):
   beat    tempo in bpm from the pulse at 30 to 90 Hz, "-" when there is no clear one
   notes   note starts per second: under 2.5 the track is a drone or a slow pad
+  secs    seconds of music, without the fade and the silence at its end (shown with the name)
   holes   % of the seconds 8 dB or more under the track's own median: the bed goes away and comes back
   swing   dB between its loud and its quiet seconds (90th minus 10th percentile): over 8 it pumps under the voice
   start   dB of its first 15 s against the median: under -6 the opening of the film stays empty
@@ -71,15 +72,19 @@ def tone(spec, freqs):
     return float((freqs[b] * spec[b]).sum() / (spec[b].sum() + 1e-20))
 
 
-def read_track(path, x):
+def read_track(path, x, ended=False):
     x = x.astype(float)
     if len(x) < 20 * sm.SR:
         return None
     lead = np.flatnonzero(np.abs(x) > 1e-3)
-    x = x[lead[0]:] if len(lead) else x                          # the mix starts a track at its first sound too
+    x = x[lead[0]:(lead[-1] + 1 if ended else None)] if len(lead) else x      # the mix starts a track at its first sound too
     n = len(x) // sm.SR
     lv = 20 * np.log10(np.sqrt((x[: n * sm.SR].reshape(n, sm.SR) ** 2).mean(axis=1)) + 1e-6)
     med = float(np.median(lv))
+    if ended:                                                    # the fade and the silence after the last note are no holes
+        body = np.flatnonzero(lv >= med - 8)
+        n = int(body[-1]) + 1 if len(body) else n
+        x, lv = x[: n * sm.SR], lv[:n]
     # note starts: spectral flux at 11 kHz, 93 ms windows every 23 ms, peaks over one standard deviation
     y = resample_poly(x, 1, 2)
     k = np.lib.stride_tricks.sliding_window_view(y, 1024)[::256] * np.hanning(1024)
@@ -161,14 +166,15 @@ def main(tracks, refs, seconds, most, out, kw):
     print(f"{'track':34s} beat  notes/s  holes%  swing  start  tone")
     res = []
     for f in files(tracks):
-        t = read_track(f, load(f, seconds))
+        x = load(f, seconds)
+        t = read_track(f, x, ended=len(x) < (seconds - 0.5) * sm.SR)
         if not t:
             print(f"{Path(f).name[:33]:34s} unreadable or under 20 s")
             continue
         t["why_not"] = judge(t, ch)
         t["fits"] = not t["why_not"]
         res.append(t)
-        print(f"{t['track'][:33]:34s} {t['beat_bpm'] or '-':>4}  {t['notes_per_s']:7.1f} {t['holes_pct']:7.0f} {t['swing_db']:6.1f} {t['start_db']:6.1f} "
+        print(f"{t['track'][:27] + ' ' + str(t['seconds']) + ' s':34s} {t['beat_bpm'] or '-':>4}  {t['notes_per_s']:7.1f} {t['holes_pct']:7.0f} {t['swing_db']:6.1f} {t['start_db']:6.1f} "
               f"{t['tone_hz']:5d}  " + ("FITS" if t["fits"] else "no: " + "; ".join(t["why_not"])))
     if out:
         Path(out).write_text(json.dumps(dict(channel=ch, clips=rows, tracks=res), indent=1), encoding="utf-8")

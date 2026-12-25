@@ -39,7 +39,7 @@ through the whole move and names the ones cut by an edge or too close to it (abo
 python $S/edge_check.py project all --step .3 --margin 5        # or S01,S06,S11 ...: split the scenes over 4-5 runs at once
 ```
 
-A calendar or a card that the camera crosses on purpose is a false alarm; a sentence, a number or a headline is not.
+It also names a marked phrase, or the lines round it, that the frame cuts. A calendar or a card that the camera crosses on purpose is a false alarm; a sentence, a number or a headline is not.
 
 Fix everything in one go, in the shot files or in the device, book again, take the stills of the fixed shots only into
 the same folder, and look at them. Run `check` once more, because `run.py` wants `STILLS.md` newer than the project;
@@ -47,9 +47,24 @@ do not go through all the sheets again.
 
 ## 1b. Filler (rule R20)
 
-`python $S/origin_check.py check .` takes a second. `BLOCK` lines are placeholder text filling the frame: fix them, the render scripts refuse them too. `look` lines are
-hints: look at the still, and leave the scene alone when it is clean. While you have the pair sheets open, ask one thing of every new effect: has it lost a part
+`python $S/origin_check.py check .` takes a second. `BLOCK` lines are placeholder text filling the frame, a picture that `ASSETS.md` does not account
+for, or a drawing of something real: fix them, the render scripts refuse them too. Then `python $S/origin_check.py sheet .` puts every scene on
+sheets for the reviewer of section 1c, who names what looks made up in `review/REAL.md`. `look` lines are hints: look at the still, and leave the scene alone when it is clean. While you have the pair sheets open, ask one thing of every new effect: has it lost a part
 that the reference moment has (the logo on the line, the label, the light)?
+
+## 1c. Nothing outside the kit (rule R29)
+
+```bash
+python $S/kit_check.py check project --style style --stills project/stills     # -> review/KIT.md, review/kit_blind_*.jpg
+```
+It looks at every scene, whatever the scene says it is. `BLOCK`: a scene that names no real device of the kit, a font the kit does not have, a remix with a
+colour of its own. `look`: a still brighter, flatter or busier than every device. A colour that comes from a real logo or page: `- kit S03: why` in
+`review/DISMISSED.md`.
+
+Each remixed scene is on a blind sheet among real devices. Give the sheets to a **fresh reviewer** with one question and nothing else: "Every
+picture should come from the same channel. Which one does not, and what gives it away? One number, or none." Do not say that something is new. Write the answers
+in `review/KITBLIND.md` (`- sheet 1: 4 | flat white ground, thin letters`), then `python $S/kit_check.py judge project`. A scene that was picked out
+gets what was named fixed, once, and one new sheet.
 
 ## 2. The mix
 
@@ -62,23 +77,29 @@ python $S/mix_audio.py mix --audio-sources build/audio-sources.json --voice buil
 ```
 
 `audio-sources.json` lists each recording with its origin and licence; without it the mix is refused
-([recorded audio](../references/recorded-audio.md)). The defaults put the music 19 dB under the voice and the effects 14
-dB under it. Use the reference's measured levels when they differ, and its loudness for `--target`.
+([recorded audio](../references/recorded-audio.md)). The defaults put the music 19 dB under the voice and the effects 18
+dB under it; the check refuses an effect that comes closer than 12 dB (R31). Use the reference's measured levels when they differ, and its loudness for `--target`.
 
 ## 3. The render
 
 Book the last version first; the film must be newer than the project. Pick one of the two:
 
-**On this machine.** Works on a normal PC with a graphics card, and leaves it usable:
+**On this machine.** Works on a normal PC with a graphics card:
 
 ```bash
-python $S/local_render.py project --out project/renders --parts 12 --at-once 3 --workers 3     # --only 4,7 makes parts again
+python $S/fast_render.py project --out project/renders     # the same command again goes on where it stopped
 python $S/finish_film.py project --renders project/renders --audio build/mix.wav --vignette 0.35 --grain 2 \
   --fade 3.5 --black 1.0 --out out/final.mp4 --prelook out/final_prelook.mp4
 ```
 
-Run both in the background. Measured on an RTX 4060: 2 min 44 s of film in 12 parts, 3 at once, rendered in 3 min 20 s. Rendered in
-one piece, 8 min 50 s of film took 24 to 30 minutes, and 14 to 29 of finish.
+Exit 1 means a file did not load: it is named, repair it and call the command again, finished pieces are kept. Exit 3 means a scene needs
+HyperFrames' own player: use the slower way, `local_render.py project --out project/renders --parts 12 --at-once 3 --workers 3` (`--only 4,7` makes
+parts again, `--resume` keeps finished ones, also in `motion_blur.py`).
+
+**Somebody works on this computer meanwhile**: `python $S/lib/priority.py power light`. Every script reads it, `power normal` ends it.
+
+Run both in the background. Measured on a laptop with an RTX 4060: 30 seconds of film in 70 seconds with `--browsers 5`, so about 10 minutes for 4 minutes of film. After a fix only
+the changed pieces are made again. A range (`--range 1:02.5 1:07.5`) gets its own `--out`.
 
 **On a rented GPU host.** Faster, costs money, and is only started if the user agreed to it:
 
@@ -99,16 +120,18 @@ reference does not have. They are applied here and not in the pages, so they nev
 ## 4. In motion, before anybody sees it
 
 This is for every render that leaves your hands: the film, but also a preview of 20 seconds. It takes about a minute.
+Effects or test scenes shown before the film go out as one file per style, joined one after the other, with the voice and its quiet music: loose silent
+clips cannot be judged.
 
 ```bash
 python $S/motion_check.py out/final.mp4 --project project --scenes project/shots.json --words build/words.json --voice audio/voice.wav --out review/motion
 python $S/picture_check.py out/final.mp4        # rule R23; a film rendered in parts: give every part, in order
 ```
 
-It measures what goes wrong only while things move (rules R15 to R18) and makes sheets with one row per event: each arrival,
+It measures what goes wrong only while things move (rules R4, R15 to R18, tilted bars of R26) and makes sheets with one row per event: each arrival,
 box, camera jump and scene end, from 0.1 s before it to 1.1 s after it. **Look at every sheet.** Per row: does the thing arrive whole?
 Does the box wait for its target? Does the ground keep its black? Does text ever leave its strip? Does the picture leave, or is it
-cut off? Fix first, show after. In `BYEYE.md`, write a `## Motion` section with one line per scene saying what you saw.
+cut off? Is everything still there in the last half second before each scene end? Fix first, show after. In `BYEYE.md`, write a `## Motion` section with one line per scene saying what you saw.
 
 ## 5. Does it feel like the channel
 

@@ -90,8 +90,8 @@ Rules for a card:
 - The real text, unchanged. A long post is shortened with "...", never reworded.
 - The real handle and date. The real avatar for official accounts only; private people get a neutral one.
 - Prefer official accounts and public figures. Do not single out a private person or show anything that exposes them.
-- Never attribute an invented quote to a real person or handle. When nothing real is found, the script makes a generic card
-  ("a player", no handle, no date) marked as illustrative; say so in the report.
+- Never attribute an invented quote to a real person or handle. When nothing real is found, there is no card:
+  show something else that is real for that line.
 - The card's look (font, radius, colours, torn edge) comes from the reference: `--style card_style.json`.
 
 ## Records
@@ -102,8 +102,10 @@ Rules for a card:
 - s03: capture | captures/yt_ID.jpg (https://www.youtube.com/watch?v=ID) | the real thumbnail in the video grid
 - s05: real | https://commons.wikimedia.org/wiki/File:... | the venue in 2019
 - s07: procedural | - | animated counter, a motion graphic
-- s09: rebuilt | - | the 2014 launcher screen; searched: Wayback 2014 to 2016, press kit, Commons (no capture exists)
 ```
+
+There is no kind for "I redrew the real thing". No capture of that screen exists? Show the words of the line, the place, the people or
+another real thing of the story.
 
 Official material is marked `use: editorial` in the manifest: short, credited excerpts for commentary. Whether that is fair
 use where the film is published is the user's decision; say it once in the report.

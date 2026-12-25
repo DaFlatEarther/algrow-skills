@@ -13,6 +13,7 @@ Rules measured here (row check -> rule):
     strip-fullframe                                        R2 no vertical recording as a thin strip between two blurs
     short-shot, short-layer, empty-card                  R3 R4 nothing on screen under the reference's minimum hold
     text-cut, picture-text-cut                           R6   no text cut by a card or the frame
+    cut-early                                            R6   a marker, line, typed text or counter is complete and rests before it goes
     unfinished-move                                      R3   a short shot cut while its picture still moves fast
     label-leaves, label-moving                           R8   a label stays, still, until the cut
     card-margin                                          R10  text keeps its margin inside a card
@@ -25,7 +26,14 @@ Shot record fields (meta of Book.shot; every time in film seconds, every box in 
     boxes    = [{"box": [x0,y0,x1,y1], "target": [x0,y0,x1,y1], "at": t, "kind": "text|screen|object"}]
     insets   = [{"quad": [[x,y] TL,TR,BR,BL], "at": t, "src": file, "src_t": s}]
     cards    = [{"box": [...], "zone": [...], "pad": px, "settled": t, "end": t}]
-A reason must have at least 3 words: it is printed in the report for the reviewer."""
+A reason must have at least 3 words: it is printed in the report for the reviewer.
+A device can say the same in itself, once, so that no shot and no proof has to repeat it. On the root of its page, or on one part of it:
+    data-ends="handover 5.4"    from second 5.4 of the scene it gives the screen to the next clip: its words go, its layers are short
+    data-ends="exit 5.4"        from second 5.4 it leaves on purpose (without a second: the last one)
+    data-starts="handover .5"   the clip of the scene before lies under its first .5 s (without a number: 1 s)
+    data-role="marker"          the coloured bar behind a line of text is a marker, not a card (a copy of the line laid over the line is
+                                recognised without it)
+or in the shot record (ends="handover 5.4", starts="handover"), or in the device's entry of style.json ("ends", "starts")."""
 import hashlib
 import json
 import sys
@@ -317,6 +325,59 @@ def _declared(items, name, text=""):
     return None
 
 
+PASS = re.compile(r"^\s*(handover|exit)\b\s*([\d.]+)?", re.I)
+
+
+def _passing(v, dur, start=False):
+    """"handover 5.4" -> the second (of the scene) where the exit begins; for a start, where the scene before is gone. None: nothing declared"""
+    q = PASS.match(str(v or ""))
+    if not q:
+        return None
+    if q[2]:
+        return min(float(q[2]), dur)
+    return min(1., dur) if start else max(0., dur - 1.)
+
+
+def said_in_page(project, sid):
+    """what a device says about itself in its page: {"ends", "starts"} of the root, {part: (ends, starts)} of its parts, the parts that are markers"""
+    try:
+        page = (Path(project) / "compositions" / f"{sid}.html").read_text(encoding="utf-8")
+    except OSError:
+        return {}, {}, set()
+    root, parts, marks = {}, {}, set()
+    for tag in re.findall(r"<[a-z][^>]*\bdata-(?:ends|starts|role)=[^>]*>", page, re.I):
+        a = {k.lower(): v for k, v in re.findall(r"""\b(data-[a-z-]+)=["']([^"']*)["']""", tag)}
+        said = {k: a["data-" + k] for k in ("ends", "starts") if a.get("data-" + k)}
+        if "data-composition-id" in a:
+            root = said
+        elif said and a.get("data-part"):
+            parts[a["data-part"]] = said
+        if a.get("data-role", "").lower() == "marker":
+            marks.add(a.get("data-part") or "")
+    return root, parts, marks
+
+
+def own_words(r, m, project, dur, devices=None):
+    """the record's meta plus what its device says about itself (_ends, _starts: seconds of the scene; _marks: marker parts)"""
+    root, parts, marks = said_in_page(project, r["id"])
+    dev = next((devices[d] for d in str(r.get("reference_device") or "").split("+") if d in (devices or {})), {})
+    ends, starts = (m.get(k) or root.get(k) or dev.get(k) for k in ("ends", "starts"))
+    labels = list(m.get("labels") or []) + [dict(part=p, leaves="the device says so itself") for p, s in parts.items() if _passing(s.get("ends"), dur) is not None]
+    layers = list(m.get("layers") or []) + [dict(part=p, designed="the device says so itself") for p in parts]
+    return dict(m, labels=labels, layers=layers, _ends=_passing(ends, dur), _starts=_passing(starts, dur, True), _marks=marks)
+
+
+def is_marker(x, texts, marks=()):
+    """a coloured bar one line high behind a line that also stands without it (a copy of the words, or of a part of the line, laid over them)"""
+    c = x["card"]
+    if c["part"] in marks:
+        return True
+    if c["lines"] != 1 or c["box"][3] - c["box"][1] > 2 * max(6., c["line_h"]):
+        return False
+    own = re.sub(r"\W", "", x["text"]).lower()
+    return bool(own) and any(y is not x and own in re.sub(r"\W", "", y["text"]).lower() and _area(_inter(x["ink"], y["ink"])) > .6 * _area(x["ink"]) for y in texts)
+
+
 def shot_rules(r, m, g, eyes, thr, t0):
     """rows of one shot: (level, t, check, message). r = the shot record, m = its meta, g = its geometry"""
     sid, dev, dur, rows = r["id"], str(r.get("reference_device") or ""), g["dur"], []
@@ -332,12 +393,14 @@ def shot_rules(r, m, g, eyes, thr, t0):
         kinds[shape(x)] = kinds.get(shape(x), 0) + 1
     decor = {k for k, n in kinds.items() if n >= 8 and "0" in k and k != "0"}      # a cloud of coordinates / codes: a texture, not labels
     texts = [x for x in texts if shape(x) not in decor]
+    leaving = m["_ends"] if m.get("_ends") is not None else 9e9                # from here on the device goes, on purpose
+    going = lambda t: t >= leaving - .1
 
     # R6: text cut by a card or by the frame
     done = {}
     for x in texts:
         c = x.get("cut")
-        if not c or x["hold"][1] - x["hold"][0] < min(.35, thr):
+        if not c or x["hold"][1] - x["hold"][0] < min(.35, thr) or going(c["at"]):
             continue
         why = _why(_declared(m.get("labels"), x["part"], x["text"]), "leaves", "moves", "cut")
         giant = x["ink"][3] - x["ink"][1] > .28 * H and c["share"] < .12     # a giant word that bleeds a little
@@ -356,7 +419,9 @@ def shot_rules(r, m, g, eyes, thr, t0):
     worst = {}
     for x in texts:
         c = x.get("card")
-        if not c or x.get("cut") or x["hold"][1] - x["hold"][0] < min(.35, thr):
+        if not c or x.get("cut") or x["hold"][1] - x["hold"][0] < min(.35, thr) or going(c["at"]) or is_marker(x, texts, m.get("_marks") or ()):
+            continue
+        if _why(_declared(m.get("labels"), x["part"], x["text"]), "leaves", "moves") and x["hold"][1] - c["at"] < .1:      # measured while it goes
             continue
         l, t, rr, b = c["margin"]
         if (l < 0 and rr < 0) or (t < 0 and b < 0) or c["media"]:            # a word laid across a picture, not text in a card
@@ -376,6 +441,8 @@ def shot_rules(r, m, g, eyes, thr, t0):
     gone, move = [], []
     for x in real:
         d = _declared(m.get("labels"), x["part"], x["text"])
+        if going(x["vis"][1]):
+            continue
         if x["end_op"] >= .3 * x["op"] and x["tail_v"] - g["moves_out"] > 120 and not _why(d, "moves", "leaves"):
             move.append(x)
         elif x["vis"][1] < dur - .15 and not _why(d, "leaves", "moves"):
@@ -396,7 +463,7 @@ def shot_rules(r, m, g, eyes, thr, t0):
         together = len(gone) == len(real) and max(ends) - min(ends) < .35      # the whole title fades over its footage: an exit, not a lost label
         alone = alone and not together
         add("B" if alone else "W", x["vis"][1], "label-leaves", f'"{x["text"][:40]}" goes away {dur - x["vis"][1]:.2f} s before the cut' +
-            (" while its picture stays: hold it to the cut" if alone else " with the rest of the shot: check that the exit reads as designed"))
+            (" while its picture stays: hold it to the cut, or say data-ends=\"exit <second>\" on the device when it leaves on purpose" if alone else " with the rest of the shot: check that the exit reads as designed"))
 
     # R3: a panel that shows up before anything on it does
     for c in g["cards"]:
@@ -572,6 +639,31 @@ def shot_rules(r, m, g, eyes, thr, t0):
     return rows
 
 
+REST, REST_LOOK, REST_MIN = .5, .4, .3        # s between the last bit of a marker, line, typed text or counter and the cut (or its exit): wanted / under this a look / a stop
+KINDS = {"sweep": "marker", "stroke": "line", "bar": "bar", "typed": "typed text", "counter": "counter"}
+
+
+def rest_rules(r, m, g, t0, cover=0.):
+    """R6: what is drawn, typed or counted is complete, and rests, before the scene cuts or its element leaves. cover = s at its end during
+    which the next scene already comes in over it: half of that still counts as seen"""
+    end, bad = g["dur"] - cover / 2, []
+    for q in g.get("grows") or []:
+        if m.get("_ends") is not None and q["from"] >= m["_ends"] - .1:       # it belongs to an exit the device declares
+            continue
+        if _why(_declared(m.get("labels"), q["part"], q.get("text") or ""), "leaves", "moves"):
+            continue
+        rest = min(end, end if q["gone"] is None else q["gone"]) - q["done"]
+        if rest < REST_LOOK - .02:
+            bad.append((rest, q))
+    if not bad:
+        return []
+    rest, q = min(bad, key=lambda x: x[0])
+    what = f'{KINDS[q["kind"]]} "{q["part"]}"' + (f' ("{q["text"][:36]}")' if q.get("text") else "")
+    goes = f'the scene cuts at {end:.2f}' if q["gone"] is None or q["gone"] > end else f'it leaves at {q["gone"]:.2f}'
+    return [("B" if rest < REST_MIN - .02 else "W", round(t0 + q["done"], 2), "cut-early", f'{r["id"]}: the {what} is complete at {q["done"]:.2f} s and {goes} s, {max(0., rest):.2f} s later' +
+             (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "") + f": start it earlier or make it faster, it rests {REST} s; on purpose: labels=[dict(part=, leaves=why)] or data-ends")]
+
+
 def _words(t):
     return re.findall(r"[^\W_]+(?:['\u2019.,][^\W_]+)*", t.lower().replace("\u2019", "'"))
 
@@ -714,7 +806,7 @@ def film_rules(recs, geo, thr, share, fps):
         if not g:
             continue
         nxt = recs[i + 1] if i + 1 < len(recs) else None
-        if nxt and not why and d < 2 * thr and g["moves_out"] > 100 and str((nxt.get("meta") or {}).get("transition_in") or "cut").lower() in ("cut", "hard"):
+        if nxt and not why and m.get("_ends") is None and d < 2 * thr and g["moves_out"] > 100 and str((nxt.get("meta") or {}).get("transition_in") or "cut").lower() in ("cut", "hard"):
             rows.append(("B", round(t0 + d - .1, 2), "unfinished-move", f'{r["id"]} is {d:.2f} s long and its picture still moves at {g["moves_out"]:.0f} px/s when the hard cut comes: '
                          "give it time to settle, slow the move, or carry the cut with one of the style's transitions"))
         # a numbered picture sequence (a baked burn, tear, dissolve) is one effect, not many layers
@@ -728,11 +820,13 @@ def film_rules(recs, geo, thr, share, fps):
             key = "fx" if (k and len(stems[k.group(1)]) >= 2) or p["key"] in ("bg", "canvas") or p["key"].startswith(("card:", "data:")) else p["key"]
             a, b = t0 + p["t0"], t0 + p["t1"]
             q = next((x for x in g["media"] if x["src"] == p["key"]), None)
+            # the clip of the scene before under a handover's first second, the next one's under its last
+            over = (m.get("_starts") is not None and p["t0"] < .05 and p["t1"] <= m["_starts"] + .1) or (m.get("_ends") is not None and p["t0"] >= m["_ends"] - .1)
             layer = [t0 + q["vis"][0], t0 + min(d, q["vis"][1] + 1 / fps)] if q else [a, b]
             if runs and runs[-1]["key"] == key and a - runs[-1]["b"] < .05:
                 runs[-1].update(b=b, layer=[min(layer[0], runs[-1]["layer"][0]), max(layer[1], runs[-1]["layer"][1])])
             else:
-                runs.append(dict(key=key, a=a, b=b, n=p["n"], sid=r["id"], layer=layer, why=why or _why(_declared(m.get("layers"), p["key"]), "designed"),
+                runs.append(dict(key=key, a=a, b=b, n=p["n"], sid=r["id"], layer=layer, why=why or over or _why(_declared(m.get("layers"), p["key"]), "designed"),
                                  dev=r.get("reference_device")))
     flagged = {}
     for i, u in enumerate(runs):
@@ -753,7 +847,8 @@ def film_rules(recs, geo, thr, share, fps):
             continue
         u, dt = min(L, key=lambda q: q[1])
         rows.append(("B", round(u["a"], 2), "short-layer", f'{sid} ({u["dev"]}) shows "{Path(u["key"]).name}" for {dt:.2f} s only' +
-                     (f" (and {len(L) - 1} more)" if len(L) > 1 else "") + f": a stray flash between two beats (minimum {thr:.2f} s); drop it, hold it, or declare layers=[dict(src=, designed=)]"))
+                     (f" (and {len(L) - 1} more)" if len(L) > 1 else "") + f": a stray flash between two beats (minimum {thr:.2f} s); drop it, hold it, or declare layers=[dict(src=, designed=)] "
+                     "(a device that takes over from the scene before or gives over to the next: data-starts / data-ends=\"handover\" on its root)"))
     if short_designed > max(2, share * 1.5 * len(recs)):
         rows.append(("W", 0., "short-shot", f"{short_designed} of {len(recs)} shots are marked as designed short shots; the reference has about {share * 100:.0f} % of its shots under {thr:.2f} s"))
     return rows
@@ -780,15 +875,26 @@ def records(project):
     return sorted(recs.values(), key=lambda r: r["start_f"]), sj.get("fps", 30)
 
 
+def pack_devices(style):
+    """{id: its entry} of a style.json (a path), {} without one"""
+    try:
+        return {d["id"]: d for d in json.loads(Path(style).read_text(encoding="utf-8")).get("devices", [])}
+    except (TypeError, OSError, ValueError, KeyError):
+        return {}
+
+
 def run(project, out, style=None, jobs=2, only=None, measured=None):
     t = time.time()
     project = Path(project)
     recs, fps = records(project)
+    devices = pack_devices(style)
+    recs = [dict(r, meta=own_words(r, r.get("meta") or {}, project, (r["end_f"] - r["start_f"]) / fps, devices)) for r in recs]
     all_recs = recs
     if only:
         recs = [r for r in recs if r["id"] in set(only)]
     geo, failed = measured or geometry(project, out, [r["id"] for r in recs], jobs)
     voice = voice_words(project)
+    cover = {a["id"]: max(0., (a["end_f"] - b["start_f"]) / fps) for a, b in zip(all_recs, all_recs[1:])}
     t_probe = time.time() - t
     thr, share = min_hold(style)
     eyes = Eyes(project, out)
@@ -801,7 +907,7 @@ def run(project, out, style=None, jobs=2, only=None, measured=None):
             return []
         try:
             m = r.get("meta") or {}
-            return shot_rules(r, m, g, eyes, thr, t0) + phrase_rules(r, m, g, voice, t0) + list_hint(r, g, t0) + picture_text(r, g, eyes, thr, t0)
+            return shot_rules(r, m, g, eyes, thr, t0) + rest_rules(r, m, g, t0, cover.get(r["id"], 0.)) + phrase_rules(r, m, g, voice, t0) + list_hint(r, g, t0) + picture_text(r, g, eyes, thr, t0)
         except Exception as e:                                               # noqa: BLE001  (a check that breaks never passes)
             return [("B", t0, "not-measured", f'{r["id"]}: {type(e).__name__}: {e}')]
     with ThreadPoolExecutor(max_workers=max(1, min(4, jobs))) as ex:
@@ -833,7 +939,10 @@ def run_pack(projects, style_dir, style=None, templates=None, jobs=2):
                 if not g:
                     return i, dict(rows=[(0., "not-measured", geo[i][1].get(f.stem, "no composition")[:200])], warns=[])
                 r = dict(id=f.stem, start_f=0, end_f=round(g["dur"] * 30), reference_device=i, meta={})
-                rows = shot_rules(r, {}, g, eyes, thr, 0.) + picture_text(r, g, eyes, thr, 0.) + film_rules([r], {f.stem: g}, thr, 1., 30)
+                rec = f.parent.parent / "build" / "shots" / f"{f.stem}.json"      # the pack's own example: what it declares counts
+                m = (json.loads(rec.read_text(encoding="utf-8")).get("meta") or {}) if rec.exists() else {}
+                r["meta"] = own_words(r, {k: m[k] for k in ("layers", "labels", "designed", "ends", "starts") if m.get(k)}, f.parent.parent, g["dur"], pack_devices(style))
+                rows = shot_rules(r, r["meta"], g, eyes, thr, 0.) + rest_rules(r, r["meta"], g, 0.) + picture_text(r, g, eyes, thr, 0.) + film_rules([r], {f.stem: g}, thr, 1., 30)
                 eyes.save()
                 r = dict(rows=[q[1:] for q in rows if q[0] == "B"], warns=[q[1:] for q in rows if q[0] == "W"])
             else:

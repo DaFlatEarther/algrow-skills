@@ -103,7 +103,7 @@ def scan(path, t0=0.0, dur=None):
     fc = (f"[0:v]split=2[a][b];[a]scale=320:-2,select='gte(scene,0)',signalstats,metadata=print[ao];"
           f"[b]fps={DRIFT_FPS},scale=64:36:flags=area,format=gray[bo]")
     with tempfile.TemporaryFile() as err:
-        p = _popen(["ffmpeg", "-hide_banner", "-nostats", "-v", "info", *win, "-i", path, "-an", "-filter_complex", fc,
+        p = _popen(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-v", "info", *win, "-i", path, "-an", "-filter_complex", fc,
                     "-map", "[ao]", "-f", "null", "-", "-map", "[bo]", "-f", "rawvideo", "pipe:1"],
                    stdout=subprocess.PIPE, stderr=err)
         raw = p.stdout.read()

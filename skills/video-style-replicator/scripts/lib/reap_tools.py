@@ -5,7 +5,7 @@
     python analyze.py seq    REF name:start:dur [...] --out DIR  4 fps strips of moments (how a device enters, holds, exits)
     python analyze.py zoom   REF t [t ...] --out DIR             full-size frames (fonts, colours, sizes, positions)
     python analyze.py clips  REF name:start:dur [...] --out DIR  clean 1920x1080 clips, no sound, for a LOCAL preview only
-    python analyze.py reel   RENDER.mp4 --out sheet.jpg          one frame a second of a rendered reel, 8 x 8 (look at it)
+    python analyze.py reel   RENDER.mp4 --out sheet.jpg          one frame a second of a rendered reel, 8 x 8 a page (look at it)
     python analyze.py pair   REF OURS --out compare.jpg [--pairs 6] [--at-times]   our frames next to the closest reference frames
     python analyze.py done   STYLE_DIR --reap REAP_DIR [--preview RENDER.mp4 | --snapshots DIR]   is the pack finished and clean?
 
@@ -211,12 +211,14 @@ def clips(a):
 # ---------------------------------------------------------------- after a render
 def reel(a):
     f = Path(a.render)
-    fr = grab(f, 1, width=320)[:64]
+    fr = grab(f, 1, width=320)
     ims = [label(im, f"{i}s") for i, im in enumerate(fr)]
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(out), tile(ims, 8), [cv2.IMWRITE_JPEG_QUALITY, 84])
-    print(f"{out} ({len(fr)} frames) - LOOK at it")
+    for k in range(0, len(ims), 64):                     # a reel over a minute goes on in <name>_2.jpg
+        p = out if not k else out.with_name(f"{out.stem}_{k // 64 + 1}{out.suffix}")
+        cv2.imwrite(str(p), tile(ims[k:k + 64], 8), [cv2.IMWRITE_JPEG_QUALITY, 84])
+        print(f"{p} ({len(ims[k:k + 64])} frames) - LOOK at it")
 
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
@@ -328,6 +330,7 @@ def done(a):
              and ".hyperframes" not in f.relative_to(pack).parts]
     for f in texts + [x for x in (sd / "STYLE.md", sd / "style.json") if x.exists()]:
         t = f.read_text(encoding="utf-8", errors="replace")
+        t = re.sub(r"data:[\w/+.;=-]*,[A-Za-z0-9+/=%]+", "data:", t)      # a font or picture written into the page: letters by chance, not words
         low = re.sub(r"(?:[a-z]:|\\\\[^\\/\s]+)(?:\\\\|\\|/)[^\"'\s,<>|]*|(?<![\w.])/(?:home|root|users|mnt|tmp|workspace)/[^\"'\s,<>|]*",
                      " ", t.lower())
         bad = [n for n in names if re.search(r"(?<![a-z0-9])" + re.escape(n.lower()) + r"(?![a-z0-9])", low)]
@@ -336,6 +339,8 @@ def done(a):
         if f.suffix in (".html", ".css", ".js", ".json"):
             for m in re.finditer(r"""(?:src|href|url)\s*[=(:]\s*["']?([^"')\s>]+)""", t):
                 u = m.group(1).replace("\\", "/")
+                if u.startswith("data:"):
+                    continue
                 if re.search(r"(^|/)(windows|preview_clips|clips|reap|analysis)/", u) or (a.reap and Path(a.reap).name in u):
                     probs.append(f"{f.relative_to(sd)} points at reference media: {u}")
             for m in re.finditer(r"tl\.to\(\s*(['\"][^'\"]+['\"])\s*,\s*\{[^}]*opacity\s*:\s*0\b[^}]*\}", t):

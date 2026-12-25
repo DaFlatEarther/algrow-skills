@@ -51,13 +51,17 @@ sb.shot("s015", 1347, 1428, ref=REF, at=31.0, box="0,0,1920,1080", device="",
 - `windows` lists every piece of footage (seconds in the source). The book scans them for hidden cuts.
 - `texts` lists every title with its exact words and the film seconds during which it is settled and readable. The
   stills check and the gate read them from the picture.
+- An element that marks words on a page carries `data-mark="the words"`, so that the checks can follow it.
 - `cards`, `insets` and `boxes` are declared by the devices that place text in a card, footage in a frame or a box round
   a target.
 - Something that breaks a finish rule on purpose says so in at least 3 words: `designed="..."` on a very short shot,
   `labels=[{"text": "...", "leaves": "..."}]` on a text that goes before the cut.
 
 **Scenes that last.** When `SCENES.md` holds one world for many seconds, write the scene as one composition with `$S/scenekit.py` (its header is the manual): a fixed ground, one
-camera path, and elements that enter on words (`words.json`), so nothing restarts at a line change. Blur filters written in SVG
+camera path, and elements that enter on words (`words.json`), so nothing restarts at a line change. One camera move is one curve: through an opening, take the
+recipe of [camera moves](../references/camera-moves.md) (R17). A line that leads the eye is `guide()` (R32), a lit tag on a page is `page(pills=)` (R26). Whatever
+flies keeps out of a clear zone round every text (R33). What leaves during a fast camera move fades out: thrown out at speed as well, it leaves streaks. Many
+copies of one picture go on one canvas, drawn from one loaded file. Blur filters written in SVG
 need `color-interpolation-filters="sRGB"` (R16). The strip behind a text takes its width from the measured text, not from a number (R15). Before a chapter
 card, let the scene run about 2.5 s under the card while it recedes and dims (R18).
 
@@ -73,7 +77,9 @@ is `look`, `moves` and `why`. When you cannot answer the third, the movement is 
 - Consecutive shots about one thing follow each other directly.
 
 Before the first scene, read [transitions](../references/transitions.md): both pictures move, and `$S/transitions_pairs.py` shows every change before the render.
-Designed transitions go in `transition_in` (`whip`, `glitch`, `light_leak`, `tilt`), at the reference's rate.
+In the shot book the change is one word in the meta of the scene that arrives: `arrive="slide u"` (`whip l`, `push`, `dissolve`; a hard cut is the default), at
+the reference's rate. Film length, cues and words stay as they are. `python $S/lib/transitions.py project --look look/changes` shows all of them frame by frame. Cut the clip of an
+arriving scene with half a second in front (`cutclip(..., before=.5)`); a sentence that types itself arrives by a cut.
 `cut` is the default. An entrance style that returns in more than a quarter of the shots becomes visible: vary it with
 the pack's other entrances.
 
@@ -85,9 +91,17 @@ python $S/motion_blur.py . && python $S/motion_blur_check.py project/renders    
 python $S/motion_blur.py join project/renders project/renders_blur
 ```
 
+Stopped half way: `python $S/motion_blur.py . --resume` keeps the finished pictures.
+
 **5. Write the sound cues** as you build: `audio/cues.json`, a list of `["file-stem", film_second, duration, volume]`.
 Follow `style/sfx_map.json` (which event gets which sound) and use recorded files only. A sound lands on the frame
-where the thing happens.
+where the thing happens. Write moves, hits, paper and pen strokes with their plain names (`whoosh`, `hit`, `paper`, `pen`), a volume that says how big the thing is (0.2 a
+small label, 0.6 the whole picture; a level measured on the channel, in dB under the voice, is `0.5 * 10^((18 - dB) / 10)`) and, for a whoosh, how long the move lasts. Then every one gets its own recording. A sound says
+what the eye sees: `pen` for crossing out, never glass or a crack where nothing breaks (R31):
+
+```bash
+python $S/sfx_vary.py audio/cues.json --out audio/sfx --sources build/audio-sources.json     # OK: varied; answer every `look` line
+```
 
 **6. Book the film.**
 
@@ -98,8 +112,10 @@ python $S/shotbook.py book project --words build/words.json --total TOTAL --them
 ```
 
 It writes the project and prints `BLOCK` lines for gaps, a missing reference moment, a source cut inside a window, a
-length that does not match, effects that break in the renderer, and a device mix that repeats too much. Fix each one in
+length that does not match, effects that break in the renderer, and the same device twice in a row. Fix each one in
 the shot or the plan. For the device mix, choose another device from the usage entries or give the shot plain footage.
+It ends with `look` lines: words that are cut off by the next scene, empty dark starts, a picture that comes back, devices that return early. Go through them
+**before** the render, by eye; they never stop you. Give `--voice voice.wav` when it does not lie beside `words.json`.
 
 Settings the book reads from `style.json`, when the defaults do not suit the channel: `"variety":
 {"no_repeat_within": 4, "min_distinct_per_min": 5}`, and `"blocked_devices": {"D12": "reason"}` for a device you decided

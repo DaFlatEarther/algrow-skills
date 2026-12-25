@@ -19,6 +19,7 @@ nothing else, and ask for a list of defects with sheet, row and time.
 import argparse
 import json
 import math
+import re
 import subprocess
 from pathlib import Path
 
@@ -237,6 +238,51 @@ def from_video(video, out, every=1.0):
     for _, pth in items:
         pth.unlink(missing_ok=True)
     tmp.rmdir()
+    return made
+
+
+def group_pages(inv, per=12, wide=1600):
+    """the inventory's groups made easy to look at: groups/<id>.jpg again, never wider than about ten pictures and every item with the number that
+    LABELS.md uses (`#3 device D07`), then OVERVIEW_NN.jpg, twelve groups a page with ten numbered pictures each. -> the overview pages"""
+    import inventory as I                                # its drawing of an item (strip, box, line of text) is the one the reader knows
+    import inventory_labels as IL
+    inv = Path(inv)
+    j = json.loads((inv / "inventory.json").read_text(encoding="utf-8"))
+    items, fdir, cells = j["items"], inv / "frames", []
+    for g in j["groups"]:
+        num = {i: k for k, i in enumerate(g["members"], 1)}
+        show = sorted(g["members"] if g.get("rare") else I.spread(g["members"], items), key=num.get)
+        title = (f"{g['id']} {g['fam']} {'RARE ' + str(g.get('cat') or '') if g.get('rare') else ''} {g['n']}x in {len(g['videos'])} videos, {g['per_min']}/min  "
+                 f"tags: {', '.join(g['tags'])}")
+        if show:
+            tiles = [I.strip_tile(items[i], fdir, num=num[i]) for i in show]
+            (inv / "groups").mkdir(exist_ok=True)
+            cv2.imwrite(str(inv / "groups" / f"{g['id']}.jpg"), I.grid(tiles, max(1, wide // max(x.shape[1] for x in tiles)), title), [cv2.IMWRITE_JPEG_QUALITY, 82])
+        pics = []
+        for i in show if len(show) <= 10 else [show[round(k)] for k in np.linspace(0, len(show) - 1, 10)]:
+            im = I._img(I.frame_path(fdir, items[i], items[i]["key"]), 152, 86)
+            cv2.rectangle(im, (0, 0), (10 + 9 * len(str(num[i])) + 6, 17), (0, 0, 0), -1)
+            cv2.putText(im, f"#{num[i]}", (3, 13), cv2.FONT_HERSHEY_SIMPLEX, .42, (120, 220, 255), 1, cv2.LINE_AA)
+            pics.append(im)
+        pics += [np.full((86, 152, 3), 25, np.uint8)] * (10 - len(pics))
+        head = np.full((22, 760, 3), 60, np.uint8)
+        cv2.putText(head, title[:104], (5, 15), cv2.FONT_HERSHEY_SIMPLEX, .42, (235, 235, 235), 1, cv2.LINE_AA)
+        cells.append(cv2.copyMakeBorder(np.vstack([head, np.hstack(pics[:5]), np.hstack(pics[5:])]), 0, 8, 0, 8, cv2.BORDER_CONSTANT, value=(25, 25, 25)))
+    for f in inv.glob("OVERVIEW_*.jpg"):
+        f.unlink()
+    made = []
+    for n, k in enumerate(range(0, len(cells), per), 1):
+        page = cells[k:k + per]
+        page += [np.full_like(page[0], 25)] * (len(page) % 2)
+        made.append(inv / f"OVERVIEW_{n:02d}.jpg")
+        cv2.imwrite(str(made[-1]), np.vstack([np.hstack(page[r:r + 2]) for r in range(0, len(page), 2)]), [cv2.IMWRITE_JPEG_QUALITY, 84])
+    lab, cat = inv / "LABELS.md", inv / "CATEGORIES.md"
+    if lab.exists():                                     # the text at the top says what is true now; the labels stay
+        old = lab.read_text(encoding="utf-8")
+        k = re.search(r"(?m)^## ", old)
+        lab.write_text(IL.LABELS_HEAD + (old[k.start():] if k else ""), encoding="utf-8")
+    if cat.exists():
+        cat.write_text(IL.categories_md(cat.read_text(encoding="utf-8"), {f.stem for f in (inv / "categories").glob("*.jpg")}), encoding="utf-8")
     return made
 
 

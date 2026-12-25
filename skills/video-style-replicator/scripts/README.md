@@ -1,13 +1,14 @@
 # scripts/
 
 Open this to find which script does something. The step files give the exact commands; `python scripts/<name>.py -h` gives
-every option. Twenty-two entry points; the modules in `lib/` are called by them.
+every option. The modules in `lib/` are called by these.
 
 | Entry point | What it does | Step |
 |---|---|---|
 | `run.py` | the job checklist: `start` (keeps the computer awake), `status` (with the minutes per step), `check`, `review`, `confirm`, `waive`, `finish`, `clean` | all |
 | `doctor.py` | which tools are installed | setup |
 | `analyze.py` | measures videos, takes a channel apart, creates the pack (below) | 1, 2 |
+| `look.py` | looks without starting a browser each time: `stills`, `clip`, `strips` (theirs over ours, several pictures a second), `pairs` (side by side video) | 1, 4, 5 |
 | `compare.py` | scores a device or a film against the reference: `prove`, `device`, `diff`, `stats` | 1, 5 |
 | `build_timeline.py` | plan + word timings -> timed shots | 2 |
 | `mix_audio.py` | `music` finds the tracks that fit the channel and carry a voice, `voice` levels the narration, `mix` makes the soundtrack, `check` fails when music or effects cover the voice and names the seconds, `report` measures a file | 2, 5, 6 |
@@ -15,18 +16,25 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 | `source_queue.py` | one paced queue per machine for Commons, Openverse, archive.org, Wayback and page captures; cuts windows | 1, 3 |
 | `normalize_clips.py` | makes clips safe to render: frame rate, HDR, bars, size, keyframes. Also runs alone on a render host | 3 |
 | `reframe.py` | recentres boxed or portrait clips; checks that pushes end on their subject | 3 |
-| `shotbook.py` | the shot book: `Book.shot` writes a shot, `book` assembles and checks the film | 1, 4 |
+| `shotbook.py` | the shot book: `plan` checks the plan before anything is built (black cards, repeats, real pictures, how often the place changes), `Book.shot` writes a shot, `book` assembles and checks the film | 1, 2, 4 |
 | `stills_check.py` | `times`, `check`: text, fit and pair sheets from stills or from the finished film; `rules`, `pack`: the finish rules on shots or devices; `byeye`: the by-eye sheet | 1, 4, 5 |
 | `scenekit.py` | writes a scene that lasts: one 3D world, things added on the words, one camera | 4 |
-| `origin_check.py` | rule R20: blocks placeholder text copied over the frame, hints for the rest | 2, 5 |
-| `local_render.py` | the film on this machine, in parts side by side | 5 |
+| `scene3d.py` | three.js scenes, only when the channel itself is 3D (`references/3d-documentary.md`) | 4 |
+| `lib/transitions.py` | the changes of picture of a shot book film, both sides moving: `--look DIR` shows each one frame by frame | 4 |
+| `origin_check.py` | rule R20: blocks placeholder text, pictures without a source and drawings of real things; `sheet` shows every scene to the reviewer who looks for made-up pictures | 2, 3, 5 |
+| `asset_check.py` | rule R30: cut-outs with a straight crop, a halo, crumbs or a side that fades out; pictures too small, blown up or full of jpeg squares | 3 |
+| `sfx_vary.py` | rule R31: gives every whoosh, hit, paper and pen cue its own real recording from `assets/sfx` (53, 3 of them pen strokes), counts what comes back too often, lists the sounds of breaking things | 4 |
+| `kit_check.py` | rule R29: `brief` opens the devices a new effect is remixed from, `check` finds every scene, font and colour outside the kit and makes the blind sheets, `judge` reads the answers | 2, 5 |
+| `fast_render.py` | the film on this machine, several browsers side by side; the same command again goes on where it stopped | 5 |
+| `local_render.py` | the fallback for scenes that need HyperFrames' own player, slower | 5 |
 | `fingerprint.py` | the film as a whole against the channel: `measure`, `gate`, `sheet`, `blind` | 1, 5 |
 | `materials_check.py` | the scene list against the channel's shares of footage, pages, people and 3D | 2 |
-| `edge_check.py` | every line of text against the frame edges through the whole camera move, before any render | 5 |
-| `motion_check.py` | arrivals, boxes, scene ends and grounds, frame by frame | 5 |
+| `edge_check.py` | every line of text and every marked phrase against the frame edges through the whole camera move, before any render | 5 |
+| `motion_check.py` | arrivals, boxes, tilted bars, camera stops, things gone for a few frames, scene ends and grounds, frame by frame | 5 |
 | `picture_check.py` | pictures that go dark at once, an older layer in a fade, a picture shown twice | 5 |
 | `pod_pipeline.py` | clips, stills and render on a rented GPU host | 4, 5 |
 | `finish_film.py` | the look, the fade and the sound on the rendered film | 5 |
+| `copies.py` | the 1080p copy and the small 720p copy of the finished film, checked | 6 |
 | `qa_gate.py` | every automatic check of the finished film (below) | 5 |
 | `hf_build.py` | the automatic builder of route B | other routes |
 | `render_edl.py` | the ffmpeg assembler of route A; `captions` writes burnt-in captions | other routes |
@@ -37,13 +45,13 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 |---|---|
 | (a video file) | cuts, pace, movement, colour, loudness, words -> `analysis.json` |
 | `channel` | `pick`, `fetch`, `sweep`, `analyze`, `devices`, `style`, `inventory`, `clip`, `words`, `local`, `all` |
-| `pack` | `init` makes the pack from the measurements, `sync` adds devices labelled later, `sheet` pairs stills with references |
+| `pack` | `init` makes the pack from the measurements, `sync` adds devices labelled later, `waves` marks the devices to build first, `groups` puts 12 inventory groups on a page, `sheet` shows six moments of each device under the reference's, `reel` joins the proof clips |
 | `done` | the pack's last check: no placeholder, no reference media, no channel name |
 | `reel`, `seq`, `zoom`, `sheets`, `clips`, `pair` | sheets and strips for looking |
 | `events`, `frames`, `changes` | where things happen, one moment frame by frame, the shot-change detector |
 | `motion`, `easing`, `path`, `camera` | the movement of an element, its ease, the framing of each shot, full camera records (`camera summary`, `plan`, `compare`) |
-| `text` | `cards`, `font`, `boxes`, `typeon` |
-| `look`, `sound`, `character`, `plate` | light and grade, sound design, drawn characters, a clean background |
+| `text` | `cards`, `font` (several lines at once), `patch` (one detail of an open font, in a renamed copy), `boxes`, `typeon` |
+| `look`, `sound`, `character`, `plate` | light and grade, sound design (`--stems` says which way it takes, `--stems-wait MIN` allows the slow one), drawn characters, a clean background |
 | `merge` | several analyses -> what is stable |
 
 ## `source.py`
@@ -53,9 +61,10 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 | `library`, `cut`, `verdicts` | subject footage: a few searches for the whole film, cut on this machine, your choices |
 | `real`, `posts`, `capture` | logos and official media, real posts as cards, real screens (`yt`, `page`, `pdf`) |
 | `stock` | generic footage and archives |
+| `cutout`, `place` | a photo cut out of its ground; the channel's recurring place composed from the subject's footage, with the position of its screen |
 | `vision`, `pick` | strips to look at, then one clip per line with credits |
 | `window`, `lead-in`, `clean`, `subject` | checks on a clip: hidden cuts, flat opening, burnt-in text, wrong subject |
-| `yt` | paced YouTube access and its request log |
+| `yt` | paced YouTube access and its request log; `--whole ID ... --small-first` takes the 360p copies before the sharp ones, `--list` prints what to ask the Algrow downloader for |
 | `sheet` | a contact sheet of all candidates |
 | `models` | free 3D models |
 
@@ -73,7 +82,7 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 
 | Sub-command | What it does |
 |---|---|
-| (a film) | the whole gate -> `qa_gate.json`, exit 1 on a blocker |
+| (a film) | the whole gate -> `qa_gate.json`, exit 1 on a blocker. Rows marked `look` are for the eye and never block |
 | `review`, `cut-strips`, `relevance` | sheets for eyes: entrances and frames, every cut, each shot next to its words |
 | `doctor` | the cause of black and frozen hits |
 | `audit` | the browser audit of a route B project |
@@ -84,7 +93,7 @@ every option. Twenty-two entry points; the modules in `lib/` are called by them.
 - `hd_clips.py` is `analyze.py channel clip`: the sharp clips of all moments in one call (`--list FILE`), cut from files on disk
   first (`channel full`'s, or `--from FILE_OR_DIR`), else one YouTube lookup per video. Exact starts, checked against the sweep, listed in `hd/clips.json`.
 - `awake.py start|status|stop --dir JOB` keeps the computer from sleeping: one process per job, 6 hours at most. `run.py` calls it.
-- `priority.py CMD ...` runs any command below normal priority.
+- `priority.py CMD ...` runs any command below normal priority; `priority.py power light|normal|full` says how much of the computer every script may take, `priority.py watch --dir JOB` keeps the programs of a job off the slow cores (Windows).
 - `recorded_audio.py` adds a credited soundtrack to a picture and verifies it.
 - `document_shot.py` makes a scrolling article with a highlight.
 - `frame_scan.py` needs only Python and ffmpeg: copy it alone to a bare render host.

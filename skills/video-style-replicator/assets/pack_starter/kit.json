@@ -1,0 +1,13 @@
+{
+ "colours": {"ground": "#101010", "text": "#ffffff", "ink": "#111111", "accent": "#f2b544"},
+ "fonts": {"title": "", "body": ""},
+ "marker": {"colour": "#f2b544", "letters": "own", "pad": [8, 4]},
+ "focus": {"blur": 4.5, "edge": 12},
+ "page": {"line_px": 92},
+ "camera": {"push": 0.012, "sway": 1.0, "perspective": 1800},
+ "type": {"by": "letter", "fade": 0.12},
+ "enter": "scale",
+ "behind": {"blur": 26, "light": 0.55},
+ "card": {"radius": 16, "edge": "", "edge_px": 2, "shadow": "0 24px 70px rgba(0,0,0,.55)"},
+ "cutout": {"shadow": "drop-shadow(0 18px 34px rgba(0,0,0,.45))"}
+}

@@ -14,7 +14,7 @@ import numpy as np
 W, H, FPS = 64, 36, 30
 
 def frames(path):
-    r = subprocess.run(['ffmpeg', '-v', 'error', '-threads', '3', '-i', str(path), '-an', '-vf', f'fps={FPS},scale={W}:{H}:flags=area,format=gray', '-f', 'rawvideo', '-'], capture_output=True)
+    r = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-threads', '3', '-i', str(path), '-an', '-vf', f'fps={FPS},scale={W}:{H}:flags=area,format=gray', '-f', 'rawvideo', '-'], capture_output=True)
     if not r.stdout: sys.exit(f'{path}: no picture could be read. {r.stderr.decode(errors="ignore")[-300:]}')
     return np.frombuffer(r.stdout, np.uint8).reshape(-1, H, W).astype(np.float32)
 

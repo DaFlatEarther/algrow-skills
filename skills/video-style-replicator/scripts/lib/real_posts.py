@@ -6,8 +6,7 @@ Real public posts and comments about the subject, as styled cards in the channel
 
 For each shot with a "posts" block:
     "posts": {"x": true, "youtube_comments": true, "date": "2019-05-17", "n": 3,
-              "handles": ["minecraftearth"], "video": "https://www.youtube.com/watch?v=...",
-              "fallback": "a short line for a clearly generic card when nothing real is found"}
+              "handles": ["minecraftearth"], "video": "https://www.youtube.com/watch?v=..."}
 
 Sources (all public, no account):
   x                 posts of the subject's official X accounts (Wikidata P2002, or "handles"): their URLs come from the
@@ -22,8 +21,7 @@ Sources (all public, no account):
 Every card keeps the real text (only trimmed with "..." when too long, never reworded), the real handle and the real
 date or relative date, and the source URL goes to the manifest and CREDITS.md. Avatars: the real picture for official
 accounts; private people get a neutral letter avatar (their photo is not needed to quote them). When nothing real is
-found, a card marked "generic" is made from "fallback" with no name, no handle and no date: it is never attributed to
-a real person, and the manifest says it is illustrative.
+found, there is no card: the shot has to show something else. A post is never written by us.
 
 Writes BROLL_DIR/<shot>/posts.json and BROLL_DIR/<shot>/card_<n>.png (2x, transparent background), and adds the
 cards to manifest.json as kind "post" (tier official for the subject's own accounts, real for other people).
@@ -90,6 +88,9 @@ def short_num(n):
 def youtube_comments(vid, n=12, lane_pool=None):
     """top comments of a public video (yt-dlp, no cookies): [{handle, text, likes, when, timestamp}]"""
     import yt_dlp
+    import yt_fast
+    if not lane_pool and yt_fast.no_direct():
+        raise SystemExit(yt_fast.REFUSED)
     ln = lane_pool.take(timeout=5) if lane_pool else None
     if lane_pool and ln is None:
         return []
@@ -331,9 +332,8 @@ def main():
                 if not cm:
                     notes.append(f"no usable public comment under {vid}")
         if not posts:
-            fb = pc.get("fallback") or s.get("line")
-            posts = [{"platform": "generic", "generic": True, "text": fb, "handle": None}]
-            notes.append("nothing real found without an account: one clearly generic card (no name, no handle)")
+            notes.append("no real post found without an account: no card. Show something else that is real for this line")
+            print(f"{sid}: {notes[-1]}")
         entries = []
         (out / sid).mkdir(parents=True, exist_ok=True)
         for i, p in enumerate(posts[: n + 3]):

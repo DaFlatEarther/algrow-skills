@@ -1,18 +1,19 @@
 """local_render.py - render a shot-book film on THIS machine, in parts that run side by side.
 
-    python local_render.py project --out project/renders [--parts 12] [--at-once 3] [--workers 3] [--only 2,5]
+    python local_render.py project --out project/renders [--parts 12] [--at-once 3] [--workers 3] [--only 2,5] [--resume]
 
 First it asks origin_check.py (rule R20): placeholder text filling the frame stops it, nothing else does.
 The film is split at shot starts that no other shot lies over, so a card can light up over the end of the shot before it.
 A short or failed part is made again once. Writes OUT/part1.mp4 ... and project/parts.json for finish_film.py.
-Fewer --at-once leaves the PC usable. Measured on an RTX 4060, 2 min 44 s of film: 12 parts, 3 at once, 3 min 20 s.
+--resume goes on where a stopped render was: a part that is whole and newer than the project is kept.
+Somebody works on the PC: `lib/priority.py power light` (one part, one worker, idle class); nobody is there: `power full`. Measured on an RTX 4060, 2 min 44 s of film: 12 parts, 3 at once, 3 min 20 s.
 """
-import argparse, json, os, re, shutil, subprocess, sys, time
+import argparse, json, os, re, shutil, subprocess, sys, time, types
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "lib")]
-import origin_check, pod_side
+import origin_check, pod_side, priority
 
 HF = "hyperframes@0.8.162"
 
@@ -44,10 +45,10 @@ PROBE = (Path(__file__).resolve().parent / "lib" / "gpu_probe.mjs").as_uri()
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project"); ap.add_argument("--out", required=True); ap.add_argument("--parts", type=int, default=12)
-    ap.add_argument("--at-once", type=int, default=3); ap.add_argument("--workers", type=int, default=3)
-    ap.add_argument("--only", default="", help="part numbers to make again"); ap.add_argument("--fps", type=int, default=30); ap.add_argument("--quality", default="looks")
+    light = priority.power() == "light"; ap.add_argument("--at-once", type=int, default=1 if light else 3); ap.add_argument("--workers", type=int, default=1 if light else 3)
+    ap.add_argument("--only", default="", help="part numbers to make again"); ap.add_argument("--resume", action="store_true", help="keep the parts that are whole and newer than the project"); ap.add_argument("--fps", type=int, default=30); ap.add_argument("--quality", default="looks")
     a = ap.parse_args()
-    P, OUT = Path(a.project).resolve(), Path(a.out).resolve()
+    P, OUT = Path(a.project).resolve(), Path(a.out).resolve(); priority.apply(); priority.guard_tree(types.SimpleNamespace(pid=os.getpid(), poll=lambda: None))      # below normal, and no efficiency mode for the browsers
     origin_check.require(P)
     OUT.mkdir(parents=True, exist_ok=True)
     idx = (P / "index.html").read_text(encoding="utf-8"); clips = []
@@ -59,9 +60,13 @@ def main():
     (P / "parts.json").write_text(json.dumps({"fps": a.fps, "total": total / a.fps, "parts": [
         {"part": k, "t0": x / a.fps, "t1": y / a.fps, "dur": (y - x) / a.fps, "pre": 0} for k, (x, y) in enumerate(cut, 1)]}, indent=1), encoding="utf-8")
     only = {int(x) for x in a.only.split(",") if x} or set(range(1, len(cut) + 1)); npx = shutil.which("npx"); T = time.time()
+    newest = max(f.stat().st_mtime for f in [P / "index.html", *(P / "compositions").glob("*.html"), *P.glob("*.css")])
 
     def one(k):
-        x, y = cut[k - 1]; d = OUT / "work" / f"p{k}"; link(P, d); out = OUT / f"part{k}.mp4"
+        x, y = cut[k - 1]; d = OUT / "work" / f"p{k}"; out = OUT / f"part{k}.mp4"
+        if a.resume and out.exists() and out.stat().st_mtime > newest and abs(frames(out) - (y - x)) <= 2:
+            print(f"part {k}: kept", flush=True); return True
+        link(P, d)
         (d / "index.html").write_text(pod_side.part_index(idx, clips, x, y, a.fps, x), encoding="utf-8")
         for go in (1, 2):
             t0 = time.time(); out.unlink(missing_ok=True)

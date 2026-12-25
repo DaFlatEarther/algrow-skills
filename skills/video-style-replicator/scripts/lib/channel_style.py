@@ -156,20 +156,11 @@ def need(nv):
 
 
 def lowprio():
-    """heavy work: keep the computer usable (the shared priority level, 4 cores; ffmpeg children follow it)"""
+    """heavy work: keep the computer usable (the shared level and the power switch of priority.py; ffmpeg children follow it)"""
     try:
         import priority
         priority.apply()
     except ImportError:
-        pass
-    try:
-        import os
-        import psutil
-        p = psutil.Process()
-        cores = list(range(min(4, os.cpu_count() or 1)))
-        if hasattr(p, "cpu_affinity"):
-            p.cpu_affinity(cores)
-    except Exception:
         pass
 
 

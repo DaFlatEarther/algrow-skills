@@ -57,9 +57,10 @@ before anyone sees the film, and when time is left, the weakest effects get it. 
 | several channels | one pack and one film per channel, each watchable alone |
 | one passage or one effect compared side by side | no job: `compare.py device` and `compare.py diff`, see [comparing](references/comparing.md) |
 
-A pack is the channel's 40 most used effects, or all of them when the user asks (`start --effects all`). The film does not
-start on a pack that has fewer. When devices are missing, the film repeats the few that exist, and viewers
-notice that before anything else.
+A pack is the channel's 40 most used effects, or all of them when the user asks (`start --effects all`). The film is not
+**rendered** on a pack that has fewer. When devices are missing, the film repeats the few that exist, and viewers notice
+that before anything else. Its plan, sources, sound and scenes do start early: `run.py start --job both` runs the two halves side by
+side, and [the timetable](steps/0-timetable.md) says who does what at which minute.
 
 Ask only for what you cannot work out, in one message: the reference (a channel link is best, 2 or 3 of its videos are
 good, a single video mixes the style with its subject), the content (a voice-over is best, then a script or a topic),
@@ -95,6 +96,7 @@ Read this file and the step you are on. A step sends you to a reference only for
 
 | Step | What you do | Read now | Must exist before you move on |
 |---|---|---|---|
+| 0 Timetable | with subagents: split the work so that nothing waits, one hour for each half | [steps/0-timetable.md](steps/0-timetable.md) | downloads and builders running side by side |
 | 1 Pack | choose one era, write the channel's DNA (worlds, pace, scenes) and its fingerprint, list every recurring effect, rebuild each as a device with its usage entry, measure each on its own box, have a reviewer who built none of it compare them, render one reel | [steps/1-pack.md](steps/1-pack.md) | `style/DNA.md`, `style/fingerprint.json`; every device in `style/style.json` with `trigger`, `needs` and `not_when`; `style/proof/PROOF.md` (written from the reviewer's answers) and `FINISH.md`; `style/BACKLOG.md` with only what is beyond the pack's size; FINISHED for the pack job |
 | 2 Plan | time the narration, split it into scenes built like the channel's, then into shots; choose a device or footage for each from the usage entries | [steps/2-plan.md](steps/2-plan.md) | in `build/`: `voice.wav`, `words.json`, `plan.json`, `timeline.json`, `reference-beats.json` |
 | 3 Source | find the real material of every shot, look at it, cut clean windows | [steps/3-source.md](steps/3-source.md) | every shot's file in `project/assets/`; `build/picks.json`, `ASSETS.md`, `CREDITS.md` |
@@ -150,13 +152,19 @@ in brackets are rows of `stills_check.py`, which measures them before the render
   strip-fullframe].
 - **R3 Cuts** come after the move has settled. No shot is under the minimum hold, which is read from the reference's own
   shot lengths [short-shot, unfinished-move].
-- **R4 Layers**: no picture flashes by inside a shot, no card waits empty. Both read as mistakes [short-layer, empty-card].
+- **R4 Layers**: no picture flashes by inside a shot, no card waits empty [short-layer, empty-card]. Nothing disappears for a few frames, and what
+  belongs to a later moment stays hidden until then. Look at the last half second of every scene: a picture that was not loaded in one render worker
+  leaves a hole there. A piece with a font or a picture missing is loaded again, never filmed [`motion_check.py`: blink; `motion_blur.py`].
 - **R5 Meaning** (eyes): a viewer who hears the line understands why this picture or effect is there.
-- **R6 Text** is never cut by a card, a crop or the frame, captured pages included [text-cut, picture-text-cut].
+- **R6 Text** is never cut by a card, a crop or the frame, captured pages included [text-cut, picture-text-cut]. Two lines never touch: a letter that
+  goes below its line (y, g, p) stays clear of the number under it. Leave a gap of about a quarter of the big line's height (eyes). A phrase marked on a
+  page is whole inside the frame at the camera's closest point, and no line of the page starts outside it: capture the page narrow, not desktop wide.
+  What types itself, counts or is drawn (a marker, a line, a circle) is complete, and stays 0.5 s, before the cut or before its card leaves
+  [cut-early]. A side by side video shows our clip to its end too.
 - **R7 Subject** (eyes): centred, whole and visible from the first frame to the last. A cut-out whose photo is itself cropped (a machine without its
   feet, a person cut at the waist) keeps that cropped edge out of the frame for the whole move, first and last frame included, or gets another photo.
 - **R8 Labels** stay, still, until the cut: nothing drops away while its picture remains [label-leaves, label-moving]. No object ever covers a label
-  or its box, also at the end of a camera move.
+  or its box, also at the end of a camera move. A label on an object is centred on the face it is written on, measured.
 - **R9 Logos** (eyes) are the clean official mark on a clean ground, with nothing across them.
 - **R10 Cards** keep a margin round their text of about a third of the letter height, left and right [card-margin].
 - **R11 Level** (eyes): next to the reference, nobody would call the effect sloppy. If one honest rework does not get it
@@ -174,15 +182,22 @@ in brackets are rows of `stills_check.py`, which measures them before the render
 - **R16 Steady ground**: one black for the whole film (pure #000 unless the reference measures otherwise), cards and gaps included; the
   background keeps it, or its white, while the camera moves, blurs or changes scene. SVG blur
   filters need `color-interpolation-filters="sRGB"`, or dark grounds go darker during every fast move [ground-shift, black-level].
-- **R17 One camera direction**: a move goes in, or out. In and straight out again looks like a mistake; hold a second between
-  the two [zoom-yoyo].
+- **R17 One camera direction, one curve**: a move goes in, or out. In and straight out again looks like a mistake; hold a second between
+  the two. A move never stops on its way: two eased moves in a row, each stopping at its key, look like a stutter, worst when the camera flies through
+  something. One move = one curve. It is centred on the opening well before it passes and glides on after. What it passes fades out just before it is
+  wider than the frame: a huge letter close to the lens gets jagged and loses pieces [zoom-yoyo, camera-stop].
 - **R18 Chapters** are never cut to. The last picture recedes, dims and blurs, and the card lights up over it [abrupt-end].
-- **R19 Grounds and repetition**: no green, beige or decorative paper grounds, dark fills are desaturated, and the same composition
+- **R19 Grounds and repetition**: at most two nearly black text cards a minute, and none for a date or a place that has real footage; a logo alone
+  on a plain ground lasts 1.5 s at most, an empty board or screen 0.3 s; no green, beige or decorative paper grounds, dark fills are desaturated, and the same composition
   does not come back in the next two scenes (plan, eyes).
-- **R20 Real things, not filler** [`origin_check.py`: only placeholder text copied over the frame stops a render, the rest are hints]:
+  Places last as long as on the channel [`shotbook.py plan`]: neighbouring lines share one place and things arrive in it; not a new picture for every half sentence.
+- **R20 Real things, nothing made up** [`origin_check.py`: placeholder text, a picture without a source and a drawing of a real thing stop the
+  render, the rest are hints]: never draw, generate or fake an object, a logo, a page, a post, a letter or a screen. **No real one found: change what the
+  shot shows**, with the words, the place or another real thing of the story.
   show the story's real logos, pages and clips rather than stand-ins, and never copy one thing to fill the frame. A date, a number or a name
   looks best with the real thing it is about. A new effect starts from a real moment of the reference and keeps its look and how many things it shows;
   when the pack already has that moment, start from that device. Where the channel was lazy, keep its style and do better.
+  Two real people are never put together in a call, a meeting or a talk that did not happen: show each alone, in real footage.
   People are never plain black silhouettes, and a place is never a drawn section or schematic when real pictures or footage of such a place exist:
   a corridor, a laboratory and a city from the air beat a diagram of a building. With no picture of the person, show the thing, the words or the place.
   A drawn window or a scene of pure type is fine when it is clean: **do not redo a scene that already looks good.**
@@ -202,14 +217,40 @@ in brackets are rows of `stills_check.py`, which measures them before the render
 - **R23 Clean light and clean layers** [`picture_check.py`, on every rendered part]: a picture never goes dark right after it arrives; it arrives
   dark already, or stays clear 1.3 s or more and dims over 0.8 s or more. A shot lasts until the next one is fully in, so no older layer shows in
   the fade. Bad news is told by the words, the picture and the sound, never by a lamp that goes out or flickers over the scene. A banner or a channel logo is cropped out of the source, not hidden under a strip that fades before the clip does.
-- **R24 One source, one place** [`materials_check.py --built` lists them]: a clip or a photo is used in one scene of the film. Two moments of one clip
-  back to back in the same scene are fine; the same trading floor in three chapters is not. Spread the sourced files over the scenes at the plan.
+- **R24 One source, one place** [`shotbook.py book` and `materials_check.py --built` list them]: a clip or a photo is used in one scene of the film. Two moments of one clip
+  back to back in the same scene are fine; the same trading floor in three chapters is not. A wall of documents is made of really different
+  documents, never one copied. Spread the sourced files over the scenes at the plan. The picture of the opening may come back once, at the very end.
 - **R25 Transitions are camera moves on both sides** [`transitions_find.py` on the reference first, `transitions_pairs.py` before rendering]: the old
   picture is already flying when the new one takes over, with the same move and true motion blur (`motion_blur.py`); never two readable pictures at
   once, no plain dissolve unless the channel uses it, no visible device (torn hole, burn) more than twice a film. A chapter card dims its mark
-  before its title comes, and never shows both bright. How: `references/transitions.md`.
-- **R26 Highlights sit on the words**: a highlight on a page is one block exactly over the page's own words (same letters, size, line breaks), never the
-  sentence typed again beside them. A label's box and words are uncovered together: an empty box is a fault. A name label is on or under its person.
+  before its title comes, and never shows both bright. Two scenes on the same map or in the same place are one flight, never a
+  cut; a plain cut between two designed scenes only where the channel has one. `arrive="slide u"` in the shot book does both sides. How: `references/transitions.md`.
+- **R26 Highlights take the shape of the thing** (eyes): the thing itself lights up. A block: its edges, its faces and the light it throws. A button or a
+  rounded tag: filled, with its own corners. A cut-out: its outline. A flat rectangle round any of them looks cheap. Boxes and blocks with straight sides
+  are for words on a flat page: one block exactly over the page's own words (same letters, size, line breaks), never the sentence typed again beside
+  them. A label's box and words are uncovered together: an empty box is a fault. A name label is on or under its person. A line that crosses words out
+  is straight: parallel to the words, through their middle, exactly as long as they are, never tilted. The same goes for underlines [bar-tilted].
+- **R27 Voice on top** [`mix_audio.py check`]: the voice is clearly louder than music and effects together, at every moment, checked before the render.
+  The real sound of a clip (a shop, a street, a crowd) may stay when it helps the picture: 20 dB under the voice, below the effects, faded in and out.
+- **R28 Music that carries** [`mix_audio.py music`]: no holes, no drone where the channel has a beat, the tone of the channel's own bed.
+- **R29 Nothing outside the kit** [`kit_check.py`]: every scene is a device of the kit, plain footage, or a remix of two or three devices that starts from
+  their code. No font, colour, card or move that the kit does not have. Text on a new effect is written exactly as the kit writes it: its colour, weight,
+  glow and bar, never a new gradient or grey. A fresh reviewer must fail to pick a remix out among real devices. How:
+  "A line no device fits" in `steps/2-plan.md`.
+- **R30 Clean pictures** [`asset_check.py`, before the build]: whole cut-outs without a straight crop, a halo or bits of the old background; sharp and large
+  enough for the place they fill. A machine, a building or a person cut in a straight line stands on the edge of the frame there, or it is replaced by a
+  whole one. A missing part is never painted in or copied on, not even the foot of a chair. A dirty picture is cleaned or replaced, never hidden behind
+  an effect.
+- **R31 Soft, varied sound** [`sfx_vary.py`, `mix_audio.py check`]: the same whoosh never comes back within 8 whooshes, and every hit has several
+  recordings. The loudest effect stays 12 dB under the voice, no click at its start, no shrill top. A film with few words is not a reason to go louder.
+  A sound says what the eye sees: glass only when glass breaks, a pen stroke for crossing out words on paper, paper for paper, a switch for a lamp. No crack, shatter
+  or glitch on a mark, a label or a word. A line, a border or an outline of light gets one low swell that is loudest when it is complete, or silence: never a
+  pen, a scratch or a hiss.
+- **R32 Guiding lines** (eyes; `guide()` in `scenekit.py` draws them): a line that leads from one thing to the next is one continuous light. It starts on
+  the thing it leaves (after the box round it, in the same stroke), never crosses words, and ends exactly on the thing it points to, with the same width
+  and glow all along: no step, gap or seam, no thinner line glued on, no end in the void, no flare past its target.
+- **R33 Flying things** (notes, sparks, paper, confetti) never touch or cross the words: a clear zone round every text, for as long as it is there (eyes).
+- **R34 Counting numbers** change on whole frames only: with motion blur between two values they become ghost digits (`scenekit.py` does it by itself).
 <!-- FINISH RULES: END -->
 
 ## Hard rules

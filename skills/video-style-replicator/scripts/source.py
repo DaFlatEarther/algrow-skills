@@ -10,6 +10,8 @@ source.py - the sourcing front door (steps/3-source.md): library-first footage, 
     python source.py stock    PLAN.json --out work/<slug>/broll --providers mixkit,coverr,commons,openverse,nasa,archive
     python source.py vision   BROLL_DIR --plan PLAN.json               strips to LOOK at, then write _vision/verdicts.json
     python source.py pick     BROLL_DIR --plan PLAN.json --sheets DIR --credits CREDITS.md
+    python source.py cutout   PHOTO.jpg ... --out DIR                    an object or a person out of its photo; falls back to a small model
+    python source.py place    --back CLIP.mp4@2.6 --desk WOOD.jpg --out PLATE.jpg    the channel's place as one plate, from the subject's own footage
     python source.py sheet | yt | subject | clean | window | lead-in | models ...   (each takes -h)
 
 Every sub-command runs one module of scripts/lib with the same arguments, at the shared CPU priority (below normal,
@@ -20,6 +22,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
+
+frontdoor.SOURCE.update(cutout=("cutout", "cut-outs: one model after another when memory runs out, never fetched twice, with a sheet"),
+                        place=("place_plate", "the channel's recurring place: subject footage at night, a real desk, a monitor"))
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):

@@ -57,7 +57,7 @@ def _t(h):
 def ymax(video, t):
     """the brightest pixel of the DARKEST frame in [t-0.07, t+0.13] (a hit time can be a frame off): ~16 for a lost
     frame, >= 90 for a dark designed card with text or lines"""
-    p = qa_gate.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{max(0.0, t - 0.07):.3f}", "-t", "0.2", "-i", str(video),
+    p = qa_gate.run(["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-ss", f"{max(0.0, t - 0.07):.3f}", "-t", "0.2", "-i", str(video),
                      "-an", "-vf", "signalstats,metadata=print", "-f", "null", "-"],
                     capture_output=True, text=True, errors="replace")
     avg = [float(x) for x in re.findall(r"YAVG=(\d+(?:\.\d+)?)", p.stderr)]
@@ -70,7 +70,7 @@ def ymax(video, t):
 def black_stretches(video):
     """the doctor's own pass: every black stretch >= 0.05 s of the film (the scanners report one- or two-frame flashes;
     a source's own black cut of 3+ frames is found here)"""
-    p = qa_gate.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-an", "-vf", "blackdetect=d=0.05:pix_th=0.10",
+    p = qa_gate.run(["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-i", str(video), "-an", "-vf", "blackdetect=d=0.05:pix_th=0.10",
                      "-f", "null", "-"], capture_output=True, text=True, errors="replace")
     return [float(m) for m in re.findall(r"black_start:(\d+(?:\.\d+)?)", p.stderr)]
 
@@ -80,7 +80,7 @@ def src_state(path, at, kind, span=0.4):
     if not path or not Path(path).is_file():
         return None
     vf = "blackdetect=d=0.03:pix_th=0.10" if kind == "black" else "freezedetect=n=0.003:d=0.25"
-    p = qa_gate.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{max(0.0, at - 0.15):.3f}", "-t", f"{span:.3f}",
+    p = qa_gate.run(["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-ss", f"{max(0.0, at - 0.15):.3f}", "-t", f"{span:.3f}",
                      "-i", str(path), "-an", "-vf", vf, "-f", "null", "-"], capture_output=True, text=True, errors="replace")
     return "in clip" if ("black_start" if kind == "black" else "freeze_start") in p.stderr else "clean"
 

@@ -16,6 +16,32 @@ import cv2
 import numpy as np
 
 
+def strip(video, start, span, out, fps=12., width=360, cols=6):
+    """every frame of [start, start + span) at `fps` as OUT/frame_XXX.jpg, and all of them on OUT/strip.jpg; returns the files"""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("frame_*.jpg"):
+        old.unlink()
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{start:.3f}", "-i", str(video), "-t", f"{span:.3f}",
+                    "-vf", f"fps={fps},scale={width}:-2", "-q:v", "3", str(out / "frame_%03d.jpg")],
+                   check=True, stdin=subprocess.DEVNULL)
+    files = sorted(out.glob("frame_*.jpg"))
+    if not files:
+        raise SystemExit("no frames extracted (time past the end?)")
+    imgs = [cv2.imread(str(f)) for f in files]
+    h, w = imgs[0].shape[:2]
+    cols = min(cols, len(imgs))
+    rows = (len(imgs) + cols - 1) // cols
+    sheet = np.full((rows * (h + 20), cols * w, 3), 20, np.uint8)
+    for i, img in enumerate(imgs):
+        y, x = (i // cols) * (h + 20), (i % cols) * w
+        sheet[y:y + h, x:x + w] = cv2.resize(img, (w, h))
+        cv2.putText(sheet, f"f{i + 1}  {start + i / fps:.2f}s", (x + 4, y + h + 15), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                    (235, 235, 235), 1, cv2.LINE_AA)
+    cv2.imwrite(str(out / "strip.jpg"), sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return files
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
@@ -28,28 +54,8 @@ def main():
     a = ap.parse_args()
 
     out = Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("frame_*.jpg"):
-        old.unlink()
     start = max(0.0, a.at - a.span / 2)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", a.video, "-t", f"{a.span:.3f}",
-                    "-vf", f"fps={a.fps},scale={a.width}:-2", "-q:v", "3", str(out / "frame_%03d.jpg")],
-                   check=True)
-    files = sorted(out.glob("frame_*.jpg"))
-    if not files:
-        raise SystemExit("no frames extracted (time past the end?)")
-    imgs = [cv2.imread(str(f)) for f in files]
-    h, w = imgs[0].shape[:2]
-    cols = min(a.cols, len(imgs))
-    rows = (len(imgs) + cols - 1) // cols
-    sheet = np.full((rows * (h + 20), cols * w, 3), 20, np.uint8)
-    for i, img in enumerate(imgs):
-        y, x = (i // cols) * (h + 20), (i % cols) * w
-        sheet[y:y + h, x:x + w] = cv2.resize(img, (w, h))
-        t = start + i / a.fps
-        cv2.putText(sheet, f"f{i + 1}  {t:.2f}s", (x + 4, y + h + 15), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
-                    (235, 235, 235), 1, cv2.LINE_AA)
-    cv2.imwrite(str(out / "strip.jpg"), sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    files = strip(a.video, start, a.span, out, a.fps, a.width, a.cols)
     print(f"{len(files)} frames, {start:.2f}s-{start + a.span:.2f}s at {a.fps} fps -> {out / 'strip.jpg'}")
     print(f"1 strip frame = {1000 / a.fps:.0f} ms")
 

@@ -17,12 +17,16 @@ card or a circle is right when the reference does it, and a fault when it is acc
 3. **Boxes, circles, underlines, highlights.** They hug their target with an even margin. None cuts through it, misses it or
    leaves a large gap. They stay on it while the page moves. **Their colour stands out from the ground**: no red marker on a
    red room, no accent letters on a ground of the same colour. Change the marker or the ground.
+   A highlight takes the shape of the thing: a flat square round a block, a rounded tag or a cut-out is a fault.
+   A bar that crosses words out, and an underline, are parallel to the words and exactly as long.
 4. **Arrows and leaders.** The tip lands on the thing it names, not short, not past, not on a neighbour. The shaft comes
    from empty space and does not cross the subject. The head follows the line's direction. Lines draw on; they do not pop
    in whole. A label sits in empty space, not on the subject. **A thread or string starts and ends at the centre of its pin**,
    under the pin's head: compute the pin from the card's place, size and tilt (`Scene.pin`, `Scene.thread`), never by hand.
+   A guiding line is one light from its start to its target: no step, gap, seam, thinner end or flare, and no words crossed.
 5. **Text.** Readable on a phone. Nothing cut by the frame, by a card's edge or by a crop: captured pages show whole lines.
-   Even margins inside cards. No text over other text. Enough contrast with what is behind it. Held long enough: about 1 s
+   Even margins inside cards. No text over other text, and no letter that touches the line under it. Nothing flies across words.
+   A label is centred on the face it is written on. Enough contrast with what is behind it. Held long enough: about 1 s
    per 3 words, 3.5 s for a card with figures. **A sentence that follows the voice stays 0.3 s or more after its last word,
    and the next picture waits for it.** Time its exit on the end of its own last word, never on the start of the next one. No
    room in the voice: open a breath of 0.3 to 0.5 s there (cut in a measured silence).
@@ -39,11 +43,12 @@ card or a circle is right when the reference does it, and a fault when it is acc
     before it had loaded: take the still again, and look at that moment in the finished film.
 10. **Real things.** Logos, icons and screens are the real ones, current for the period, unaltered and sharp. No invented
     title typeface for a brand.
-11. **Movement.** Smooth, with no steps. Objects keep their proportions and move as real ones do. The camera never pushes the
+11. **Movement.** Smooth, with no steps: a camera that stops for a moment and goes on is a stutter. Objects keep their proportions and move as real ones do. The camera never pushes the
     subject or the text out of the frame and never shows the edge of a picture.
 12. **Maps.** Routes and borders end where they should, with no line through a place name.
 
-Also report anything that looks unfinished: a hard edge, a seam, a halo round a cut-out, a flicker.
+Also report anything that looks unfinished: a hard edge, a seam, a halo round a cut-out, a flicker, a ghost behind a counting number,
+something gone for a few frames. With the sound on: a noise that does not say what the eye sees (glass where nothing breaks).
 
 ## Acting on findings
 

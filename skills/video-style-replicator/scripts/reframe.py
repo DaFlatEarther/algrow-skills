@@ -71,7 +71,7 @@ def probe(path):
 
 
 def grab(path, t, w=480, h=270):
-    p = sh(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", "1", "-vf",
+    p = sh(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", "1", "-vf",
             f"scale={w}:{h}", "-pix_fmt", "gray", "-f", "rawvideo", "-"])
     if len(p.stdout) < w * h:
         return None
@@ -134,7 +134,7 @@ def box_fix(path, box, out, W=1920, H=1080, fill=0.86, max_w=0.885, blur=28, dim
             f"scale=w='if(gt(iw/ih,{fw}/{fh}),{fw},-2)':h='if(gt(iw/ih,{fw}/{fh}),-2,{fh})':flags=lanczos,setsar=1[fg];"
             f"[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[o]")
     g = int(round(fps))
-    r = sh(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-filter_complex", filt, "-map", "[o]", "-an", "-r", f"{fps:g}",
+    r = sh(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(path), "-filter_complex", filt, "-map", "[o]", "-an", "-r", f"{fps:g}",
             "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-g", str(g), "-keyint_min", str(g), "-sc_threshold", "0",
             "-x264-params", "open-gop=0", "-movflags", "+faststart", str(out)], text=True, errors="replace")
     if r.returncode:
@@ -171,7 +171,7 @@ def screen_centre(path, n=7):
         return None, W
     cs = []
     for t in np.linspace(min(0.15, d / 3), max(0.0, d - 0.15), n):
-        raw = sh(["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1", "-pix_fmt", "gray",
+        raw = sh(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1", "-pix_fmt", "gray",
                   "-f", "rawvideo", "-"]).stdout
         if len(raw) < W * H:
             continue
@@ -197,7 +197,7 @@ def screen_fix(path, tol=0.02, fps=30.0):
     x0, y0 = int(round(c - w / 2)), (H - h) // 2
     tmp = Path(str(path)[:-4] + "_ctr.mp4")
     g = int(round(fps))
-    r = sh(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-vf", f"crop={w}:{h}:{x0}:{y0},scale={W}:{H}:flags=lanczos,setsar=1,format=yuv420p",
+    r = sh(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(path), "-vf", f"crop={w}:{h}:{x0}:{y0},scale={W}:{H}:flags=lanczos,setsar=1,format=yuv420p",
             "-an", "-r", f"{fps:g}", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-g", str(g), "-keyint_min", str(g),
             "-sc_threshold", "0", "-x264-params", "open-gop=0", "-movflags", "+faststart", str(tmp)], text=True, errors="replace")
     if r.returncode:

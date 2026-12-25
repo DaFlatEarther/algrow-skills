@@ -16,7 +16,7 @@ def audio_id(path):
     info=subprocess.check_output(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=index","-of","csv=p=0",str(path)],text=True)
     if not info.strip():return None
     if len(info.strip().splitlines())!=1: raise ValueError("use one reviewed audio stream")
-    return subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-map","0:a:0","-c:a","copy","-f","hash","-hash","sha256","-"],text=True).strip()
+    return subprocess.check_output(["ffmpeg","-nostdin","-v","error","-i",str(path),"-map","0:a:0","-c:a","copy","-f","hash","-hash","sha256","-"],text=True).strip()
 
 def checked(rows,base):
     if not isinstance(rows,list) or not rows:raise ValueError("missing audio sources")
@@ -43,8 +43,10 @@ def load(manifest):
     return checked(json.loads(p.read_text(encoding="utf-8-sig")),p.resolve().parent)
 
 def ensure_used(rows,used):
-    if {(r["role"],Path(r["file"])) for r in rows}!={(role,Path(f).resolve()) for role,f in used}:
-        raise ValueError("manifest must match every actual voice, music and SFX input")
+    listed,heard={(r["role"],Path(r["file"])) for r in rows},{(role,Path(f).resolve()) for role,f in used}
+    if listed!=heard:
+        name=lambda x:", ".join(sorted(f"{r} {f.name}" for r,f in x)) or "none"
+        raise ValueError(f"manifest must match every actual voice, music and SFX input. Heard but not listed: {name(heard-listed)}. Listed but not heard: {name(listed-heard)}")
 
 def receipt(movie):return Path(str(movie)+".audio.json")
 
@@ -69,7 +71,7 @@ def verify(movie,allow_silent=False):
 def mux(video,manifest,out):
     rows=load(manifest)
     duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",str(video)]))
-    cmd=["ffmpeg","-y","-v","error","-i",str(video)]
+    cmd=["ffmpeg","-nostdin","-y","-v","error","-i",str(video)]
     filters=[]
     for i,r in enumerate(rows,1):
         start,offset,gain=[float(r.get(k,0)) for k in ("at","offset","gain_db")]

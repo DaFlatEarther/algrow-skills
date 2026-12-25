@@ -34,7 +34,7 @@ CAMERA. s.cam(t, x, y, z, s, rx, ry, rz, ease): looks AT the point (x, y, z), s 
 are eased ('io' smooth, 'snap' fast start and long settle, 'lin'). A slow drift is added. One direction at a time (rule R17).
 TIMES are seconds inside the scene. s.w('phrase') = when that phrase is SAID (use it for everything), s.w('phrase', end=True).
 FOCUS: things far in front of / behind the looked-at point go soft (dof=0 turns it off for one element).
-on / off = when an element enters / leaves; enter = 'blur' (soft -> sharp), 'swing' (rises steeply tilted and settles), 'fade',
+on / off = when an element enters / leaves (never seen before `on`, whatever its enter); enter = 'blur' (soft -> sharp), 'swing' (rises steeply tilted and settles), 'fade',
 'rise', 'pop', 'cut', 'none': take the one the channel uses. bb=True = billboard: it faces the camera whatever the tilt.
 """
 import argparse, html as _h, json, math, re, shutil, sys
@@ -65,7 +65,7 @@ def setup(project, scenes, words, fonts, src=(), accent=ACCENT, light=LIGHT, glo
 
 def load_words(p):
     W = json.loads(Path(p).read_text(encoding='utf-8')); W = W.get('words', W) if isinstance(W, dict) else W
-    return [dict(word=w.get('word', w.get('text')), start=w['start'], end=w['end']) for w in W]
+    return [dict(word=w.get('word', w.get('text', w.get('w'))), start=w['start'], end=w['end']) for w in W]
 
 
 def find(phrase, after=0.0, end=False, words=None):
@@ -108,6 +108,19 @@ function rot(c,p){let [x,y,z]=[p[0]-c[0],p[1]-c[1],p[2]-c[2]];
  let a=c[6]*rad,q=x*Math.cos(a)-y*Math.sin(a);y=x*Math.sin(a)+y*Math.cos(a);x=q;
  a=c[5]*rad;q=x*Math.cos(a)+z*Math.sin(a);z=-x*Math.sin(a)+z*Math.cos(a);x=q;
  a=c[4]*rad;q=y*Math.cos(a)-z*Math.sin(a);z=y*Math.sin(a)+z*Math.cos(a);return [x,q,z];}
+/* ONE line of light through points of the world: one shape per colour, so no seams, no steps, no second line glued to it. o.from / o.to = px of its length that show,
+   o.a(l) = its light along it, o.al = its light as a whole, cols = [[width, light, colour], ...] from the glow to the core. It returns where it ends on the screen (x, y, size) */
+const hexa=(h,a)=>'rgba('+parseInt(h.slice(1,3),16)+','+parseInt(h.slice(3,5),16)+','+parseInt(h.slice(5,7),16)+','+Math.max(0,Math.min(1,a)).toFixed(4)+')';
+function bend(P,r){const O=[P[0]];for(let i=1;i<P.length-1;i++){const a=P[i-1],b=P[i],d=P[i+1],m=(u,v)=>{const l=Math.hypot(v[0]-u[0],v[1]-u[1],v[2]-u[2])||1,k=Math.min(r,l/2)/l;return [0,1,2].map(j=>u[j]+(v[j]-u[j])*k)},p=m(b,a),q=m(b,d);
+ for(let k=0;k<=8;k++){const u=k/8;O.push([0,1,2].map(j=>(1-u)*(1-u)*p[j]+2*u*(1-u)*b[j]+u*u*q[j]));}}O.push(P[P.length-1]);return O;}
+const plen=P=>P.slice(1).reduce((s,p,i)=>s+Math.hypot(p[0]-P[i][0],p[1]-P[i][1],p[2]-P[i][2]),0);
+function pline(g,c,P,w,cols,o){o=o||{};const D=PP/c[3],lim=D-(o.near||60),A=o.from||0,B=o.to===undefined?1e9:o.to,Q=[];let L=0;
+ for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],d=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),u0=Math.max(0,(A-L)/d),u1=Math.min(1,(B-L)/d);if(d>0&&u1>u0){const n=Math.max(1,Math.ceil(d*(u1-u0)/28));
+  for(let j=0;j<=n;j++){const u=u0+(u1-u0)*j/n,p=rot(c,[0,1,2].map(k=>a[k]+(b[k]-a[k])*u));if(p[2]>lim)continue;const k=PP/(D-p[2]),X=960+p[0]*k,Y=540+p[1]*k,z=Q[Q.length-1];if(X<-900||X>2820||Y<-900||Y>1980||(z&&Math.hypot(X-z[0],Y-z[1])<.08))continue;Q.push([X,Y,k,o.a?o.a(L+d*u):1]);}}L+=d;}
+ if(Q.length<2)return null;const N=Q.map((q,i)=>{const a=Q[Math.max(0,i-1)],b=Q[Math.min(Q.length-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [-(b[1]-a[1])/l,(b[0]-a[0])/l]}),S=Q[0],E=Q[Q.length-1],dx=E[0]-S[0],dy=E[1]-S[1],l2=dx*dx+dy*dy||1;g.globalAlpha=1;
+ for(const [m,op,col] of cols){if(o.a){const G2=g.createLinearGradient(S[0],S[1],E[0],E[1]);for(const q of Q)G2.addColorStop(Math.min(1,Math.max(0,((q[0]-S[0])*dx+(q[1]-S[1])*dy)/l2)),hexa(col,q[3]*op));g.fillStyle=G2;}else g.fillStyle=hexa(col,op*(o.al===undefined?1:o.al));
+  g.beginPath();Q.forEach((q,i)=>{const u=Math.min(70,w*q[2]*m/2);g[i?'lineTo':'moveTo'](q[0]+N[i][0]*u,q[1]+N[i][1]*u);});for(let i=Q.length-1;i>=0;i--){const q=Q[i],u=Math.min(70,w*q[2]*m/2);g.lineTo(q[0]-N[i][0]*u,q[1]-N[i][1]*u);}g.fill();}
+ return E;}
 function screen(c,p){const D=PP/c[3],v=rot(c,p),d=D-v[2];return [960+v[0]*PP/d,540+v[1]*PP/d,d,D];}
 const OV=16/30,SWAP={dive:.4,pull:.4,lens:.44,burn:.5,glitch:.5};
 let TZ=1,TW=1,TON=0,TD=0,TV=1,TX=0,TY=0,TG=0;
@@ -141,9 +154,10 @@ function setCam(t){const c=camAt(t);trans(t,c);const D=PP/c[3];get('back').style
  const c0=camAt(Math.max(0,t-1/30)),q=screen(c,[c0[0],c0[1],c0[2]]);let bx=Math.abs(q[0]-960),by=Math.abs(q[1]-540);const f=root.querySelector('#mb'+SID+' feGaussianBlur');
  bx=bx>14?Math.min(26,(bx-14)*.32):0;by=by>14?Math.min(26,(by-14)*.32):0;f.setAttribute('stdDeviation',bx.toFixed(1)+' '+by.toFixed(1));get('stage').style.filter=!TON&&(bx+by)>.3?'url(#mb'+SID+')':'none';
  return c;}
-function drawEls(t,c){for(const e of E){const el=get(e.n);if(!el)continue;
+function drawEls(t,c){for(const n of ['under','above']){const v=get(n);if(v){const x=v.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,1920,1080);}}
+ for(const e of E){const el=get(e.n);if(!el)continue;
  let o=1,b=0,s=e.s,dy=0,sw=0;const ui=e.i==='none'||e.on<=0&&e.i==='blur0'?1:pct(t,e.on,e.on+e.d),k=1-Math.pow(1-ui,3);
- if(e.i!=='none'){if(t<e.on)o=0;else if(e.i==='blur'){o=Math.min(1,k*1.15);b=16*(1-k);s*=.955+.045*k;}else if(e.i==='fade')o=k;else if(e.i==='rise'){o=Math.min(1,k*1.3);dy=70*(1-k);b=7*(1-k);}
+ if(t<e.on)o=0;else if(e.i!=='none'){if(e.i==='blur'){o=Math.min(1,k*1.15);b=16*(1-k);s*=.955+.045*k;}else if(e.i==='fade')o=k;else if(e.i==='rise'){o=Math.min(1,k*1.3);dy=70*(1-k);b=7*(1-k);}
   else if(e.i==='swing'){const v=1-Math.pow(1-pct(t,e.on,e.on+Math.max(1.05,e.d)),3.4);o=pct(t,e.on,e.on+.14);dy=720*(1-v);sw=1-v;s*=.88+.12*v;}
   else if(e.i==='pop'){o=Math.min(1,ui*4);s*=ui<.55?.6+.46*(1-Math.pow(1-ui/.55,3)):1.06-.06*mid(ui,.55,1);}}
  if(e.off!==null&&t>e.off){const q=mid(t,e.off,e.off+e.od);o*=1-q;b=Math.max(b,14*q);}
@@ -153,13 +167,17 @@ function drawEls(t,c){for(const e of E){const el=get(e.n);if(!el)continue;
  if(e.f)b=Math.max(b,Math.min(9,Math.max(0,Math.abs(q[2]-q[3])/q[3]-.16)*e.f));
  el.style.visibility='visible';el.style.opacity=o.toFixed(3);el.style.filter=b>.35?'blur('+(Math.round(b*2)/2)+'px)':'none';
  el.style.transform='translate3d('+(p[0]-e.w/2).toFixed(2)+'px,'+(p[1]-e.h/2).toFixed(2)+'px,'+p[2]+'px) '+(e.bb?'rotateZ('+(-c[6]).toFixed(3)+'deg) rotateY('+(-c[5]).toFixed(3)+'deg) rotateX('+(-c[4]).toFixed(3)+'deg) ':'')+'rotateX('+(e.r[0]+24*sw).toFixed(3)+'deg) rotateY('+(e.r[1]+28*sw).toFixed(3)+'deg) rotateZ('+e.r[2]+'deg) scale('+s.toFixed(4)+')';}
- for(const g of G){const el=get(g.n);if(!el)continue;const u=pct(t,g.on,g.on+g.d);
+ for(const g of G){const el=get(g.n);if(!el)continue;const u=pct(g.k==='count'||g.k==='type'?Math.round(t*30)/30:t,g.on,g.on+g.d);      /* numbers and typed letters change on whole frames: between two of them, motion blur would mix two values */
+
   if(g.k==='wipe'){const v=1-Math.pow(1-u,2.4);el.style.clipPath='inset(-40px calc('+(100-100*v).toFixed(2)+'% - '+(40*v).toFixed(1)+'px) -40px -40px)';el.style.opacity=u>0?1:0;}
   else if(g.k==='draw'){el.style.strokeDashoffset=(1-EA.io(u)).toFixed(4);el.style.opacity=u>0?1:0;}
   else if(g.k==='grow'){el.style.transform=g.t+' scaleX('+(1-Math.pow(1-u,3)).toFixed(4)+')';el.style.opacity=u>0?1:0;}
   else if(g.k==='fade')el.style.opacity=(1-Math.pow(1-u,2)).toFixed(3);
   else if(g.k==='type'){const sent=g.co&&t>=g.co,n=sent?0:Math.floor(u*g.c+1e-6);Array.from(el.querySelectorAll('.k')).forEach((x,i)=>{x.style.display=i<n?'inline-block':'none';});const cu=el.querySelector('.cur');if(cu)cu.style.opacity=t>=g.on-.35&&(u>0&&u<1||Math.floor(t*2.4)%2===0)&&!sent?1:0;}
   else if(g.k==='chars'){Array.from(el.querySelectorAll('.k')).forEach((x,i)=>{const v=1-Math.pow(1-pct(t,g.on+i*g.st,g.on+i*g.st+.42),3);x.style.opacity=v.toFixed(3);x.style.filter=v<.98?'blur('+(14*(1-v)).toFixed(1)+'px)':'none';});}
+  else if(g.k==='guide'){if(t<g.on)continue;const x=el.getContext('2d'),al=g.off===null?1:1-mid(t,g.off,g.off+g.od),W=[[5,.05,g.c],[3,.1,g.c],[1.8,.24,g.c],[1,1,g.c]],B=g.B&&bend(g.B,9),P=bend(g.P,g.r),lb=B?plen(B):0,q=(lb+plen(P))*(.72*u*u*(3-2*u)+.28*u);if(al<=.003)continue;
+   let e=B?pline(x,c,B,g.w,W,{to:Math.min(q,lb),al}):null;if(q>lb)e=pline(x,c,P,g.w,W,{to:q-lb,al})||e;
+   const h=al*(1-mid(u,.8,1));if(e&&h>.01){const r=4.7*g.w*Math.min(3,e[2]),z=x.createRadialGradient(e[0],e[1],0,e[0],e[1],r);z.addColorStop(0,hexa(g.c,.8*h));z.addColorStop(.25,hexa(g.c,.4*h));z.addColorStop(1,hexa(g.c,0));x.fillStyle=z;x.fillRect(e[0]-r,e[1]-r,2*r,2*r);}}      /* the light at its tip is out before it arrives: nothing shoots past the target */
   else if(g.k==='count'){const v=g.a+(g.b-g.a)*(1-Math.pow(1-u,3));el.textContent=(g.pre||'')+(g.dec?v.toFixed(g.dec):Math.round(v).toLocaleString('en-US'))+(g.suf||'');}
   else if(g.k==='dim')el.style.opacity=(1-(1-g.to)*mid(t,g.on,g.on+g.d)).toFixed(3);
   else if(g.k==='gone')el.style.opacity=(1-mid(t,g.on,g.on+g.d)).toFixed(3);
@@ -214,7 +232,7 @@ class Scene:
         self.ar, self.lv = x.get('arrive') or 'fade', x.get('leave') or ''; self.ad = TR / 30 if self.ar in TWO else .6 if self.ar == 'open' else 0; self.stay = self.d - TR / 30 * (self.lv in TWO)      # stay = when the scene starts to leave
         self.comes, self.goes, self.how, self.leave_how = {}, {}, x.get('how') or '', x.get('leave_how') or ''
         self.fast = []; self.pages = {}; fade_in = (.26 if self.ar == 'fade' else 0) if fade_in is None else fade_in; fade_out = (0 if self.lv else .26) if fade_out is None else fade_out
-        self.K = []; self.fi, self.fo, self.dr = fade_in, fade_out, drift; self.wins = []; self.cues = []; self.texts = []; self.js = ''; self.css = ''; self.n = 0; self.look = 'black'
+        self.K = []; self.lights = set(); self.fi, self.fo, self.dr = fade_in, fade_out, drift; self.wins = []; self.cues = []; self.texts = []; self.js = ''; self.css = ''; self.n = 0; self.look = 'black'
 
     # ---- time
     def w(self, phrase, after=0.0, end=False, d=0.0):
@@ -306,10 +324,11 @@ class Scene:
             self.anim('fade', i, on + .25, .3); self._say(label, 'label', on + .6)
         return self.el(inner, x, y, z, round(w), round(h), on=on, bb=bb, **kw)
 
-    def page(self, img, crop, w, x=0, y=0, z=3, bars=(), boxes=(), light=True, fade='bottom', dim=1.0, radius=0, rim=True, **kw):
+    def page(self, img, crop, w, x=0, y=0, z=3, bars=(), boxes=(), pills=(), light=True, fade='bottom', dim=1.0, radius=0, rim=True, **kw):
         """a REAL page capture as a sheet in space. crop = (x0, y0, x1, y1) image px. bars = [(box, t)] accent marker
         that wipes over a line when it is said (words stay readable); boxes = [(box, t, label?)] thin box drawn round it
-        with an optional read-out. Boxes in image px, from the capture's own words."""
+        with an optional read-out; pills = [(box, t, seconds, corner radius)] a button or a rounded tag that lights up itself,
+        in its own shape (rule R26). Boxes and radius in image px, from the capture's own words."""
         img = asset(img); W0, H0 = Image.open(AS / img).size; k = w / (crop[2] - crop[0]); h = (crop[3] - crop[1]) * k
         inner = f'<img src="assets/{img}" style="position:absolute;left:{-crop[0] * k:.2f}px;top:{-crop[1] * k:.2f}px;width:{W0 * k:.2f}px;height:{H0 * k:.2f}px;filter:brightness({dim})">'
         for n, it in enumerate(bars):
@@ -317,6 +336,10 @@ class Scene:
             (x0, y0, x1, y1), t = it[0], it[1]; i = self._id('b'); d = max(.28, min(.9, (x1 - x0) * k / 1500))
             inner += (f'<div data-part="{i}" style="position:absolute;left:{(x0 - crop[0]) * k - 7:.1f}px;top:{(y0 - crop[1]) * k - 4:.1f}px;width:{(x1 - x0) * k + 14:.1f}px;height:{(y1 - y0) * k + 8:.1f}px;'
                       f'background:{ACCENT};mix-blend-mode:{"multiply" if light else "lighten"};opacity:0"></div>'); self.anim('wipe', i, t, it[2] if len(it) > 2 else d)
+        for (x0, y0, x1, y1), t, d, r in pills:                        # its own letters, white on the accent, with its own corners
+            i = self._id('b'); b = [round(v) for v in (x0, y0, x1, y1)]
+            inner += (f'<div data-part="{i}" style="position:absolute;left:{(b[0] - crop[0]) * k:.2f}px;top:{(b[1] - crop[1]) * k:.2f}px;width:{(b[2] - b[0]) * k:.2f}px;height:{(b[3] - b[1]) * k:.2f}px;border-radius:{r * k:.1f}px;overflow:hidden;opacity:0;'
+                      f'box-shadow:0 0 18px 3px {ACCENT}b3,0 0 46px 8px {ACCENT}59"><img src="assets/{lit(img, b, ACCENT)}" style="position:absolute;inset:0;width:100%;height:100%"></div>'); self.anim('fade', i, t, d)
         svg = ''
         for it in boxes:
             (x0, y0, x1, y1), t = it[0], it[1]; i, j = self._id('x'), self._id('c'); g = 12
@@ -362,11 +385,31 @@ class Scene:
         return vid(clip, part, start, dur, media_in, 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;' + style, 1, self.sid + part)
 
     def line(self, x0, y0, x1, y1, on, d=.6, color=None, wd=4, z=2, glow=True, **kw):
-        """a straight line on the map that shoots from (x0, y0) to (x1, y1)"""
+        """a straight line on the map that shoots from (x0, y0) to (x1, y1): a strip of its own, for a rule or an axis. A line that leads from one thing to the next, or goes on
+        from a box, is guide(): strips laid end to end show their joints"""
         color = color or ACCENT; L = math.hypot(x1 - x0, y1 - y0); a = math.degrees(math.atan2(y1 - y0, x1 - x0)); i = self._id('n')
         g = f'box-shadow:0 0 8px {color},0 0 26px {color}88;' if glow else ''
         self.anim('grow', i, on, d, t='')
         return self.el(f'<div data-part="{i}" style="position:absolute;inset:0;background:{color};transform-origin:0 50%;opacity:0;{g}"></div>', (x0 + x1) / 2, (y0 + y1) / 2, z, round(L, 1), wd, rz=round(a, 3), enter='none', dof=kw.pop('dof', 10), **kw)
+
+    def spot(self, page, box, gap=12):
+        """where a box of a page() lies in the world (image px -> centre x, y, width, height, with a margin): for guide(box=), box() and cam(). For a page that is not turned"""
+        g = self.pages[page]; k = g['k']; x, y, _, w, h = g['at']; a, b = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        return round(x - w / 2 + (a - g['crop'][0]) * k, 1), round(y - h / 2 + (b - g['crop'][1]) * k, 1), round((box[2] - box[0]) * k + 2 * gap, 1), round((box[3] - box[1]) * k + 2 * gap, 1)
+
+    def guide(self, pts, on, d=.9, box=None, color=None, wd=5.5, z=5, bend=30, over=None, off=None, out=.5):
+        """the light that leads the eye from one thing to the next (rule R32): ONE ribbon of the same width and glow from end to end, that runs through pts = [(x, y) or (x, y, z), ...], corners rounded
+        by `bend`, and ends exactly on the last point. box = (x, y, w, h) (from spot()): the pen first goes round that box, closes it, and runs on in the same stroke; pts are then the points after it.
+        Lay the points beside the words, never over them. over = drawn in front of the things (default with a box) or behind them. Returns the second it arrives: light the target up then"""
+        P = [[round(float(v), 1) for v in (*p, z)[:3]] for p in pts]; B = None
+        if box:
+            x, y, w, h = box; X0, Y0, X1, Y1 = x - w / 2, y - h / 2, x + w / 2, y + h / 2; a, b = min(max(P[0][0], X0), X1), min(max(P[0][1], Y0), Y1)          # it closes where the line leaves
+            if X0 < a < X1 and Y0 < b < Y1: raise SystemExit(f'{self.sid}: the line of guide() starts inside its box')
+            C = [(X0, Y0), (X1, Y0), (X1, Y1), (X0, Y1)]; e = 0 if b == Y0 else 1 if a == X1 else 2 if b == Y1 else 3; Q = [(a, b)] + [C[(e + 1 + q) % 4] for q in range(4)] + [(a, b)]
+            B = [[round(u, 1), round(v, 1), z] for n, (u, v) in enumerate(Q) if not n or math.dist((u, v), Q[n - 1]) > .1]; P = [B[0]] + P
+        if len(P) < 2: raise SystemExit(f'{self.sid}: guide() needs two points, or a box and one point')
+        n = 'above' if (over if over is not None else box) else 'under'; self.lights.add(n)
+        self.anim('guide', n, on, d, P=P, B=B, c=color or ACCENT, w=wd, r=bend, off=None if off is None else round(off, 3), od=out); return round(on + d, 3)
 
     def path(self, dpath, x, y, w, h, on, d=1.0, color=None, wd=4, z=2, dash=False, arrow=False, **kw):
         """a drawn curve: svg path in a w x h box centred on x, y. dash=True: dashed (revealed by a mask); arrow=True: a head on its end tangent"""
@@ -424,12 +467,13 @@ class Scene:
                     f'<div style="position:absolute;inset:-160px;mix-blend-mode:screen;filter:url(#bn{self.sid})">' + ''.join(f'<div data-part="burn{k}" style="position:absolute;left:{x - r + 160}px;top:{y - r + 160}px;width:{2 * r}px;height:{2 * r}px;background:{g}"></div>' for k, (x, y, r) in enumerate([(760, 480, 760), (320, 860, 620), (1560, 260, 700), (1240, 900, 640)])) + '</div></div>')
         return ''
 
-    def save(self, moves='', device='', kind='graphics', subject='', transition_in=None):
+    def save(self, moves='', device='', kind='graphics', subject='', transition_in=None, like=None):      # like=['D04', 'D13']: a remix, with the kit devices it comes from
         faces = ''.join(f"@font-face{{font-family:{k};src:url('assets/{v}')}}" for k, v in FONTS.items())
         if not self.K: self.cam(0)
+        cv = {n: f'<canvas data-part="{n}" width="1920" height="1080" style="position:absolute;inset:0;width:1920px;height:1080px"></canvas>' if n in self.lights else '' for n in ('under', 'above')}
         body = (f'<style>{faces}{self.css}</style><svg width="0" height="0" style="position:absolute"><filter id="mb{self.sid}" color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0 0"/></filter>{GLITCH.replace("@", self.sid) if "glitch" in (self.ar, self.lv) else ""}</svg>'
-                f'<div data-part="shell" style="position:absolute;inset:0;overflow:hidden">{"" if self.over else BLACK}<div data-part="stage" style="position:absolute;inset:0;overflow:hidden"><div data-part="back" style="position:absolute;inset:0">{self.back}</div>'
-                f'<div style="position:absolute;inset:0;perspective:1600px;perspective-origin:50% 50%"><div data-part="world" style="position:absolute;left:960px;top:540px;width:0;height:0;transform-style:preserve-3d">{"".join(self.els)}</div></div>{self.front}</div><div data-part="dusk" style="position:absolute;inset:0;opacity:0"></div></div>{self._passing()}')
+                f'<div data-part="shell" style="position:absolute;inset:0;overflow:hidden">{"" if self.over else BLACK}<div data-part="stage" style="position:absolute;inset:0;overflow:hidden"><div data-part="back" style="position:absolute;inset:0">{self.back}</div>{cv["under"]}'
+                f'<div style="position:absolute;inset:0;perspective:1600px;perspective-origin:50% 50%"><div data-part="world" style="position:absolute;left:960px;top:540px;width:0;height:0;transform-style:preserve-3d">{"".join(self.els)}</div></div>{cv["above"]}{self.front}</div><div data-part="dusk" style="position:absolute;inset:0;opacity:0"></div></div>{self._passing()}')
         side = lambda kind, how, more: json.dumps({**({'d' if kind == 'whip' else 'col': how} if how and kind != 'pass' else {}), **more})
         code = (f"const AR='{self.ar}',LV='{self.lv}',AD={self.ad:.4f},LO={int(self.lv in TWO)},AP={side(self.ar, self.how, self.comes)},LP={side(self.lv, self.leave_how, self.goes)},SID='{self.sid}',FAST={json.dumps(self.fast)},BG={int('bgp' in self.back)};"
                 f"const CAM={json.dumps(self.K)},E={json.dumps(self.E)},G={json.dumps(self.G)},DUR={self.d:.4f},FI={self.fi},FO={self.fo},DR={self.dr},SK={json.dumps(self.sink)},SEED={sum(map(ord, self.sid)) % 7};{JS}"
@@ -438,19 +482,22 @@ class Scene:
         BOOK.shot(self.sid, self.a, self.b, ref=self.ref[0], at=self.ref[1], box='0,0,1920,1080', device=device, look=f'{self.look}; {len(self.E)} elements added on the words',
                   moves=moves or f'camera glides through {len(self.K)} stops', why=self.why, meta=dict(line=self.said, type=kind, role=kind, subject=subject or self.said[:80], texts=self.texts,
                   windows=self.wins, transition_in=transition_in or (self.ar if self.ad else 'black' if self.fi else 'cut'),
+                  **(dict(device_source='derived', derived_beat=self.said, derived_like=list(like)) if like else {}),
                   **(dict(over='the scene before it sinks away under the card') if self.over else dict(over=f'two-sided {self.ar}: the scene before it still moves') if self.ar in TWO else {})), body=body, code=code)
         if self.over or self.ar in TWO:
             p = PROJECT / 'compositions' / f'{self.sid}.html'; p.write_text(p.read_text(encoding='utf-8').replace('overflow:hidden;background:#000">', 'overflow:hidden">', 1).replace('<div class="sc">', '<div class="sc" style="background:none">', 1), encoding='utf-8')
         print(self.sid, f'{self.d:.1f} s', len(self.E), 'elements', len(self.K), 'camera keys')
 
 
-def lit(img, box, col):
-    """a part of a page capture as white letters on one flat colour, made from the page's own pixels (assets/<name>_lit_....png)"""
-    out = f'{Path(img).stem}_lit_{"_".join(map(str, box))}_{col.strip("#")}.png'
-    if not (AS / out).exists():
-        L = Image.open(AS / img).convert('L').crop(box); g = ImageStat.Stat(L).median[0]; lo, hi = L.getextrema(); far = lo if g - lo > hi - g else hi          # g = the paper, far = the ink
+def lit(img, box, col, letters='#fff', folder=None):
+    """a part of a page capture as letters on one flat colour, made from the page's own pixels (assets/<name>_lit_....png). letters = the colour they take, or
+    'own': they stay as they are on the page (a marker pen). folder = the assets folder (default: the one of setup())"""
+    A = Path(folder or AS); own = '' if letters == '#fff' else '_' + letters.strip('#')
+    out = f'{Path(img).stem}_lit_{"_".join(map(str, box))}_{col.strip("#")}{own}.png'
+    if not (A / out).exists():
+        page = Image.open(A / img).convert('RGB').crop(box); L = page.convert('L'); g = ImageStat.Stat(L).median[0]; lo, hi = L.getextrema(); far = lo if g - lo > hi - g else hi          # g = the paper, far = the ink
         if abs(far - g) < 40: raise SystemExit(f'{img} {box}: no letters found in this box')
-        Image.composite(Image.new('RGB', L.size, '#fff'), Image.new('RGB', L.size, col), L.point([max(0, min(255, round(((v - g) / (far - g) - .1) / .75 * 255))) for v in range(256)])).save(AS / out)
+        Image.composite(page if letters == 'own' else Image.new('RGB', L.size, letters), Image.new('RGB', L.size, col), L.point([max(0, min(255, round(((v - g) / (far - g) - .1) / .75 * 255))) for v in range(256)])).save(A / out)
     return out
 
 
@@ -463,13 +510,14 @@ def melts(color, ground, least=40):
     return math.dist(lab(rgb(color)), lab(rgb(ground))) < least
 
 
-def cutclip(name, path, ss, dur, crop=None, size=(1920, 1080), fps=30):
-    """a window of a sourced clip -> assets/<name>.mp4, every frame a keyframe. crop = (x0, y0, x1, y1) source px"""
+def cutclip(name, path, ss, dur, crop=None, size=(1920, 1080), fps=30, folder=None, before=0.0):
+    """a window of a sourced clip -> assets/<name>.mp4, every frame a keyframe. crop = (x0, y0, x1, y1) source px. before = seconds kept in front of ss, for a
+    shot that arrives over the one before it (lib/transitions.py): show the clip from `before` then. folder = the assets folder (default: the one of setup())"""
     import subprocess
-    out = AS / f'{name}.mp4'
+    out = Path(folder or AS) / f'{name}.mp4'; before = min(before, ss); ss, dur = ss - before, dur + before
     if out.exists(): return name
     vf = (f'crop={crop[2] - crop[0]}:{crop[3] - crop[1]}:{crop[0]}:{crop[1]},' if crop else '') + f'scale={size[0]}:{size[1]}:flags=lanczos,fps={fps}'
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(ss), '-t', str(dur), '-i', str(path), '-an', '-vf', vf, '-c:v', 'libx264', '-crf', '14', '-g', '1', '-pix_fmt', 'yuv420p', '-threads', '4', str(out)], check=True)
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', str(ss), '-t', str(dur), '-i', str(path), '-an', '-vf', vf, '-c:v', 'libx264', '-crf', '14', '-g', '1', '-pix_fmt', 'yuv420p', '-threads', '4', str(out)], check=True)
     return name
 
 

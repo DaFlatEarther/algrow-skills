@@ -156,7 +156,8 @@ def render(style, d, ref):
     out = style / "proof" / d["id"] / "ours"
     fps = float(match_diff.probe(ref[0])["fps"])
     want = {"composition": comp_print(style, d), "fps": round(fps, 3)}
-    if (out / "clip.mp4").exists() and load(out / "made_from.json") == want:
+    clip, made = out / "clip.mp4", out / "made_from.json"
+    if clip.exists() and load(made) == want and clip.stat().st_mtime <= made.stat().st_mtime:     # newer: look.py filmed over it
         return
     r = subprocess.run([sys.executable, str(COMPARE), "device", str(style / "pack"), "--scene", d["template"], "--fps", f"{fps:g}",
                         "--out", str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -188,7 +189,7 @@ def score(style, reap, d, ref):
     box = [0, 0, 1, 1] if d.get("full_frame") else d["box"]
     cmd = [sys.executable, str(COMPARE), "diff", str(f), "--ref-from", f"{a:.3f}", "--ref-to", f"{b:.3f}", str(out / "ours" / "clip.mp4"),
            "--mode", "device", "--width", "640", "--box", ",".join(f"{v:g}" for v in box), "--out", str(out)]
-    r = subprocess.run(cmd + ([] if d.get("same_words") else ["--curves-only"]), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(cmd + ([] if d.get("same_words") else ["--curves-only", "--same-text"]), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise RuntimeError(f"scoring failed: {tail(r)}")
     diff = load(out / "diff.json")

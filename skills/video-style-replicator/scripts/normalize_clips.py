@@ -93,7 +93,7 @@ def sh(cmd, **kw):
 
 
 def has_filter(name):
-    out = sh(["ffmpeg", "-hide_banner", "-filters"], text=True).stdout
+    out = sh(["ffmpeg", "-nostdin", "-hide_banner", "-filters"], text=True).stdout
     return bool(re.search(rf"^\s*\S+\s+{re.escape(name)}\s", out, re.M))
 
 
@@ -124,7 +124,7 @@ def is_hdr(p):
 def frame_diffs(path, start=0.0, dur=None):
     """mean absolute difference (0-255) between consecutive frames, 64x36 grey, every frame"""
     win = (["-ss", f"{start:.3f}"] if start else []) + (["-t", f"{dur:.3f}"] if dur else [])
-    raw = sh(["ffmpeg", "-v", "error", *win, "-i", str(path), "-an", "-vf", "scale=64:36:flags=area,format=gray",
+    raw = sh(["ffmpeg", "-nostdin", "-v", "error", *win, "-i", str(path), "-an", "-vf", "scale=64:36:flags=area,format=gray",
               "-f", "rawvideo", "-"]).stdout
     n = len(raw) // 2304
     if n < 3:
@@ -186,7 +186,7 @@ def confirm_dups(path, prof, secs=6.0):
     duplicated: verdict "ok". (Tested: 27 of 29 irregular hits agreed with mpdecimate; the 2 that did not were dark,
     slow shots with 2-4 % real duplicates.)"""
     def count(vf):
-        r = sh(["ffmpeg", "-hide_banner", "-t", f"{secs}", "-i", str(path), "-an", "-vf", vf, "-f", "framemd5", "-"],
+        r = sh(["ffmpeg", "-nostdin", "-hide_banner", "-t", f"{secs}", "-i", str(path), "-an", "-vf", vf, "-f", "framemd5", "-"],
                text=True, errors="replace").stdout
         return sum(1 for l in r.splitlines() if l and not l.startswith("#"))
     total = count("null")
@@ -228,7 +228,7 @@ def detect_bars(path, p, samples=7):
     loose = []                                                  # text-tolerant bands (top, bot) per frame
     for k in range(samples):
         t = d * (k + 0.5) / samples
-        raw = sh(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1", "-vf",
+        raw = sh(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1", "-vf",
                   f"scale={W}:{H}:flags=area,format=gray", "-f", "rawvideo", "-"]).stdout
         if len(raw) < W * H:
             continue
@@ -254,7 +254,7 @@ def detect_bars(path, p, samples=7):
                 return {"w": p["w"] - p["w"] % 2, "h": (y1 - y0) - (y1 - y0) % 2, "x": 0, "y": y0,
                         "share": round(share, 3), "text_in_bars": True}
         return None
-    o = sh(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-an", "-vf", "fps=2,cropdetect=limit=24:round=2:reset=0",
+    o = sh(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(path), "-an", "-vf", "fps=2,cropdetect=limit=24:round=2:reset=0",
             "-f", "null", "-"], text=True, errors="replace").stderr
     m = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", o)
     w, h, x, y = map(int, m[-1]) if m else (p["w"], p["h"], 0, 0)
@@ -297,7 +297,7 @@ def warp_strip(path, out_jpg, src_fps, fps, n=6):
         if len(picks) == n:
             break
     sel = "+".join(f"between(n\\,{max(0, i - 1)}\\,{i + 1})" for i in sorted(picks))
-    r = sh(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-vf",
+    r = sh(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(path), "-vf",
             f"select='{sel}',scale=480:-2,tile=3x{len(picks)}", "-frames:v", "1", "-vsync", "vfr", str(out_jpg)])
     return str(out_jpg) if r.returncode == 0 else None
 
@@ -400,7 +400,7 @@ def process(src, a, W, H, fps, g, out, speeds, hdr_ok, old):
     else:
         if a.in_place:                                         # same length as before (a conform can lose a frame)
             vf = vf.replace(",setsar=1,format=yuv420p", ",tpad=stop_mode=clone:stop_duration=0.2,setsar=1,format=yuv420p")
-        cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
                "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
                "-colorspace", "bt709", "-color_range", "tv", "-g", str(g), "-keyint_min", str(g), "-sc_threshold", "0",
                "-x264-params", "open-gop=0", "-threads", str(a.threads), "-movflags", "+faststart"]

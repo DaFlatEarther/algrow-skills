@@ -13,6 +13,8 @@ What it asks for, without admin rights, and never about the display, which goes 
   macOS    caffeinate -i, tied to our process (-w), so it cannot outlive it
   Linux    systemd-inhibit --what=idle:sleep, also tied to our process; without systemd-inhibit it says so and does nothing
 A laptop still sleeps when its lid is closed.
+On Windows the same process runs `priority.py watch` for the job folder: the programs of the job stay out of efficiency mode,
+which would put them on the slow cores.
 """
 import argparse
 import json
@@ -23,8 +25,12 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import priority  # noqa: E402
 
 HOURS = 6.0
 FILE = "AWAKE.json"
@@ -120,6 +126,9 @@ def hold(d, seconds, token):
             return
     else:
         return
+    if os.name == "nt":                                                # our starter still waits, so its shell and its agent are known here
+        threading.Thread(target=priority.watch, args=([d],), kwargs={"hours": seconds / 3600, "above": priority.ancestors(), "say": lambda x: None},
+                         daemon=True).start()
     how, child = _request()
 
     def bye(*_):
@@ -155,6 +164,8 @@ def start(d, hours=HOURS):
     cmd = [exe, str(Path(__file__).resolve()), "hold", "--dir", str(d), "--seconds", str(max(1.0, hours * 3600)), "--token", token]
     kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True,
           "cwd": tempfile.gettempdir()}                                # not the job folder: Windows could not delete it
+    if exe != sys.executable:                                          # and that python.exe does not see the venv's psutil
+        kw["env"] = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if "site-packages" in p))
     try:
         if os.name == "nt":
             base = 0x08000000 | 0x00000200                             # no window, own process group

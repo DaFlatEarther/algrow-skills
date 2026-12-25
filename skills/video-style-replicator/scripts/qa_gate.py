@@ -639,6 +639,26 @@ def frame_bands(f):
     return out
 
 
+def foreign(sm, md, c1, c2):
+    """frames c1..c2-1 are a picture of neither side: calm on both sides (a whip, a slide, a time lapse changes on every frame) and no
+    mix of the two (a short dissolve). By eye on a finished film 29 of 29 stray pieces without these two tests were dissolves, whips and time lapses"""
+    if c1 < 5 or c2 + 5 > len(sm) or max(np.max(md[c1 - 3:c1]), np.max(md[c2 + 1:c2 + 4])) > 14:
+        return False
+    A, C = sm[c1 - 1], sm[c2]
+    span = C - A
+    size = float((span * span).sum())
+    for k in range(c1, c2):
+        d = min(np.abs(sm[k] - A).mean(), np.abs(sm[k] - C).mean())
+        u = float(((sm[k] - A) * span).sum()) / size if size else 0.0
+        if d > 14 and not (0 < u < 1 and np.abs(sm[k] - A - u * span).mean() < .45 * d):
+            return True
+    return False
+
+
+GROW = 20                          # rows (60 px at 1080p): a margin that goes on past this within half a second is the picture
+                                   # shrinking on purpose (into a screen, a player, a card); a drift stays a few pixels wide
+
+
 def own_pass(video, fps, designed, bands_video=None, feats=None):
     """one decode at 640x360 grey: shot changes, micro-shots, edge bands, and the per-frame data of the plan checks
     (luma, centre contrast, difference to the previous frame). bands_video: a vignette-free render of the same film
@@ -671,7 +691,7 @@ def own_pass(video, fps, designed, bands_video=None, feats=None):
         if max(lum[k] for k in range(c1, c2)) < 15:     # a black gap: the flash check counts it
             continue
         before, after = float(np.median(md[c1 - 4:c1])), float(np.median(md[c2 + 1:c2 + 5]))
-        if before < 0.5 * md[c1] and after < 0.5 * md[c2]:
+        if before < 0.5 * md[c1] and after < 0.5 * md[c2] and foreign(smalls, md, c1, c2):
             t = c1 / fps
             if not any(abs(t - d) < 0.3 for d in designed):
                 micro.append(round(t, 3))
@@ -721,8 +741,9 @@ def own_pass(video, fps, designed, bands_video=None, feats=None):
                     if max(b_ - a_ for a_, b_ in zip(widths, widths[1:])) > BAND_JUMP:
                         run_, popped = 0, True
                         continue
-                    hits.append({"t": round((s0 + i - run_ + 1) / fps, 2), "edge": edges[e], "kind": "appears",
-                                 "px_1080": round(seg[i][e][0] * 3), "shot_s": round(L / fps, 2)})
+                    far = max((seg[x][e][2] or seg[x][e][0]) for x in range(i, min(L, i + int(fps / 2) + 1)))
+                    (static if far >= GROW else hits).append({"t": round((s0 + i - run_ + 1) / fps, 2), "edge": edges[e], "kind": "shrinks" if far >= GROW else "appears",
+                                                              "px_1080": round(max(far, seg[i][e][0]) * 3), "shot_s": round(L / fps, 2)})
                     found = True
                     break
             if not found and sum(on) >= 0.5 * L and sum(on) >= 0.3 * fps:
@@ -798,7 +819,7 @@ def confirm_bands(rows):
     film the own pass caught all 5 real bands; frame_scan's unconfirmed bands were dark game UI and dark set edges
     (6 of 6 false by eye)."""
     own = [r for r in rows if r["check"] in ("edge_band", "edge_band_static") and r.get("source") == "qa_gate"]
-    ts = [h["t"] if isinstance(h, dict) else h for r in own for h in r["hits"]]
+    ts = [h["t"] if isinstance(h, dict) else h for r in own for h in r["hits"] if not (isinstance(h, dict) and h.get("kind") == "shrinks")]
     out = []
     for r in rows:
         if r["check"] == "edge_band" and r.get("source") == "frame_scan" and r["count"]:
@@ -826,6 +847,14 @@ def filter_repeats(rows, data, fps, shots, designed):
     in_card = lambda t: any(a <= t < b for a, b in card)
     out = []
     for r in rows:
+        if r["check"] == "short_freeze" and r["count"]:        # the same questions as for a long freeze
+            why = [(h, "inside a card / graphic shot of the timeline" if in_card(_t_of(h)) else freeze_why(int(round(_t_of(h) * fps)), data, fps)) for h in r["hits"]]
+            keep = [h for h, w in why if not w]
+            out.append(dict(r, count=len(keep), hits=keep))
+            if len(keep) < len(why):
+                out.append(dict(check="short_freeze_dismissed", gate=r["gate"], source="qa_gate", count=len(why) - len(keep), blocker=False,
+                                hits=[{"t": _t_of(h), "why": w} for h, w in why if w], note="a graphic that settles, a game's own stop: look"))
+            continue
         if r.get("source") != "loop_scan" or r["check"] not in ("loop", "freeze") or not r["count"]:
             out.append(r)
             continue
@@ -874,6 +903,31 @@ def filter_repeats(rows, data, fps, shots, designed):
         if drop:
             out.append(dict(check=r["check"] + "_dismissed", gate=r["gate"], source="qa_gate", count=len(drop),
                             blocker=False, hits=drop, note="loop_scan hits that failed the replay test (look only)"))
+    return out
+
+
+def card_bars(rows, shots):
+    """bars above and below a scene without footage (a title card, a page) are its layout: look. On footage they stay blockers"""
+    card = [(c["start"], c["end"]) for c in scenes_of(shots) if not c.get("src") and c.get("device") and c["device"] not in PLAIN]
+    out = []
+    for r in rows:
+        own = [h for h in r["hits"] if h.get("kind") == "bars" and any(a - .05 <= h["t"] < b for a, b in card)] if r["check"] == "edge_band" and r.get("source") == "qa_gate" else []
+        out.append(dict(r, count=r["count"] - len(own), hits=[h for h in r["hits"] if h not in own]) if own else r)
+        if own:
+            out.append(dict(check="edge_band_card", gate=r["gate"], source=r["source"], count=len(own), blocker=False, hits=own, note="the bars of a card's own layout: look"))
+    return out
+
+
+def own_colour(rows):
+    """a "fringe" whose ring hardly changes colour (a cast under 4 levels, less than a twelfth of the ring in key colour would give) is the
+    insert's own green or blue, a game or a lawn: look"""
+    out = []
+    for r in rows:
+        weak = [h for h in r["hits"] if h.get("kind") == "fringe" and h.get("cast", 9) < 4] if r["check"] == "halo" and r["blocker"] else []
+        out.append(dict(r, count=r["count"] - len(weak), hits=[h for h in r["hits"] if h not in weak]) if weak else r)
+        if weak:
+            out.append(dict(check="halo_own_colour", gate=r["gate"], source=r["source"], count=len(weak), blocker=False, hits=weak,
+                            note="the insert itself is green or blue and its edge adds no colour: look"))
     return out
 
 
@@ -981,6 +1035,23 @@ def cut_plan_checks(data, fps, shots, meta, designed):
     def shot_at(t):
         return shot_of(t).get("id")
 
+    def dip(t):
+        """the planned cut opens or closes in black: the piece is black and one side of it fades"""
+        k = int(round(t * fps))
+        a_ = b_ = next((j for j in (k - 1, k, k + 1) if 0 <= j < N and lum[j] < 6), None)
+        if a_ is None:
+            return False
+        while a_ > 0 and lum[a_ - 1] < 6:
+            a_ -= 1
+        while b_ < N - 1 and lum[b_ + 1] < 6:
+            b_ += 1
+        if not any(a_ / fps - STRAY_MAX / 2 <= p <= (b_ + 1) / fps + STRAY_MAX / 2 for p in planned):
+            return False
+        for side in (lum[max(0, a_ - 12):a_ + 1], lum[b_:b_ + 13][::-1]):      # towards the black: at least 2 steps on the way
+            if max(side) > 20 and sum(6 <= v < .85 * max(side) for v in side) >= 2:
+                return True
+        return False
+
     import bisect
     unpl, timing, inshot, incard = [], [], [], []
     for t in times:
@@ -996,12 +1067,14 @@ def cut_plan_checks(data, fps, shots, meta, designed):
                 incard.append(h)                       # a card / device animating: its own design
             elif near <= CUT_TIMING:
                 timing.append(h)                       # the planned cut, 1-2 frames off
+            elif seg < STRAY_MAX and dip(t):
+                incard.append(dict(h, what="a dip to black at a planned cut"))
             elif seg < STRAY_MAX:
                 unpl.append(dict(h, what="stray piece of another shot"))
             else:
                 inshot.append(h)                       # both pieces >= 0.75 s: a split or the source's own edit
     stray = [{"t": round(a, 3), "to": round(b, 3), "frames": int(round((b - a) * fps)), "shot": shot_at(b)}
-             for a, b in pairs if not excused(a) and not excused(b)]
+             for a, b in pairs if not excused(a) and not excused(b) and (sm is None or foreign(sm, md, int(round(a * fps)), int(round(b * fps))))]
     rows.append(dict(check="unplanned_cut", gate="2", source="qa_gate", count=len(unpl), blocker=True, hits=unpl,
                      note=f"{len(times)} shot changes in the render, {len(planned)} planned cuts; blocks a cut that "
                           f"leaves < {STRAY_MAX} s of another picture inside a footage shot"))
@@ -1091,17 +1164,27 @@ def title_rows(video, shots, out, jobs=1, strict=False):
     return title_rows_from(*res, strict=strict) if res else []
 
 
-def title_rows_from(nlines, hits, report, strict=False):
+def title_rows_from(nlines, hits, report, strict=False, own=()):
     """A miss that is ONLY the OCR's (it could not read the title as written, or is unsure: on clips 1-2, 4 of 4 such
     hits were stylised titles that read cleanly by eye at phone size) is a look row, title_ocr_only, with its
     phone-size still; a title too close to the edge, too small or low in contrast, or held too short stays a blocker.
+    A low contrast, or a cut at the frame edge, in one sample of three is a line still coming in or going out: look. own = the scenes whose device is the channel's
+    (style.json): their small print (the title of a video page, a post's date) has the channel's own size: look.
     strict (--strict): every fault blocks, as before."""
     import title_readability as tr
     noun = "line" if nlines == 1 else "lines"
     note = f"{nlines} {noun} at {tr.WIDTH}px wide. Review {report}"
     soft = [] if strict else [h for h in hits if "kind" in h and h.get("image") and set(h["kind"].split(", ")) <= OCR_ONLY]
-    rows = [dict(check="title_readability", gate="8", source="render", count=len(hits) - len(soft), blocker=True,
-                 hits=[h for h in hits if h not in soft], note=note)]
+    def passing(h):
+        k = set(str(h.get("kind")).split(", ")) - OCR_ONLY
+        once = lambda what: k == {what} and 1 == sum(what in str(g.get("kind")) for g in hits if g.get("shot") == h.get("shot") and g.get("text") == h.get("text"))
+        return bool(h.get("image")) and (once("low local contrast") or once(tr.CLIPPED) or (k == {"small text"} and h.get("shot") in own))
+    going = [] if strict else [h for h in hits if h not in soft and passing(h)]
+    rows = [dict(check="title_readability", gate="8", source="render", count=len(hits) - len(soft) - len(going), blocker=True,
+                 hits=[h for h in hits if h not in soft and h not in going], note=note)]
+    if going:
+        rows.append(dict(check="title_passing", gate="8", source="render", count=len(going), blocker=False, hits=going,
+                         note="low contrast or a cut line in one sample of three (it comes or goes), or small print of a channel's device: look"))
     if soft:
         rows.append(dict(check="title_ocr_only", gate="8", source="render", count=len(soft), blocker=False, hits=soft,
                          note="the OCR alone could not read these titles as written at phone size: LOOK at each "
@@ -1109,14 +1192,16 @@ def title_rows_from(nlines, hits, report, strict=False):
     return rows
 
 
-def title_scan(video, shots, out, jobs=1, only=None):
+def title_scan(video, shots, out, jobs=1, only=None, words=()):
     """title_readability.check's work with the OCR spread over `jobs` threads (each its own decoder and OCR engine;
     the OCR runtime releases the GIL): the same plan, frames, matching and report.json. only: shot ids to read (the
     plan is still made over every shot, so the film's last shot stays the last). -> (lines, hits, report) or None"""
     import title_readability as tr
     quiet_ocr_threads()
-    lines, hits = tr.plan(shots)
+    whole = scenes_of(shots)                                    # a text may stand over several clips of one scene
+    lines, hits = tr.plan(whole, (lambda x, a, b: said_until(x, words, a, b)) if words else None)
     if only is not None:
+        only = set(only) | {c.get("id") for c in whole if set(c["rows"]) & set(only)}
         lines = [x for x in lines if x["shot"] in only]
         hits = [x for x in hits if x.get("shot") in only]
     if not lines and not hits:
@@ -1149,7 +1234,7 @@ def title_scan(video, shots, out, jobs=1, only=None):
                 matches[str(i)] = span
                 faults = {msg for j in span for msg in record["boxes"][j]["faults"]}
                 if not span:
-                    faults.add("expected title not readable as written")
+                    faults.add(tr.CLIPPED if tr.clipped(line["text"], record["boxes"]) else "expected title not readable as written")
                 if faults:
                     hits.append(dict(t=record["t"], shot=line["shot"], text=line["text"],
                                      kind=", ".join(sorted(faults)), image=record["image"]))
@@ -1372,6 +1457,66 @@ def audio_pass(video, dur, chapters):
 
 
 # --------------------------------------------------------------------------------------------- timeline checks
+PLAIN = {"footage", "photo", "broll", "clip", "none"}         # what a timeline calls a scene without a device
+SCENE_OWN = {"id", "start", "end", "dur", "src", "src_in", "src_out", "src_dur", "transition_in"}
+
+
+def scenes_of(shots):
+    """the rows of a timeline put together again into scenes: the book writes one row per clip of a scene, and its device, its texts and its
+    length belong to the scene. Rows with the same "shot", or copies of one another apart from their clip"""
+    out, last = [], None
+    for s in shots:
+        key = s["shot"] if s.get("shot") else json.dumps({k: v for k, v in s.items() if k not in SCENE_OWN}, sort_keys=True, default=str) if s.get("reference") else None
+        if out and key and key == last and s["start"] - out[-1]["end"] < .05:
+            out[-1].update(end=s["end"], dur=s["end"] - out[-1]["start"], rows=out[-1]["rows"] + [s["id"]])
+        else:
+            out.append(dict(s, rows=[s.get("id")]))
+        last = key
+    return out
+
+
+def own_scenes(shots, meta):
+    """ids of the scenes built with a device of the channel's own pack (style.json)"""
+    try:
+        have = {d["id"] for d in json.loads(Path(meta["style"]).read_text(encoding="utf-8")).get("devices", [])}
+    except (KeyError, TypeError, OSError, ValueError):
+        return set()
+    return {i for c in scenes_of(shots) if c.get("device") in have for i in [c.get("id"), *c["rows"]]}
+
+
+def drawn_shapes(rows, shots, project):
+    """a flat dark slab in a scene that a device draws (the bar of a player, a blot of ink) is the device's, as long as nothing in the
+    scene's page is on the list of filters that make such slabs (gpu-filter): look. On running footage it stays a blocker"""
+    risky = {str(g).split(".html")[0] for r in rows if r["check"] == "gpu-filter" for g in r["hits"]}
+    comp = Path(project) / "compositions" if project else None
+    mine = [c for c in scenes_of(shots) if c.get("device") and c["device"] not in PLAIN and comp and comp.is_dir()
+            and not ({str(c.get("shot") or c.get("id")), *map(str, c["rows"])} & risky)]
+    out = []
+    for r in rows:
+        if r["check"] not in ("shape", "flat_slab") or not r["count"]:
+            out.append(r)
+            continue
+        own = [h for h in r["hits"] if any(c["start"] - .02 <= _t_of(h) < c["end"] for c in mine)]
+        out.append(dict(r, count=r["count"] - len(own), hits=[h for h in r["hits"] if h not in own]))
+        if own:
+            out.append(dict(check=r["check"] + "_drawn", gate=r["gate"], source=r["source"], count=len(own), blocker=False, hits=own,
+                            note="drawn by the scene's device, and no filter in its page makes slabs: look"))
+    return out
+
+
+def said_until(text, words, a, b):
+    """the end of the last word of a text that the voice says up to or while it stands (None: the voice says something else)"""
+    import difflib
+    import shotbook
+    q = shotbook.norms(text)
+    near = [w for w in words if a - 1.5 - .5 * len(q) <= w["start"] <= b + .5]
+    same = [m for m in difflib.SequenceMatcher(None, [shotbook.norm(w["word"]) for w in near], q, autojunk=False).get_matching_blocks() if m.size]
+    # the screen may shorten the sentence ("designed to play" for "designed to be played"): six words of ten, the last ones among them
+    if not q or sum(m.size for m in same) < .6 * len(q) or same[-1].b + same[-1].size < len(q) - max(1, len(q) // 5):
+        return None
+    return near[same[-1].a + same[-1].size - 1]["end"]
+
+
 def load_timeline(path):
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     meta = d if isinstance(d, dict) else {}
@@ -1386,6 +1531,21 @@ def load_timeline(path):
         s["dur"] = s["end"] - s["start"]
         shots.append(s)
     shots.sort(key=lambda s: s["start"])
+    import shotbook
+    if any(s.get("texts") for s in shots):                      # texts written in shot seconds: in film seconds from here on
+        at = {i: c for c in scenes_of(shots) for i in c["rows"]}
+        for s in shots:
+            c = at.get(s.get("id"), s)
+            s["texts"] = shotbook.film_texts(s.get("texts"), c["start"], c["end"])[0]
+            if not s["texts"]:
+                s.pop("texts")
+    here = Path(path).resolve().parent
+    if isinstance(meta.get("words"), str):
+        meta["word_clock"] = shotbook.word_clock(here / meta["words"])
+    if isinstance(meta.get("style"), str) and not Path(meta["style"]).is_absolute() and (here / meta["style"]).exists():
+        meta["style"] = str(here / meta["style"])
+    meta["project"] = str(here)
+    meta["job"] = next((str(d_) for d_ in (here, here.parent) if (d_ / "ASSETS.md").exists()), None)
     return shots, meta
 
 
@@ -1407,8 +1567,9 @@ def short_shots(shots, meta):
         thr = float(meta.get("min_hold") or 0) or finish_rules.min_hold(meta.get("style"))[0]
     except Exception:                                           # noqa: BLE001
         thr = 0.6
+    inside = {i for c in scenes_of(shots) if len(c["rows"]) > 1 and c.get("device") and c["device"] not in PLAIN for i in c["rows"]}   # clips inside one device
     hits = [{"t": round(s["start"], 2), "shot": s.get("id"), "on_screen": round(s["dur"], 2), "minimum": thr}
-            for s in shots if 0 < s["dur"] < thr - 1e-3 and len(str(s.get("designed") or "").split()) < 3
+            for s in shots if s.get("id") not in inside and 0 < s["dur"] < thr - 1e-3 and len(str(s.get("designed") or "").split()) < 3
             and str(s.get("transition_in", "cut")).lower() in ("cut", "hard", "none", "")]
     return dict(check="short_shot", gate="R3", source="timeline", count=len(hits), blocker=True, hits=hits)
 
@@ -1416,14 +1577,19 @@ def short_shots(shots, meta):
 def timeline_checks(shots, meta):
     rows = [short_shots(shots, meta)] if shots else []
     has = lambda k: any(k in s for s in shots)
+    whole = scenes_of(shots)                                    # one entry per scene; `shots` has one per clip
+    frame = 1.0 / float(meta.get("fps") or 30)
     if has("texts"):
         hits = []
-        for s in shots:
+        for s in whole:
             for tx in s.get("texts") or []:
                 st = float(tx.get("start", s["start"]))
                 vis = min(float(tx.get("end", s["end"])), s["end"]) - st
                 need = read_need(tx.get("text", ""), tx.get("kind", "label"))
-                if vis + 1e-3 < need:
+                said = said_until(tx.get("text"), meta.get("word_clock") or [], st, st + vis)
+                if said is not None:                            # the voice reads it: it is read when its last word is finished
+                    need = min(need, max(.3, said - st))
+                if vis + 2 * frame + 1e-3 < need:
                     hits.append({"t": round(st, 2), "shot": s.get("id"), "text": str(tx.get("text", ""))[:40],
                                  "visible": round(vis, 2), "need": round(need, 2)})
         rows.append(dict(check="read_time", gate="8", source="timeline", count=len(hits), blocker=True, hits=hits))
@@ -1445,7 +1611,7 @@ def timeline_checks(shots, meta):
                 ln = float(s["src_dur"])
             else:
                 ln = None
-            if s.get("loop") or (ln is not None and ln + 1e-3 < s["dur"]):
+            if s.get("loop") or (ln is not None and ln + frame + 1e-3 < s["dur"]):       # less than one picture short: rounding
                 hits.append({"t": round(s["start"], 2), "shot": s.get("id"), "window": ln, "on_screen": round(s["dur"], 2),
                              "loop": bool(s.get("loop"))})
         rows.append(dict(check="source_window", gate="3", source="timeline", count=len(hits), blocker=True, hits=hits))
@@ -1453,7 +1619,8 @@ def timeline_checks(shots, meta):
         for s in shots:
             if s.get("src"):                                    # the ORIGINAL video (renamed / derived files: one)
                 by.setdefault(sources.from_value(s["src"]) or s["src"], []).append(s)
-        hits = []
+        hits, often = [], []
+        scene = {i: k for k, c in enumerate(whole) for i in c["rows"]}
         for src, uses in by.items():
             for i, a in enumerate(uses):                        # the same window twice (same time base only)
                 for b in uses[i + 1:]:
@@ -1465,13 +1632,35 @@ def timeline_checks(shots, meta):
                                          "first": round(a["start"], 2)})
             if any(u.get("official") for u in uses):
                 continue
+            uses = [u for k, u in enumerate(uses) if not k or scene.get(u.get("id"), k) != scene.get(uses[k - 1].get("id"), k - 1)]      # one scene, one use
             if len(uses) > 3:
-                hits.append({"t": round(uses[3]["start"], 2), "src": Path(str(src)).name, "kind": f"used {len(uses)} times"})
+                often.append({"t": round(uses[3]["start"], 2), "src": Path(str(src)).name, "kind": f"used {len(uses)} times"})
             for a, b in zip(uses, uses[1:]):
                 if b["start"] - a["start"] < 90:
-                    hits.append({"t": round(b["start"], 2), "src": Path(str(src)).name, "kind": "< 90 s apart",
+                    often.append({"t": round(b["start"], 2), "src": Path(str(src)).name, "kind": "< 90 s apart",
                                  "first": round(a["start"], 2)})
+        if meta.get("job"):                                     # by address and second, whatever the clips are called (ASSETS.md)
+            when, windows, row = {}, {}, {s.get("id"): s for s in shots}
+            for c in whole:                                     # the scene's own name: its rows are called name + letter
+                name = str(c.get("shot") or (str(c["rows"][0])[:-1] if len(c["rows"]) > 1 else c.get("id")))
+                when.setdefault(name, c["start"])
+                for s in (row[i] for i in c["rows"]):
+                    if s.get("src") and "src_in" in s:
+                        windows.setdefault(name, []).append((s["src"], float(s["src_in"]), float(s.get("src_out", float(s["src_in"]) + s["dur"]))))
+            import shotbook
+            for kind, a, b, gap in sources.repeats(sources.uses(meta["job"], windows)):
+                if kind == "unknown" or a["id"] not in when or b["id"] not in when:
+                    continue
+                a, b = sorted((a, b), key=lambda u: when[u["id"]])
+                if kind == "same" and not a["still"] and meta.get("project") and shotbook.alike(meta["project"], windows, [a["id"], b["id"]]) == []:
+                    kind = "unlike"                                # the rows say one picture, the clips say two: a wrong row, or another crop
+                h = {"t": round(when[b["id"]], 2), "src": a["key"], "shot": b["id"], "first_shot": a["id"], "first": round(when[a["id"]], 2),
+                     "kind": {"same": "the same picture", "unlike": "the same seconds by ASSETS.md, but the clips do not look alike"}.get(kind) or f"the same video, {gap:.0f} s apart"}
+                (hits if kind == "same" else often).append(h)
         rows.append(dict(check="source_repeat", gate="15", source="timeline", count=len(hits), blocker=True, hits=hits))
+        if often:
+            rows.append(dict(check="source_often", gate="15", source="timeline", count=len(often), blocker=False, hits=often,
+                             note="one video in several scenes: other moments of it are fine, look that no picture comes twice"))
     if has("line_end"):
         hits = []
         last_end = max(x["end"] for x in shots)
@@ -1485,37 +1674,38 @@ def timeline_checks(shots, meta):
                     hits.append({"t": round(s["start"], 2), "shot": s.get("id"), "lingers_s": round(over, 2)})
         rows.append(dict(check="linger", gate="16", source="timeline", count=len(hits), blocker=True, hits=hits))
     if has("device"):
-        last, hits = {}, []
-        for s in shots:
-            if not s.get("device"):
-                continue
-            key = (s["device"], s.get("look"))
-            if key in last and s["start"] - last[key] < 90:
-                hits.append({"t": round(s["start"], 2), "device": s["device"], "look": s.get("look"),
-                             "previous": round(last[key], 2)})
-            last[key] = s["start"]
-        # anti-repetition: the same device twice in a row, or more often than the reference uses it
-        used = [s for s in shots if s.get("device")]
-        for a, b in zip(shots, shots[1:]):
-            if a.get("device") and a.get("device") == b.get("device"):
-                hits.append({"t": round(b["start"], 2), "device": b["device"], "previous": round(a["start"], 2),
-                             "kind": "same device twice in a row: put another device or footage between"})
-        rates = {}
+        named = lambda c: c.get("device") if c.get("device") not in PLAIN else None
+        used = [c for c in whole if named(c)]
+        # twice in a row is a fault in any style; how often a device may come is the channel's own share of it, for the eye
+        hits = [{"t": round(b["start"], 2), "device": b["device"], "previous": round(a["start"], 2),
+                 "kind": "same device twice in a row: put another device or footage between"}
+                for a, b in zip(whole, whole[1:]) if named(a) and named(a) == named(b)]
+        rates, many = {}, []
         if meta.get("style"):
             try:
                 sj = json.load(open(meta["style"], encoding="utf8"))
                 rates = {d["id"]: float(d["per_min"]) for d in sj.get("devices", []) if d.get("per_min")}
             except Exception:
                 rates = {}
-        film_min = max((x["end"] for x in shots), default=0) / 60
+        film_min, total = max((x["end"] for x in shots), default=0) / 60, sum(rates.values())
         for dev, rate in rates.items():
-            n = sum(1 for s in used if s["device"] == dev)
-            cap = max(1, math.ceil(rate * film_min * 1.5))
+            n = sum(1 for c in used if c["device"] == dev)
+            cap = max(1, math.ceil(1.5 * max(rate * film_min, rate / total * len(used))))
             if n > cap:
-                hits.append({"t": None, "device": dev, "uses": n, "cap": cap,
-                             "kind": f"{n} uses, the reference does about {rate:g}/min (cap {cap}): keep the strongest "
+                many.append({"t": None, "device": dev, "uses": n, "cap": cap,
+                             "kind": f"{n} uses, the reference's share of it gives about {cap}: keep the strongest "
                                      f"trigger moments, give the others footage or another device"})
+        if not rates:
+            last = {}
+            for c in used:
+                key = (c["device"], c.get("look"))
+                if key in last and c["start"] - last[key] < 90:
+                    many.append({"t": round(c["start"], 2), "device": c["device"], "look": c.get("look"), "previous": round(last[key], 2)})
+                last[key] = c["start"]
         rows.append(dict(check="device_repeat", gate="19", source="timeline", count=len(hits), blocker=True, hits=hits))
+        if many:
+            rows.append(dict(check="device_often", gate="19", source="timeline", count=len(many), blocker=False, hits=many,
+                             note="more often than the reference uses it" if rates else "the same device and look within 90 s (no style.json to compare with): look"))
     ent = [(float(e["t"]), e["type"]) for e in meta.get("entrances", []) if "t" in e and "type" in e] or \
           [(s["start"], s["entrance"]) for s in shots if s.get("entrance")]
     if ent:
@@ -1744,9 +1934,12 @@ def main():
         a.timeline = str(project / "timeline.json")
         print(f"qa_gate: no --timeline given, using the project's {a.timeline}", flush=True)
     shots, meta = load_timeline(a.timeline) if a.timeline else ([], {})
+    if shots:
+        meta["project"] = str(project)
+        meta["job"] = meta.get("job") or next((str(d) for d in (project.resolve().parent, project) if (d / "ASSETS.md").exists()), None)
     designed = [float(x) for x in json.loads(Path(a.designed).read_text())] if a.designed else []
     designed += [float(x) for x in (meta.get("designed") if isinstance(meta.get("designed"), list) else [])]
-    designed += [s["start"] for s in shots if str(s.get("transition_in", "cut")).lower() not in ("cut", "hard", "none", "")]
+    designed += [s["start"] for s in shots if s.get("over") or str(s.get("transition_in", "cut")).lower() not in ("cut", "hard", "none", "")]
     designed_file = None
     if designed:
         designed_file = out / "designed.json"
@@ -1886,7 +2079,7 @@ def main():
             futs["reframe"] = side.submit(tm, "reframe", held(reframe_rows), video, todo, inner)
         if run_("title"):
             futs["title"] = side.submit(tm, "title_readability", held(title_scan), video, shots, out, inner,
-                                        None if scan_ids is None else scan_ids)
+                                        None if scan_ids is None else scan_ids, meta.get("word_clock") or ())
 
         # the own pass (its decode ran in parallel above)
         if want("own"):
@@ -2019,9 +2212,9 @@ def main():
             if res or extra or reuse:
                 if extra or (reuse and not res):
                     import title_readability as tr_
-                    n_l = len(tr_.plan(shots)[0])
+                    n_l = len(tr_.plan(scenes_of(shots))[0])
                 if n_l or t_hits or extra:
-                    rows += title_rows_from(n_l, sorted(t_hits + extra, key=lambda x: x["t"]), rep, strict=a.strict)
+                    rows += title_rows_from(n_l, sorted(t_hits + extra, key=lambda x: x["t"]), rep, strict=a.strict, own=own_scenes(shots, meta))
         for name in ("cut_strips", "audio", "music"):
             if name in futs and (r := get(name)) is not None:
                 rows += r
@@ -2042,6 +2235,7 @@ def main():
         del data
     if shots or meta:
         rows += timeline_checks(shots, meta)
+    rows = drawn_shapes(own_colour(card_bars(rows, shots)), shots, project)
     if not a.strict:
         rows = excuse_designed(rows, designed, fx_times(shots, meta))
     if sectioned:

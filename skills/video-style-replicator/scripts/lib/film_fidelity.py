@@ -112,9 +112,9 @@ def audio_check(movie, start, end):
     # A missing track, a muted section or unmeasurable audio cannot prove a sound cue.
     import subprocess
     import numpy as np
-    p = subprocess.run(["ffmpeg","-v","error","-ss",str(start),"-i",str(movie),"-t",str(end-start),
+    p = subprocess.run(["ffmpeg","-v","error","-nostdin","-ss",str(start),"-i",str(movie),"-t",str(end-start),
                         "-map","0:a:0","-ac","1","-ar","16000","-f","f32le","-"],
-                       capture_output=True,timeout=45)
+                       capture_output=True,stdin=subprocess.DEVNULL,timeout=45)
     samples=np.frombuffer(p.stdout,dtype="<f4")
     if p.returncode or not len(samples) or np.max(np.abs(samples))<.001:
         return ["silent reference beat: check the cue, mix and audio stream"]
