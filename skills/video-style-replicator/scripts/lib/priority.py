@@ -121,6 +121,15 @@ def unthrottle(handle):
         pass
 
 
+def _no_console():
+    """this process has no console at all, not even a hidden one (Windows)"""
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.GetConsoleCP() == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class _Popen(subprocess.Popen):
     """every child: the chosen class (unless the caller set one) and no efficiency-mode throttling"""
 
@@ -128,7 +137,10 @@ class _Popen(subprocess.Popen):
         if os.name == "nt" and _state["applied"]:
             cf = kw.get("creationflags", 0) or 0
             if not cf & _CLASS_MASK:
-                kw["creationflags"] = cf | flags()
+                cf |= flags()
+            if _no_console() and not cf & 0x18:          # 0x10 new console, 0x8 detached: the caller's own choice
+                cf |= 0x08000000                         # a parent without a console: every child would open a black window on the screen
+            kw["creationflags"] = cf
         cmd = a[0] if a else kw.get("args")
         exe = cmd[0] if isinstance(cmd, (list, tuple)) and cmd else ""
         if len(a) < 4 and kw.get("stdin") is None and Path(str(exe)).stem.lower() in ("ffmpeg", "ffprobe"):

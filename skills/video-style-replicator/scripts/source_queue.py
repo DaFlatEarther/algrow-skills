@@ -1166,7 +1166,7 @@ class Engine:
         return {"path": str(out)}
 
     def status(self):
-        return {"pid": os.getpid(), "version": VERSION, "port": PORT, "cache": str(CACHE), "inflight": len(self.inflight), "counts": self.counts,
+        return {"pid": os.getpid(), "version": VERSION, "hidden": True, "port": PORT, "cache": str(CACHE), "inflight": len(self.inflight), "counts": self.counts,
                 "lanes": {n: dict(l.stats, blocked_s=round(max(0, l.blocked_until - now())), why=l.why)
                           for n, l in sorted(self.lanes.items())}}
 
@@ -1287,7 +1287,7 @@ def _get(path, timeout=2):
 def ensure_server():
     try:
         st = _get("/status")
-        if st.get("version", 0) >= VERSION:
+        if st.get("version", 0) >= VERSION and st.get("hidden"):
             return st
         if st.get("inflight"):                    # an older copy of this skill is at work: let it finish
             print("source_queue: an older server is busy; new capture options wait for `source_queue.py stop`", file=sys.stderr)
@@ -1301,7 +1301,8 @@ def ensure_server():
     mine = not lock.exists() or now() - lock.stat().st_mtime > 100
     if mine:
         lock.write_text(str(os.getpid()), encoding="utf-8")
-        flags = 0x00000008 | 0x00000200 | 0x08000000 | 0x00000020 if os.name == "nt" else 0     # detached, new group, no window, normal
+        flags = 0x00000200 | 0x08000000 | 0x00000020 if os.name == "nt" else 0     # new group, no window, normal. Never "detached" (8): a server
+        # without any console makes Windows open a black window on the user's screen for every ffmpeg it starts
         logf = open(CACHE / "server.out", "a")
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "serve"], stdout=logf, stderr=logf,
                          stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True,
