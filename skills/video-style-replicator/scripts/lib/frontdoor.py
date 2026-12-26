@@ -28,7 +28,7 @@ for _p in (str(SCRIPTS), str(LIB)):
 
 # sub-command -> (module in lib/, one-line help[, arguments put before the user's])
 ANALYZE = {
-    "channel": ("reap_channel", "a channel link -> picked videos, windows, analysis, devices, CHANNEL_STYLE.md "
+    "channel": ("reap_channel", "start / look / candidates / moments / missed: a channel link -> candidate pages -> the clip of every effect; the long way: picked videos, windows, analysis, devices, CHANNEL_STYLE.md "
                                 "(pick / fetch / analyze / devices / style / all / local / sweep / inventory / clip)"),
     "sheets": ("reap_tools", "time contact sheets of a reference + cuts.txt", ["sheets"]),
     "seq": ("reap_tools", "4 fps strips of moments (how a device enters, holds, exits)", ["seq"]),

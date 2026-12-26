@@ -50,14 +50,19 @@ moment the proof was scored on (proof/<id>/diff.json), else reap/style/zoom/<id>
 the proof clip, else a still <id>.png or .jpg in --frames. Judge them by eye: no number says "same look".
 
 reel joins proof/<id>/ours/clip.mp4 in the order of pack/index.html. The pictures are those of a render of the whole reel, without the wait.
+Clips of one kind go in as they are; one with another rate is made again once and kept beside it (ours/reel.mp4), so after a change of one effect the
+reel is joined again in seconds. Its true peak is held at -1 dBTP; what the limiter lowered is said, with the effect and the second.
 --audio-sources takes the manifest of lib/recorded_audio.py; a row with "device": "D07" counts its "at" from the start of that device.
 """
 import argparse
+import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -296,6 +301,8 @@ def starter(out, st, reap=None):
             f.write_text(text, encoding="utf-8", newline="\n")
             new.append(f.relative_to(out).as_posix())
     put(dev / "common.py", (src / "common.py").read_text(encoding="utf-8").replace("@SCRIPTS@", scripts))
+    for f in sorted((src / "shelf").glob("*.py")):   # the shelf of ready effects stands beside common.py, which it imports
+        put(dev / f.name, f.read_text(encoding="utf-8").replace("@SCRIPTS@", scripts))
     kit, pal = json.loads((src / "kit.json").read_text(encoding="utf-8")), st.get("palette") or {}
 
     def first(v, default, ok=lambda x: True):       # a palette made by hand may have names: {"filmed page": "#f4efee"}
@@ -319,6 +326,10 @@ def starter(out, st, reap=None):
     put(dev / "kit.json", json.dumps(kit, indent=1))
     put(out / "BUILDER.md", (src / "BUILDER.md").read_text(encoding="utf-8").replace("@SCRIPTS@", scripts).replace("@PACK@", out.resolve().as_posix())
         .replace("@REAP@", Path(reap).resolve().as_posix() if reap else "{{the reap folder}}"))
+    import gsap_file
+    why = gsap_file.ensure(A)                        # without it no page of the kit moves and no page check can run
+    if why:
+        print(f"MISSING: {why}")
     if new:
         print(f"starter: {', '.join(new)}. Put the font files into pack/assets and name them in kit.json, then correct its colours and marker.")
     return new
@@ -326,6 +337,9 @@ def starter(out, st, reap=None):
 
 def init(a):
     reap, out = Path(a.reap), Path(a.out)
+    import pack_parts
+    if pack_parts.list_file(reap).exists():              # the list of effects is there: a kit from the list, no report needed
+        return pack_parts.init(a)
     ensure_report(reap)
     rep = json.loads((reap / "style_report.json").read_text(encoding="utf-8"))
     sdir = Path(a.style_dir) if a.style_dir else reap / "style"
@@ -465,10 +479,14 @@ def write_template(out, d):
 
 
 def write_demo(out, st):
+    (out / "pack" / "index.html").write_text(demo_page(st), encoding="utf-8")
+
+
+def demo_page(st):
     t, hosts = 0.0, []
     for d in st["devices"]:
         dur = round(min(max(float(d["duration_s"] or 3), 1.5), 12), 2)
-        vals = json.dumps({"title": d["looks_like"][:40], "label": d["id"]}).replace("'", "&#39;")
+        vals = json.dumps({"title": str(d.get("looks_like") or d["name"])[:40], "label": d["id"]}).replace("&", "&amp;").replace("'", "&#39;")
         hosts.append(f'      <div id="{d["name"]}" data-composition-id="{d["name"]}" data-composition-src="{d["template"]}"\n'
                      f'           data-start="{round(t, 2)}" data-duration="{dur}" data-track-index="1" data-track-kind="graphics"\n'
                      f"           data-width=\"1920\" data-height=\"1080\" data-variable-values='{vals}'></div>")
@@ -493,7 +511,7 @@ def write_demo(out, st):
   </body>
 </html>
 """
-    (out / "pack" / "index.html").write_text(html, encoding="utf-8")
+    return html
 
 
 def write_spec(out, st):
@@ -611,6 +629,104 @@ def reel_order(sd, st):
     return sorted((d["id"] for d in st["devices"]), key=lambda i: (at.get(i, -1) < 0, at.get(i, 0)))
 
 
+def as_they_are(clips, out, seconds):
+    """clips that came out of one encoder with the same settings, joined without encoding them again. -> True when the length is right"""
+    lst = out.with_suffix(".txt")
+    lst.write_text("".join("file '" + c.resolve().as_posix().replace("'", "'\\''") + "'\n" for c in clips), encoding="utf-8")
+    ok = not subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", str(out)],
+                            stdin=subprocess.DEVNULL, capture_output=True).returncode
+    lst.unlink(missing_ok=True)
+    if ok:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        ok = abs(float(r.stdout or 0) - seconds) < .15
+    return ok
+
+
+CLIP_FACTS = "stream=duration,codec_name,profile,level,width,height,pix_fmt,r_frame_rate,time_base,color_space,color_range,has_b_frames,extradata_hash:format=duration"
+PIECE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]       # as prove.py films
+
+
+def clip_facts(f):
+    """(what a clip is made like, its seconds): clips of one kind are joined as they are"""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", CLIP_FACTS, "-show_data_hash", "md5", "-of", "json", str(f)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    j = json.loads(r.stdout)
+    v = (j.get("streams") or [{}])[0]
+    return json.dumps({k: x for k, x in v.items() if k != "duration"}, sort_keys=True), float(v.get("duration") or j["format"]["duration"])
+
+
+def reel_piece(clip, n, fps):
+    """the clip of one effect at the rate and size of the reel, n pictures; kept beside it (reel.mp4) until the clip or a setting changes"""
+    out, rec = clip.with_name("reel.mp4"), clip.with_name("reel.json")
+    key = hashlib.sha1(json.dumps([PIECE, fps, n]).encode() + clip.read_bytes()).hexdigest()
+    try:
+        if out.stat().st_size and json.loads(rec.read_text(encoding="utf-8"))["key"] == key:
+            return out, False
+    except (OSError, ValueError, KeyError):
+        pass
+    new = clip.with_name(".reel.mp4")
+    if subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(clip), "-an", "-vf", f"fps={fps:g},scale=1920:1080,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=3,trim=end_frame={n},setpts=PTS-STARTPTS",
+                       *PIECE, "-r", f"{fps:g}", "-threads", "4", str(new)], stdin=subprocess.DEVNULL).returncode:
+        sys.exit(f"ffmpeg could not read {clip}")
+    new.replace(out)
+    rec.write_text(json.dumps({"key": key}), encoding="utf-8")
+    return out, True
+
+
+def join_pictures(clips, kinds, counts, out, fps):
+    """the clips one after the other, `counts` pictures each. Clips of one kind go in as they are, the others as their kept piece -> pieces made now"""
+    fit, made = Counter(k for k in kinds if f'"r_frame_rate": "{fps:g}/1"' in k and '"width": 1920' in k and '"height": 1080' in k), 0
+    best = fit.most_common(1)[0][0] if fit else ""
+    for every in (False, True):                              # when a piece did not come out like the other clips, all of them become pieces
+        with ThreadPoolExecutor(3) as ex:
+            files = list(ex.map(lambda c, k, n: (c, None) if k == best and not every else reel_piece(c, n, fps), clips, kinds, counts))
+            now = set(ex.map(lambda f, k: k if f[1] is None else clip_facts(f[0])[0], files, kinds))
+        made += sum(bool(new) for _, new in files)
+        if len(now) == 1 and as_they_are([f for f, _ in files], out, sum(counts) / fps):
+            return made
+    sys.exit("ffmpeg could not join the clips")
+
+
+def soft_peaks(movie, marks, most=-1.0):
+    """the true peak of the reel's sound at `most` dBTP or lower: a stroke that lands on a loud beat goes over it although both are quiet enough alone.
+    The limiter of mix_audio.py takes these places down, and it says which"""
+    sys.path[:0] = [str(HERE), str(HERE.parent)]
+    import recorded_audio
+    from mix_audio import SR, limit, peaks, true_peak
+
+    def heard(f):
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(f), "-map", "0:a:0", "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True, stdin=subprocess.DEVNULL)
+        return np.frombuffer(r.stdout, np.float32).reshape(-1, 2)
+    x = heard(movie)
+    was = now = true_peak(x)
+    if was <= most:
+        print(f"sound: true peak {was:.1f} dBTP")
+        return
+    p = 20 * np.log10(np.maximum(peaks(x), 1e-9))
+    step = SR // 10
+    hot = [(i * step / SR, float(p[i * step:(i + 1) * step].max())) for i in range(len(p) // step + 1) if len(p[i * step:(i + 1) * step]) and p[i * step:(i + 1) * step].max() > most]
+    by = {}
+    for t, v in hot:
+        i = next((i for i, m in marks.items() if m["start"] <= t < m["end"]), "end")
+        by[i] = max(by.get(i, (-99, 0)), (v, t))
+    rows, ceil = json.loads(recorded_audio.receipt(movie).read_text(encoding="utf-8"))["sources"], most - .3
+    new = movie.with_name(".quiet.mp4")
+    for _ in range(4):                                       # the encoder of the file adds a little again
+        y, _share = limit(x, ceil)
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(movie), "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "pipe:0", "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "0", "-c:v", "copy",
+                            "-c:a", "aac", "-b:a", "224k", "-movflags", "+faststart", str(new)], input=y.astype(np.float32).tobytes())
+        now = true_peak(heard(new)) if not r.returncode else 99
+        if now <= most:
+            break
+        ceil -= max(.3, now - most + .1)
+    if now > most:
+        new.unlink(missing_ok=True)
+        sys.exit(f"the true peak of the reel is {was:+.1f} dBTP and the limiter did not bring it to {most:g}: lower gain_db of the sounds in {', '.join(by)}")
+    new.replace(movie)
+    recorded_audio.record(movie, rows)
+    print(f"sound: true peak was {was:+.1f} dBTP, now {now:.1f}. Lowered: " + ", ".join(f"{i} at {t:.1f} s by {v - ceil:.1f} dB" for i, (v, t) in list(by.items())[:12]) +
+          (f" and {len(by) - 12} more" if len(by) > 12 else "") + ". Take 2 to 3 dB off gain_db of a sound that is named with more than 3 dB")
+
+
 def join_reel(a):
     """the reel = the proof clip of every device, joined. The browser has just drawn those pictures once: it need not do it again"""
     sd = Path(a.style)
@@ -623,23 +739,20 @@ def join_reel(a):
     have = [i for i in order if i not in lack]
     if not have:
         sys.exit("nothing to join: compare.py device makes the clips")
-    marks, t, parts = {}, 0.0, []
-    for k, i in enumerate(have):
-        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration:format=duration", "-of", "json", str(clip(i))], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        j = json.loads(r.stdout)
-        n = max(1, round(float((j.get("streams") or [{}])[0].get("duration") or j["format"]["duration"]) * a.fps))
+    with ThreadPoolExecutor(4) as ex:
+        facts = list(ex.map(lambda i: clip_facts(clip(i)), have))
+    marks, t, counts = {}, 0, []
+    for i, (_, seconds) in zip(have, facts):
+        n = max(1, round(seconds * a.fps))
         marks[i] = {"start": round(t / a.fps, 4), "end": round((t + n) / a.fps, 4)}
         t += n
-        parts.append(f"[{k}:v:0]fps={a.fps:g},scale=1920:1080,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=3,trim=end_frame={n},setpts=PTS-STARTPTS[v{k}]")
+        counts.append(n)
     (sd / "pack" / "renders").mkdir(parents=True, exist_ok=True)
     silent = (sd / "SILENT.md").exists() or not (json.loads((sd / "sfx_map.json").read_text(encoding="utf-8")) if (sd / "sfx_map.json").exists() else {}).get("events")
     out = sd / "pack" / "renders" / "reel.mp4"
-    pic = out if silent and not a.audio_sources else sd / "reel_picture.mp4"
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y"] + [x for i in have for x in ("-threads", "1", "-i", str(clip(i)))]
-    cmd += ["-filter_complex", ";".join(parts) + ";" + "".join(f"[v{k}]" for k in range(len(have))) + f"concat=n={len(have)}:v=1:a=0[v]", "-map", "[v]",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", f"{a.fps:g}", "-movflags", "+faststart", str(pic)]
-    if subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode:
-        sys.exit("ffmpeg could not join the clips")
+    pic = sd / "reel_picture.mp4" if a.audio_sources else out
+    made = join_pictures([clip(i) for i in have], [k for k, _ in facts], counts, pic, a.fps)
+    print(f"pictures: {made} pieces made, the other {len(have) - made} as they were")
     (sd / "reel_marks.json").write_text(json.dumps(marks, indent=1), encoding="utf-8")
     if a.audio_sources:
         src = Path(a.audio_sources)
@@ -651,13 +764,20 @@ def join_reel(a):
         man.write_text(json.dumps(rows, indent=1), encoding="utf-8")
         if subprocess.run([sys.executable, str(HERE / "recorded_audio.py"), str(pic), str(man), str(out)], stdin=subprocess.DEVNULL).returncode:
             sys.exit("the sounds were refused: see above")
-    tiles = [np.vstack([bar(i, 480, 24), fr]) for i in have for fr in six(pic, marks[i]["start"], marks[i]["end"], 6, (480, 270))[3:4]]
+        soft_peaks(out, marks)
+
+    def settled(i):
+        m = marks[i]
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{m['start'] + .6 * (m['end'] - m['start']):.3f}", "-i", str(pic), "-frames:v", "1", "-vf", "scale=480:270", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                           stdin=subprocess.DEVNULL, capture_output=True)
+        return np.vstack([bar(i, 480, 24), np.frombuffer(r.stdout, np.uint8).reshape(270, 480, 3) if len(r.stdout) == 480 * 270 * 3 else np.zeros((270, 480, 3), np.uint8)])
+    with ThreadPoolExecutor(4) as ex:
+        tiles = list(ex.map(settled, have))
     while len(tiles) % 5:
         tiles.append(np.zeros_like(tiles[0]))
     cv2.imwrite(str(sd / "reel_sheet.jpg"), np.vstack([np.hstack(tiles[k:k + 5]) for k in range(0, len(tiles), 5)]), [cv2.IMWRITE_JPEG_QUALITY, 86])
     print(f"{pic}: {len(have)} devices, {t / a.fps:.1f} s; reel_marks.json, reel_sheet.jpg (one settled picture per device: LOOK at it)")
-    if pic != out:
-        print(f"-> {out} with its sounds" if a.audio_sources else f"add the sounds: again with --audio-sources FILE, which writes {out}")
+    print(f"-> {out} with its sounds" if a.audio_sources else "" if silent else "it has no sound yet: --audio-sources FILE adds the recordings of sfx_map.json")
 
 
 def waves(a):
@@ -757,6 +877,9 @@ def sync(a):
 
 
 def main():
+    if sys.argv[1:2] == ["material"]:                # the ready demo material: get | status | into | check
+        import material_set
+        return material_set.main(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("init")
@@ -787,8 +910,14 @@ def main():
     y.add_argument("style")
     y.add_argument("--reap", required=True)
     y.add_argument("--data-only", action="store_true", help="style.json, camera.json, sfx_map.json only")
+    m = sub.add_parser("merge", help="style/parts/*.json + the review -> style.json and every .md of the kit (nobody writes those by hand)")
+    m.add_argument("style")
+    m.add_argument("--reap", help="default: the reap folder beside the kit")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
+    if a.cmd == "merge":
+        import pack_parts
+        return pack_parts.cmd_merge(a)
     {"init": init, "sheet": sheet, "sync": sync, "reel": join_reel, "waves": waves, "groups": groups,
      "starter": lambda a: starter(Path(a.style), json.loads((Path(a.style) / "style.json").read_text(encoding="utf-8")), a.reap) or print("the starter is there already")}[a.cmd](a)
 

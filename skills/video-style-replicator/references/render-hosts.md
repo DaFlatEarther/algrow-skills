@@ -5,8 +5,11 @@ Open this when you prepare a rented host, when a render fails, or when a local r
 
 ## On this machine
 
-**Keeping it usable.** Every script of the skill runs below normal priority. `VSR_PRIORITY=idle|below|normal` changes
-that; prefer `below`, because on Windows the idle class can leave a process almost unscheduled. For the HyperFrames
+**Keeping it usable.** Every script of the skill runs below normal priority. When the user says that the computer is slow,
+run `python $S/lib/priority.py power light` at once: it moves the running programs too, and it wins over every level set
+in a shell. Then have at most two heavy programs at work and keep 6 GB of memory free. `power normal` or `power full`
+when the user has left. `VSR_PRIORITY=idle|below|normal` sets the level of one shell; never write `normal` into the brief
+of a helper, and prefer `below`, because on Windows the idle class can leave a process almost unscheduled. For the HyperFrames
 command, use the wrapper:
 
 ```bash
@@ -86,3 +89,18 @@ film took about 52 minutes when clips and finish were made on the laptop.
 - Cuts can start one frame earlier with an older ffmpeg than with ffmpeg 8; `up` installs ffmpeg 8 for that reason. A few
   shots may still be one footage frame off, which nobody sees.
 - Datacentre addresses are refused by YouTube: download sources at home and let `sync` send them.
+## The three commands of step 5
+
+**On a rented GPU host.** Faster, costs money, and is only started if the user agreed to it:
+
+```bash
+python $S/pod_pipeline.py sync project --state <slug>
+python $S/pod_pipeline.py render project --state <slug> --audio build/mix.wav --look-png LOOK.png --grain 2 \
+  --fade 3.5 --black 1.0 --out out/final.mp4
+python $S/pod_pipeline.py down --state <slug>            # when the film is delivered
+```
+
+Measured for a 9 min 38 s film: 6 to 7 minutes from booked project to final file, about $0.90 for the hour of
+rental. Setup, sending clips during the build, low-priority rendering and what to do when a render fails:
+this page.
+

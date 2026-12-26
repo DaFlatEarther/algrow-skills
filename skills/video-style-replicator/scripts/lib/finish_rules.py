@@ -55,6 +55,22 @@ W, H = 1920, 1080
 SEQ = re.compile(r"^(.*?)[_-]?(\d+)\.(png|jpg|jpeg|webp)$", re.I)
 
 
+# what somebody who only watches would call a mistake; every other row of the finish rules is a hint for the one who builds
+VIEWER = {"text-cut", "picture-text-cut", "box-cut", "box-through-text", "empty-card", "inset-gap", "inset-spill", "strip-fullframe", "arrow-undrawn", "not-measured",
+          "text-box", "off-frame", "cropped", "unreadable", "empty-start", "flash", "missing"}
+
+
+def seen_by_viewer(check, detail=""):
+    """does a row of the finish rules name something a viewer sees? A text outside its card, not one 2 px too near its edge; a flash, not the last
+    half second of the clip before"""
+    if check == "card-margin":
+        return bool(re.search(r"\bis -\d", detail))
+    if check == "short-layer":
+        m = re.search(r"for ([\d.]+) s only", detail)
+        return bool(m) and float(m.group(1)) <= .1
+    return check in VIEWER
+
+
 def min_hold(style):
     """the shortest a shot or a picture may stay without being marked as designed: 0.6 s, less in a style that itself
     cuts faster (40 % of the reference's median shot). Returns (seconds, share of shots the reference has under it)."""

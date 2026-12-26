@@ -21,10 +21,22 @@ ONE SWITCH for how much of the computer a job takes. Every script reads it when 
 that are already running within a second:
 
     python lib/priority.py power light|normal|full     # for 12 hours, whichever shell or agent starts the scripts; `power` alone shows it
-  light   the owner works on it: idle class, half of the CPU threads, one browser, 2 decoders
-  normal  (default) below normal, all threads
-  full    nobody is there: normal class, all threads
-$VSR_POWER=light|normal|full does the same for one shell. VSR_PRIORITY, VSR_JOBS and VSR_RENDERS, when set, win over it.
+  light   the owner works on it: idle class, half of the CPU threads, one browser (and one tab for stills), 2 decoders
+  normal  (default) below normal, all threads, 4 browsers (3 under 24 GB of memory, 2 under 12)
+  full    nobody is there: below normal too, so that the small commands of the agents answer at once beside the heavy work; all threads,
+          all decoders, 6 browsers while the memory allows it (24 GB in all, 6 GB free), else 4
+$VSR_POWER=light|normal|full does the same for one shell. VSR_PRIORITY and VSR_JOBS, when set, win over normal and full, never over light: when the owner
+says "slow down", `power light` moves every program of the job at once, whatever level their shells were given. VSR_RENDERS or VSR_BROWSERS only
+make the number of browsers smaller.
+
+ONE BUDGET OF BROWSERS (browsers()): films, clips and stills share that number, two tabs for stills count as one browser. look.py deals it out:
+a film that is being made keeps its own number (cameras(), at least half), stills take the rest, and what one side leaves the other one uses. 5 GB of memory stay free
+(a sixth of a smaller computer's): under that there are fewer browsers, from one piece of the film to the next.
+THE CAMERA (camera(), cameras()): when all scenes are written the film is what everybody waits for, so fast_render.py and its browsers run one step above the other jobs of the
+skill (normal with the full switch; never above "below" while the owner works), what writers wait for (first(): desk.py, film_server.py) on the same step, and it keeps its own number of browsers:
+4 with the full switch, 2 with the normal one. PEOPLE COME BEFORE IT only above the first two (film_hands()): while orders of writers wait for clips or stills, a film that is made ahead keeps two
+browsers, one when the memory is short, however many orders stand in line.
+heavy() says how many other big jobs (a picture model, a mix) may run at once beside them, on the whole machine; ffmpeg has its own gate (scripts/bin).
 
 ONCE PER JOB, on Windows: efficiency mode also catches the programs these scripts do not start (your own small scripts, a
 wrapper, ffmpeg from a shell, browsers), and they then sit on the slow cores while the fast ones are idle. `run.py start`
@@ -40,6 +52,7 @@ have no such mode: it says so and ends.
 """
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -52,11 +65,20 @@ from pathlib import Path
 # OpenCV asks for OpenCL at its first bigger step, and a graphics driver that is busy with a render can then keep the program
 # waiting for ever, with no load at all. Nothing here uses it. Children inherit it
 os.environ.setdefault("OPENCV_OPENCL_RUNTIME", "disabled")
+# numpy asks for a buffer for every CPU thread: a small script then holds 500 to 1000 MB of promised memory instead of about 100
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+# every ffmpeg of these scripts passes the common gate (scripts/bin/ffgate.rs: so many big jobs at once on the whole machine)
+_GATE = Path(__file__).resolve().parents[1] / "bin"
+if os.name == "nt" and (_GATE / "ffmpeg.exe").exists() and str(_GATE).lower() not in os.environ.get("PATH", "").lower().split(os.pathsep):
+    os.environ["PATH"] = str(_GATE) + os.pathsep + os.environ.get("PATH", "")
 
 LEVELS = {"idle": (0x00000040, 19), "below": (0x00004000, 10), "normal": (0x00000020, 0)}
 _CLASS_MASK = 0x00000040 | 0x00004000 | 0x00000020 | 0x00008000 | 0x00000080 | 0x00000100
 _state = {"applied": None, "name": None}
-POWERS = {"light": "idle", "normal": "below", "full": "normal"}
+POWERS = {"light": "idle", "normal": "below", "full": "below"}
+CAMERA = {"light": "idle", "normal": "below", "full": "normal"}
+# what writers wait for runs like the camera: never above the normal level of Windows, also with the full switch. The computer belongs to its owner
+FIRST = dict(CAMERA)
 POWER_FILE = Path(os.environ.get("BROLL_STATE_DIR") or Path.home() / ".cache" / "video-style-replicator") / "power.json"
 POWER_S = 12 * 3600                                     # a switch left on "full" does not outlive the job by days
 
@@ -75,8 +97,29 @@ def power():
 
 def level(name=None):
     """the level name to use: an explicit one, else $VSR_PRIORITY / $QA_PRIORITY, else the power switch's (below)"""
+    if power() == "light":                              # somebody works on this computer now: no level named in a brief, a shell or a script wins over that
+        return POWERS["light"]
     name = (name or os.environ.get("VSR_PRIORITY") or os.environ.get("QA_PRIORITY") or POWERS[power()]).strip().lower()
     return name if name in LEVELS else "below"
+
+
+def camera():
+    """the level of the programs that film: an explicit $VSR_PRIORITY, else one step above the others when nobody is at the computer"""
+    env = (os.environ.get("VSR_PRIORITY") or os.environ.get("QA_PRIORITY") or "").strip().lower()
+    return env if env in LEVELS and power() != "light" else CAMERA[power()]
+
+
+def first():
+    """the level of what people wait for at this moment: clips and looks (desk.py), stills (film_server.py)"""
+    env = (os.environ.get("VSR_PRIORITY") or os.environ.get("QA_PRIORITY") or "").strip().lower()
+    return env if env in LEVELS and power() != "light" else FIRST[power()]
+
+
+def of_now(table):
+    """the level a table (POWERS, CAMERA, FIRST) gives at this moment, for a program that lives longer than the setting of the switch; what a person has said wins,
+    except over the light switch"""
+    said = os.environ.get("VSR_PRIORITY_SAID", os.environ.get("VSR_PRIORITY") or os.environ.get("QA_PRIORITY") or "").strip().lower()
+    return said if said in LEVELS and power() != "light" else table[power()]
 
 
 def threads():
@@ -157,10 +200,10 @@ def apply(name=None):
     """set this process to the level and make every later child follow it; returns the level name"""
     lv = level(name)
     if name:
+        os.environ.setdefault("VSR_PRIORITY_SAID", os.environ.get("VSR_PRIORITY") or os.environ.get("QA_PRIORITY") or "")       # what a person said, apart from what one program tells the next
         os.environ["VSR_PRIORITY"] = lv                 # Python children read the same level; without a name they read the switch
-    if power() == "light":                              # for the children that read these two themselves
+    if power() == "light":                              # for the children that read it themselves
         os.environ.setdefault("VSR_JOBS", "2")
-        os.environ.setdefault("VSR_RENDERS", "1")
     cls, nice = LEVELS[lv]
     try:
         if os.name == "nt":
@@ -186,6 +229,11 @@ def apply(name=None):
         pass
     _state.update(applied=lv, name=name and lv)
     subprocess.Popen = _Popen
+    try:
+        import clock                                    # which kind of work the minutes of the job went to (CLOCK.jsonl)
+        clock.auto()
+    except Exception:  # noqa: BLE001
+        pass
     return lv
 
 
@@ -226,11 +274,41 @@ def descendants(pid):
     return out
 
 
-def guard_tree(proc, every=.5):
+def end_with_me(proc):
+    """Windows: `proc` (a Popen) and all it starts from now on end when this process ends, however it ends. A browser whose keeper was stopped
+    from outside otherwise stays open for days, with half a gigabyte each. Elsewhere, or when Windows says no: nothing happens"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Basic(ctypes.Structure):
+            _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD), ("c", ctypes.c_size_t), ("d", ctypes.c_size_t),
+                        ("e", wintypes.DWORD), ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [("Basic", Basic), ("io", ctypes.c_uint64 * 6), ("m", ctypes.c_size_t * 4)]
+        k = ctypes.WinDLL("kernel32")
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        job, info = k.CreateJobObjectW(None, None), Extended()
+        info.Basic.LimitFlags = 0x2000                  # KILL_ON_JOB_CLOSE: Windows closes our handle when this process is gone
+        ok = job and k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)) and k.AssignProcessToJobObject(job, int(proc._handle))
+        _state.setdefault("jobs", []).append(job)       # open for as long as this process lives
+        return bool(ok)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def guard_tree(proc, every=.5, want=None):
     """a browser starts its own children, and Windows puts each of them in efficiency mode when its class is below normal (a
     page then takes a minute instead of a second). While `proc` (a Popen) runs, a thread keeps every process below it at the
-    applied level with that throttling off. No-op elsewhere"""
-    if os.name != "nt" or not _state["applied"] or level(_state["name"]) == "normal":
+    applied level with that throttling off. No-op elsewhere. want(): the level of this moment, for a browser that is kept while the power switch is
+    turned; without it Chrome's own children stand above normal, where nothing of these scripts belongs"""
+    if os.name != "nt" or not _state["applied"] or not want and level(_state["name"]) == "normal":
         return
     import ctypes
     import threading
@@ -245,10 +323,11 @@ def guard_tree(proc, every=.5):
     def loop():
         while proc.poll() is None:
             try:
-                for c in descendants(proc.pid):
+                to = LEVELS[want()][0] if want else flags()
+                for c in [proc.pid, *descendants(proc.pid)] if want else descendants(proc.pid):
                     h = k.OpenProcess(0x0200, False, c)          # PROCESS_SET_INFORMATION
                     if h:
-                        k.SetPriorityClass(h, flags())
+                        k.SetPriorityClass(h, to)
                         unthrottle(h)
                         k.CloseHandle(h)
             except Exception:  # noqa: BLE001
@@ -283,6 +362,13 @@ def belongs(exe, cmdline, cwd, d):
     if _names(cwd, d):
         return True
     return any(_names(os.path.normpath(os.path.join(cwd, a)), d) for a in cmdline[1:] if a[:1] != "-" and re.search(r"[\\/]", a) and len(a) < 400)
+
+
+def is_camera(cmdline):
+    """does this command line film? fast_render.py, but not its quick questions (--stretch, --stop, --check), the kept browsers for films (b0, b1, ...), and the server of a
+    film's stills with its browser (film_server.py): twelve writers wait for it"""
+    line = " ".join(cmdline).replace("\\", "/")
+    return "fast_render.py" in line and not re.search(r"--(stretch|join|stop|check)\b", line) or bool(re.search(r"/look\.py _keep \S*/(b\d+|sv_\w+)( |$)|/film_server\.py _serve ", line))
 
 
 def ancestors():
@@ -363,15 +449,16 @@ def watch(dirs, name=None, cores=None, hours=12.0, every=1.5, over=None, above=N
             done.pop(pid, None)
         for pid, (parent, exe) in snap.items():
             if pid not in seen:
-                mine = False
+                mine = films = False
                 if pid not in above and exe.startswith(TOOLS):
                     try:
                         q = psutil.Process(pid)
                         line = q.cmdline()
                         mine = any(belongs(exe, line, "", d) for d in dirs) or any(belongs(exe, line, q.cwd(), d) for d in dirs)
+                        films = is_camera(line)
                     except (psutil.Error, OSError):
                         pass
-                seen[pid] = (parent, exe, mine)
+                seen[pid] = (parent, exe, mine, films)
         ours = {x for x, v in seen.items() if v[2]}
         todo = list(ours)
         while todo:                                     # and what they started: a child is never older than its parent
@@ -380,8 +467,16 @@ def watch(dirs, name=None, cores=None, hours=12.0, every=1.5, over=None, above=N
                 if v[0] == up and c not in ours and c not in above and (c in done or (born(c) or 0) >= (born(up) or 1e18) - .05):
                     ours.add(c)
                     todo.append(c)
-        lv, c_n = level(name), min(total, cores or threads())
+        cam, todo = {x for x in ours if seen[x][3]}, [x for x in ours if seen[x][3]]
+        while todo:                                     # what the camera started belongs to the camera
+            up = todo.pop()
+            for c in ours - cam:
+                if seen[c][0] == up:
+                    cam.add(c)
+                    todo.append(c)
+        base, c_n = level(name), min(total, cores or threads())
         for pid in ours:
+            lv = (CAMERA[power()] if not name else name) if pid in cam else base
             if done.get(pid) == (lv, c_n):
                 continue
             h = k.OpenProcess(0x0200 | 0x1000, False, pid)
@@ -395,30 +490,156 @@ def watch(dirs, name=None, cores=None, hours=12.0, every=1.5, over=None, above=N
             done[pid] = (lv, c_n)
         if time.time() - shown > 60:
             shown = time.time()
-            say(f"watch {time.strftime('%H:%M')}: {len(ours)} programs of the job run now, {n} treated, level {lv}, {c_n} of {total} threads")
+            say(f"watch {time.strftime('%H:%M')}: {len(ours)} programs of the job run now, {n} treated, level {base}{f', {len(cam)} of the camera at {CAMERA[power()]}' if cam and not name else ''}, {c_n} of {total} threads")
         time.sleep(every)
     held.close()
     say(f"watch: over, {n} programs treated in {(time.time() - t0) / 60:.0f} min")
     return 0
 
 
-def browsers():
-    """how many renders this machine's memory carries at once ($VSR_RENDERS when set; one with the light switch): 2 under 12 GB,
-    3 under 24, else 4"""
-    env = os.environ.get("VSR_RENDERS", "").strip()
-    if env.isdigit() and int(env) > 0:
-        return int(env)
-    if power() == "light":
-        return 1
-    try:
-        gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
-    except (AttributeError, ValueError, OSError):          # Windows
+def memory():
+    """(GB of this machine, GB free now); 0 and None when it does not say. On Windows free is also what may still be promised to programs: when memory and
+    page file are given away, a program gets none although there is some free"""
+    if os.name == "nt":
         try:
-            import psutil
-            gb = psutil.virtual_memory().total / 2 ** 30
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in ("total", "free", "page", "pagefree", "virt", "virtfree", "ext")]
+            m = Status(ctypes.sizeof(Status))
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                return m.total / 2 ** 30, min(m.free, m.pagefree) / 2 ** 30
         except Exception:  # noqa: BLE001
-            gb = 0
-    return 2 if gb < 12 else 3 if gb < 24 else 4
+            pass
+    try:
+        import psutil
+        v = psutil.virtual_memory()
+        return v.total / 2 ** 30, v.available / 2 ** 30
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        page = os.sysconf("SC_PAGE_SIZE") / 2 ** 30
+        total = page * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        return 0, None
+    try:
+        return total, page * os.sysconf("SC_AVPHYS_PAGES")
+    except (ValueError, OSError):                          # macOS
+        return total, None
+
+
+def spare():
+    """GB of memory that are free beyond what has to stay free (5 GB, a sixth of a smaller computer's); below 0: too little. None: it does not say"""
+    gb, free = memory()
+    return None if free is None else free - min(5., gb / 6 or 5.)
+
+
+def browsers(working=None):
+    """how many browsers may work at once on this machine, whoever asks (two tabs for stills count as one): one with the light switch; else by the
+    memory 2 under 12 GB, 3 under 24, 4 from there on, and 6 with the full switch while 6 GB are free. $VSR_RENDERS or $VSR_BROWSERS can only make it
+    smaller. With too little free memory there are fewer. working: how many work just now. They have their memory already, so one more needs one GB
+    more, and one less gives one back"""
+    p, gb, free, room = power(), *memory(), spare()
+    n = 1 if p == "light" else 2 if gb < 12 else 3 if gb < 24 else 4
+    if n == 4 and p == "full" and free is not None and (working is not None or free >= 6):
+        n = 6
+    env = next((int(e) for e in (os.environ.get(v, "").strip() for v in ("VSR_RENDERS", "VSR_BROWSERS")) if e.isdigit() and int(e) > 0), n)
+    n = min(n, env)
+    if room is not None and working is not None:
+        n = min(n, working + math.floor(room))
+    elif room is not None and room < 0:
+        n += math.floor(room)
+    return max(1, n)
+
+
+def cameras():
+    """how many browsers the camera keeps for itself while it has something to film, whatever the others ask for. Fewer only when the memory is nearly gone"""
+    p, (gb, free) = power(), memory()
+    n = 1 if p == "light" or gb < 12 else 2 if p == "normal" or gb < 24 else 4        # 6 filmed no more than 4, and the graphics card opens 8 encoders at once
+    if free is not None and free < 3:
+        n = max(1, n // 2)
+    env = next((int(e) for e in (os.environ.get(v, "").strip() for v in ("VSR_RENDERS", "VSR_BROWSERS")) if e.isdigit() and int(e) > 0), n)
+    return min(n, env)
+
+
+# ---------------------------------------------------------------- people first
+class People:
+    """what the servers of a film (clips: desk.py, stills: film_server.py) tell the camera: so many orders of waiting people are in their hands. A small file, touched every second
+    while there are any; a server that dies leaves nothing behind that counts"""
+
+    def __init__(self, name):
+        import threading
+        d = _people()
+        d.mkdir(parents=True, exist_ok=True)
+        self.f, self.n, self.cv = d / f"{name}_{os.getpid()}", 0, threading.Condition()
+        threading.Thread(target=self._tell, daemon=True).start()
+
+    def _tell(self):
+        while True:
+            with self.cv:
+                if not self.n:
+                    self.cv.wait()
+            try:
+                self.f.write_text(str(self.n))
+            except OSError:
+                pass
+            time.sleep(1)
+
+    def __enter__(self):
+        with self.cv:
+            self.n += 1
+            self.cv.notify()
+        return self
+
+    def __exit__(self, *_):
+        with self.cv:
+            self.n -= 1
+
+
+def _people():
+    return Path(os.environ.get("VSR_PEOPLE_DIR") or Path(tempfile.gettempdir()) / "vsr_people")
+
+
+def waiting(within=4.):
+    """how many orders of people the servers of this machine have in their hands, now or some seconds ago"""
+    n, now = 0, time.time()
+    try:
+        for f in _people().iterdir():
+            try:
+                old = now - f.stat().st_mtime
+                n += max(1, int(f.read_text() or 1)) if old < within else 0
+                if old > 3600:
+                    f.unlink()
+            except (OSError, ValueError):
+                pass
+    except OSError:
+        pass
+    return n
+
+
+_TWO = [False]                                          # the second browser of the camera is allowed: it comes with a GB to spare and goes when one is lacking, not to and fro
+
+
+def film_floor():
+    """the browsers the camera keeps whatever stands in line: two, one while the memory is short. (With "none beside ten orders" twelve writers had ten in line all the
+    time: 22 s of a film were there at minute 25, and the last scene was filmed 12 minutes after the last writer)"""
+    room = spare()
+    _TWO[0] = room is None or room >= (-1 if _TWO[0] else 1)
+    return min(cameras(), 2 if _TWO[0] else 1)
+
+
+def film_hands():
+    """how many browsers the camera uses at this moment, while it has something to film. film_floor() of them always. PEOPLE FIRST decides about those above: all of cameras() when nobody
+    waits for a clip or a still, half of them beside one or two orders, none of them beside more. A piece takes ten seconds and more: who has asked a moment ago asks again, so all of them only after 15 s without an order"""
+    n, w = cameras(), waiting()
+    return max(film_floor(), n // 2 if w or waiting(15) else n) if w < 3 else film_floor()
+
+
+def heavy(running=0, gb=1.):
+    """how many big jobs beside the browsers (a picture model, a mix) may run at once now on this machine, whoever starts them: one for every four
+    CPU threads the switch gives, and fewer when the memory is short. ffmpeg is not counted here, it has its gate. running: how many run already; gb: what one more needs. At least 1"""
+    n, room = max(1, threads() // 4), spare()
+    return n if room is None else max(1, min(n, running + math.floor(room / gb)))
 
 
 @contextmanager
@@ -436,7 +657,13 @@ def slot(name, n=1, wait=1200):
                 if not said:
                     print(f"waiting: {n} of these run on this machine already", file=sys.stderr, flush=True)
                     said = True
-                time.sleep(1)
+                time.sleep(.25)
+        if said:
+            try:
+                import clock
+                clock.note("waiting", f"for a free place: {name}", t0)
+            except Exception:  # noqa: BLE001
+                pass
         yield
     finally:
         if f:
@@ -471,7 +698,7 @@ def main():
                 sys.exit(f"power: light, normal or full, not {a[1]!r}")
             POWER_FILE.parent.mkdir(parents=True, exist_ok=True)
             POWER_FILE.write_text(json.dumps({"power": a[1], "t": time.time()}), encoding="utf-8")
-        print(f"power {power()}: level {level()}, {threads()} of {os.cpu_count()} CPU threads, {jobs()} decoders, {browsers()} browser(s) at once")
+        print(f"power {power()}: level {level()}, {threads()} of {os.cpu_count()} CPU threads, {jobs()} decoders, {browsers()} browser(s) at once, {memory()[1] or 0:.1f} GB of memory free")
         return 0
     if a[0] == "watch":
         import argparse

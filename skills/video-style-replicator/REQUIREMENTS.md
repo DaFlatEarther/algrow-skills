@@ -6,6 +6,9 @@
 
 - Python 3.10 or newer, with `pip install -r scripts/requirements.txt`
 - `ffmpeg` and `ffprobe` on PATH (ffmpeg 8 is recommended)
+- optional, Windows with several helpers at work: `python scripts/lib/ffgate_build.py` (needs `rustc`) builds a small gate
+  in front of ffmpeg, so that not too many jobs run at once and the computer stays quick. Its source is `scripts/bin/ffgate.rs`;
+  without it the installed ffmpeg is used directly
 - Node.js 22 or newer, for the HyperFrames CLI: `npx hyperframes@0.8.162` installs it at first use. The scripts are tested with that
   version and GSAP 3.14.2. Only route A (ffmpeg) works without it.
 - Page and document captures: `pip install playwright pymupdf`, then `playwright install chromium` (`doctor.py` sees whether playwright is there, not whether its browser is)

@@ -91,6 +91,7 @@ TIDY_JS = r"""(hide)=>{
 
 # where the asked phrases stand, line by line, the text column round each, and the pictures of the page (css px)
 FIND_JS = r"""(phrases)=>{
+ window.__want=[];window.__at=[...document.querySelectorAll('p,h1,h2,h3,li,blockquote,td,img')].map(e=>[e,e.getBoundingClientRect().top+scrollY]);      // where all stood when the boxes were taken: see screens()
  const norm=s=>s.replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\s+/g,' ').toLowerCase();
  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);const N=[];let T='',last=' ',block=null;
  const home=e=>{while(e&&e!==document.body&&/^inline/.test(getComputedStyle(e).display))e=e.parentElement;return e};
@@ -103,7 +104,7 @@ FIND_JS = r"""(phrases)=>{
    if(m){const x2=Math.max(m[0]+m[2],x+b.width),y2=Math.max(m[1]+m[3],y+b.height);m[0]=Math.min(m[0],x);m[1]=Math.min(m[1],y);m[2]=x2-m[0];m[3]=y2-m[1]}else L.push([x,y,b.width,b.height])}return L};
  const boxes={},column={};
  for(const p of phrases){const q=norm(p).trim(),a=q?T.indexOf(q):-1;if(a<0){boxes[p]=null;continue}
-  const R=document.createRange(),s=N[a],e=N[a+q.length-1];R.setStart(s[0],s[1]);R.setEnd(e[0],e[1]+1);boxes[p]=lines(R);
+  const R=document.createRange(),s=N[a],e=N[a+q.length-1];R.setStart(s[0],s[1]);R.setEnd(e[0],e[1]+1);boxes[p]=lines(R);window.__want.push(R);
   const P=document.createRange();P.selectNodeContents(home(s[0].parentElement)||document.body);const L=lines(P);
   if(L.length)column[p]=[Math.min(...L.map(l=>l[0])),Math.max(...L.map(l=>l[0]+l[2]))]}
  const pics=[];for(const e of document.querySelectorAll('img,svg,video,canvas,picture,[style*="background"]')){const r=e.getBoundingClientRect();
@@ -140,8 +141,23 @@ PUT_CSS_JS = r"""([u,css])=>{const l=[...document.querySelectorAll('link[rel~="s
 
 # one screen after the other: what is fixed to the window belongs to the first one only
 HOLD_JS = r"""()=>{for(const e of document.querySelectorAll('body *')){const p=getComputedStyle(e).position;
-  if(p==='fixed')e.style.setProperty('visibility','hidden','important');else if(p==='sticky')e.style.setProperty('position','static','important')}}"""
+  if(p==='fixed'||p==='sticky')e.style.setProperty('visibility','hidden','important')}}"""     # not `static`: the page would move under the next screen
+# just before each picture: what came late (a cookie question, a pop-up: TIDY_JS did not see it yet), a head that lies over the first lines, and whatever covers a phrase asked for
+CLEAR_JS = r"""()=>{const vw=innerWidth,vh=innerHeight,all=(document.body.innerText||'').length||1,cookie=/cookie|consent|gdpr|your privacy/i,text=[...document.querySelectorAll('h1,h2,p')];
+ const hide=(e,how)=>{for(const x of [e,...(how?[]:e.querySelectorAll('*'))])x.style.setProperty(how||'visibility',how?'none':'hidden','important')};
+ for(const e of document.querySelectorAll('body *')){const c=getComputedStyle(e);if(c.position!=='fixed'||c.visibility==='hidden')continue;
+  const r=e.getBoundingClientRect();if(!r.width||!r.height)continue;const t=e.innerText||'';if(t.length>.5*all)continue;
+  if(cookie.test(t)||r.width*r.height>.3*vw*vh||r.top>.5*vh)hide(e,'display');
+  else if(r.top<=4&&text.some(p=>{if(e.contains(p))return false;const q=p.getBoundingClientRect();return q.height>8&&q.top<r.bottom-4&&q.bottom>r.top+4}))hide(e,'display')}
+ for(const R of window.__want||[]){const own=R.startContainer.parentElement;if(!own)continue;
+  for(const b of R.getClientRects())if(b.width>2)for(const x of [.1,.5,.9])for(let k=0;k<5;k++){
+   const e=document.elementFromPoint(b.left+b.width*x,b.top+b.height/2);if(!e||e===document.body||e.contains(own)||own.contains(e)||R.intersectsNode(e))break;
+   let a=e;while(a.parentElement&&!a.parentElement.contains(own))a=a.parentElement;hide(a)}}}"""
 TO_JS = "(y)=>{scrollTo({top:y,left:0,behavior:'instant'});return scrollY}"
+# a page can move under the next screen (its head leaves the flow, an advert opens): where its lines stood at first, and how far those of one screen have gone since
+MARK_JS = "()=>{window.__at=window.__at||[...document.querySelectorAll('p,h1,h2,h3,li,blockquote,td,img')].map(e=>[e,e.getBoundingClientRect().top+scrollY])}"
+MOVED_JS = """([y,h])=>{const d=[];for(const [e,t] of window.__at||[])if(t>=y&&t<y+h&&e.isConnected){const r=e.getBoundingClientRect();if(r.height)d.push(r.top+scrollY-t)}
+ d.sort((a,b)=>a-b);return d.length?Math.round(d[d.length>>1]):0}"""
 
 
 class Parts:
@@ -227,6 +243,8 @@ def hands(page, cdp):
             return page.evaluate(*a)
         if kind == "wait":
             return page.wait_for_timeout(a[0])
+        if kind == "freeze":
+            return cdp.send("Emulation.setScriptExecutionDisabled", {"value": a[0]})
         if kind == "shot":
             at = page.evaluate(GEO_JS)
             if not eye.g:
@@ -249,6 +267,8 @@ def ahands(page, cdp):
             return await page.evaluate(*a)
         if kind == "wait":
             return await page.wait_for_timeout(a[0])
+        if kind == "freeze":
+            return await cdp.send("Emulation.setScriptExecutionDisabled", {"value": a[0]})
         if kind == "shot":
             at = await page.evaluate(GEO_JS)
             if not eye.g:
@@ -327,15 +347,22 @@ def said_cut(h, y0, tall, scale, boxes=None):
 def screens(y0, tall, view):
     """css rows y0 to y0 + tall, one window after the other: [(row, png)]. A page of 30,000 px taken in one go takes half a minute or comes out black"""
     out, y = [], y0
+    yield "freeze", True                                    # the page's own scripts rest: nothing opens, shrinks or moves between two screens
+    yield "js", MARK_JS
     while y < y0 + tall:
         at = yield "js", TO_JS, y
         yield "wait", 120 if out else 60
-        out.append((at, (yield "shot",)))
-        if len(out) == 1:
+        if out:                                             # each time: some heads are fastened only once the page has moved
             yield "js", HOLD_JS
+        if (gone := (yield "js", MOVED_JS, [y, view]) or 0):
+            at = (yield "js", TO_JS, y + gone) - gone
+            yield "wait", 60
+        yield "js", CLEAR_JS
+        out.append((at, (yield "shot",)))
         if at < y - 1:                                      # the end of the page
             break
         y = at + view
+    yield "freeze", False
     yield "js", TO_JS, 0
     return out
 

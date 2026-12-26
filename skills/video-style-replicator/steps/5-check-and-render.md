@@ -47,7 +47,7 @@ do not go through all the sheets again.
 
 ## 1b. Filler (rule R20)
 
-`python $S/origin_check.py check .` takes a second. `BLOCK` lines are placeholder text filling the frame, a picture that `ASSETS.md` does not account
+`python $S/origin_check.py check .` takes a second. `BLOCK` lines are placeholder text filling the frame, a picture that no line of `ASSETS.md` or `mat/*.md` accounts
 for, or a drawing of something real: fix them, the render scripts refuse them too. Then `python $S/origin_check.py sheet .` puts every scene on
 sheets for the reviewer of section 1c, who names what looks made up in `review/REAL.md`. `look` lines are hints: look at the still, and leave the scene alone when it is clean. While you have the pair sheets open, ask one thing of every new effect: has it lost a part
 that the reference moment has (the logo on the line, the label, the light)?
@@ -76,7 +76,7 @@ python $S/mix_audio.py mix --audio-sources build/audio-sources.json --voice buil
   --target -16 --fade 3.5 --black 1.0 --out build/mix.wav --stems build/stems
 ```
 
-`audio-sources.json` lists each recording with its origin and licence; without it the mix is refused
+`audio-sources.json` lists each recording with its origin and licence (more than is heard may stand in it, the voice adds itself); without it the mix is refused
 ([recorded audio](../references/recorded-audio.md)). The defaults put the music 19 dB under the voice and the effects 18
 dB under it; the check refuses an effect that comes closer than 12 dB (R31). Use the reference's measured levels when they differ, and its loudness for `--target`.
 
@@ -87,10 +87,13 @@ Book the last version first; the film must be newer than the project. Pick one o
 **On this machine.** Works on a normal PC with a graphics card:
 
 ```bash
-python $S/fast_render.py project --out project/renders     # the same command again goes on where it stopped
-python $S/finish_film.py project --renders project/renders --audio build/mix.wav --vignette 0.35 --grain 2 \
-  --fade 3.5 --black 1.0 --out out/final.mp4 --prelook out/final_prelook.mp4
+python $S/fast_render.py project --out project/renders --look $STYLE/look.json --audio build/mix.wav \
+  --final out/final.mp4 --send out/final_1080p.mp4 --prelook out/final_prelook.mp4
 ```
+
+It takes over from the `--watch` of step 4, so most of the film is there already. The look (`look.json`: `fringe`, `png`, `grade`, `vignette`, `grain`), the fade and the copy to send are made per piece, and the join is a copy:
+after a fix call it again, only the changed seconds are filmed. It writes the arrivals and `index.html` of the scenes as they are now and says how many pieces it films (the checks read what `book` writes, so book as well). During the reviews `--watch --stay` keeps it ready. A kit without `look.json`, and films of `local_render.py`, go through
+`finish_film.py project --renders project/renders --audio build/mix.wav --vignette 0.35 --grain 2 --fade 3.5 --black 1.0 --out out/final.mp4 --prelook out/final_prelook.mp4`.
 
 Exit 1 means a file did not load: it is named, repair it and call the command again, finished pieces are kept. Exit 3 means a scene needs
 HyperFrames' own player: use the slower way, `local_render.py project --out project/renders --parts 12 --at-once 3 --workers 3` (`--only 4,7` makes
@@ -98,28 +101,17 @@ parts again, `--resume` keeps finished ones, also in `motion_blur.py`).
 
 **Somebody works on this computer meanwhile**: `python $S/lib/priority.py power light`. Every script reads it, `power normal` ends it.
 
-Run both in the background. Measured on a laptop with an RTX 4060: 30 seconds of film in 70 seconds with `--browsers 5`, so about 10 minutes for 4 minutes of film. After a fix only
+Run both in the background. Measured on a laptop with an RTX 4060: 30 seconds of film in 70 seconds with 5 browsers (the switch and the free memory decide how many), so about 10 minutes for 4 minutes of film. After a fix only
 the changed pieces are made again. A range (`--range 1:02.5 1:07.5`) gets its own `--out`.
 
-**On a rented GPU host.** Faster, costs money, and is only started if the user agreed to it:
-
-```bash
-python $S/pod_pipeline.py sync project --state <slug>
-python $S/pod_pipeline.py render project --state <slug> --audio build/mix.wav --look-png LOOK.png --grain 2 \
-  --fade 3.5 --black 1.0 --out out/final.mp4
-python $S/pod_pipeline.py down --state <slug>            # when the film is delivered
-```
-
-Measured for a 9 min 38 s film: 6 to 7 minutes from booked project to final file, about $0.90 for the hour of
-rental. Setup, sending clips during the build, low-priority rendering and what to do when a render fails:
-[render hosts](../references/render-hosts.md).
+**On a rented GPU host.** Faster, costs money, and is only started if the user agreed to it: [render hosts](../references/render-hosts.md#the-three-commands-of-step-5).
 
 `--vignette`, `--look-png`, `--grain` and `--grade` take the values measured in `STYLE.md`; leave out what the
 reference does not have. They are applied here and not in the pages, so they never jump at a cut.
 
 ## 4. In motion, before anybody sees it
 
-This is for every render that leaves your hands: the film, but also a preview of 20 seconds. It takes about a minute.
+This is for every render that leaves your hands: the film, but also a preview of 20 seconds. It takes about a minute; `--only ID,ID` after a fix reads just those scenes.
 Effects or test scenes shown before the film go out as one file per style, joined one after the other, with the voice and its quiet music: loose silent
 clips cannot be judged.
 
@@ -164,7 +156,8 @@ python $S/qa_gate.py review --video out/final.mp4 --out review/sheets
 1. **You**: view every sheet in `out/qa_gate/cut_strips/` (the frames around each cut), every
    `review/fidelity/pairs_*.jpg`, and listen to the whole mix once. Watch the film at normal speed: rhythm, abrupt
    cuts and unfinished devices do not show on stills.
-2. **A fresh reviewer** gets `review/sheets/`, the pair sheets, the checklist
+2. **In a timed film** the reviews were made before, 2 or 3 standing reviewers, 4 to 6 accepted scenes at a time (`assets/film_starter/REVIEWER.md`, from minute 15 on; `python shots/film.py review next` gives them their page and sheets). Nobody checks a stretch twice:
+   you put their lines into `review/FRESH_REVIEW.md` with `FIXED` or `OPEN`, name the changed scenes under `## Fix pass` of `BYEYE.md` (point 5 of section 7), and look at those scenes and the joins in the finished film. Otherwise **a fresh reviewer** gets `review/sheets/`, the pair sheets, the checklist
    [finish review](../references/finish-review.md), the finish rules and one line saying what the film is about.
    Nothing about how it was built. They write `review/FRESH_REVIEW.md`: one line per finding, with the time, what a
    viewer would see, and `OPEN`.

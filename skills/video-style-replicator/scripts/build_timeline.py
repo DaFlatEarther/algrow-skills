@@ -9,6 +9,7 @@ chunks are stitched at the SAME offsets the mixer uses (no drift between the cut
     python build_timeline.py PLAN.json --chunks CHUNKS.json --out build/timeline.json [--fps 30]
                              [--lead 0.06] [--linger 1.0] [--cut-after 0.5] [--card-after 0.25]
                              [--tail auto] [--fade 3.5] [--black 1.0] [--min-shot 0.4]
+    python build_timeline.py --say WORDS.json        the transcript as sentences with their seconds. Print it before the plan: anchors take ITS spelling, also of names it heard wrong
 
 Words (any of): analyze.py's transcript.json ({"segments": [{"words": [{"w", "s", "e"}]}]}), a words file
 ({"words": [{"w", "start", "end"}]}) or a plain list of those.
@@ -42,7 +43,8 @@ Timing rules:
 
 Writes OUT (timeline.json: total, fps, chapters, words file, voice layout, shots with start / end / dur / line /
 line_end), words.json (film-time words) and, with --chunks, voice_layout.json, next to OUT. Exit 1 when an anchor is
-not found (the list is printed). Light: no video is decoded; the chunks are decoded once to measure their length.
+not found (the list is printed, with what the transcript says there). It also prints `look` lines, which never stop: a last card that has nothing to
+do with the last line of the voice (the last card says what the line says, or shows a picture alone), and one kind of picture that comes too often. Light: no video is decoded; the chunks are decoded once to measure their length.
 """
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
@@ -86,6 +88,45 @@ def load_words(path):
         if txt is None or s is None:
             continue
         out.append({"w": str(txt).strip(), "start": float(s), "end": float(e if e is not None else s)})
+    return out
+
+
+def sentences(words, longest=22):
+    """[(start, end, text)]: a new line after . ? ! or a pause of 0.7 s, a long sentence also at a comma"""
+    out, run = [], []
+    for k, w in enumerate(words):
+        run.append(w)
+        nxt = words[k + 1] if k + 1 < len(words) else None
+        stop = nxt is None or re.search(r"[.?!][\"')]?$", w["w"]) and not re.fullmatch(r"(?:[A-Z]|Mr|Mrs|Ms|Dr|St|vs|No)\.", w["w"]) or nxt["start"] - w["end"] > .7
+        if stop or len(run) >= longest and w["w"].endswith((",", ";", ":")):
+            out.append((run[0]["start"], w["end"], " ".join(x["w"] for x in run)))
+            run = []
+    return out
+
+
+FILLER = set("""a an the of to in on at it its is was were be been and or but so by for with as that this these those there then than he she they them his her their you your we our i had has have did do does not no
+    from into over out up down what how who which one two three four several clip clips real another shot then while first last new old video videos film films photo page article headline says sentence marked text name typed small left right slow tag app apps screen""".split())
+
+
+def content(t):
+    return {re.sub(r"(ies|es|s)$", "", x) if len(x) > 4 else x for x in re.findall(r"[a-z0-9$]+", str(t).lower()) if x not in FILLER and len(x) > 1}
+
+
+def look_lines(shots, words, topic=""):
+    """what a plan can already be told; nothing here stops"""
+    out, last = [], next((s for s in reversed(shots) if s.get("text") or s.get("line")), None)
+    say = sentences(words)
+    if last and say:
+        if last.get("text") and not content(last["text"]) & content(say[-1][2]):
+            out.append(f"the voice ends on '{say[-1][2][:90]}', the last card ({last['id']}) says '{str(last['text'])[:60]}': two subjects. The card says what the line says, or the picture stands alone")
+    foot, know = [s for s in shots if s.get("type") in ("footage", "broll")], content(topic)
+    count = {}
+    for s in foot:
+        for w in content(s.get("subject", "")) - know:
+            count.setdefault(w, []).append(s["id"])
+    for w, ids in sorted(count.items(), key=lambda x: -len(x[1]))[:1]:
+        if len(ids) >= 5 and len(ids) > .12 * len(foot):
+            out.append(f"'{w}' is in {len(ids)} of {len(foot)} footage scenes ({' '.join(ids[:14])}): a viewer sees the same picture again. Give half of them another one: a person, a place, a crowd, the thing itself")
     return out
 
 
@@ -134,6 +175,17 @@ def find_anchor(words, anchor, pos, ch=None):
     return None
 
 
+def nearest(words, anchor, pos):
+    """' the transcript says ...': the words after `pos` that look most like the anchor"""
+    import difflib
+    want = [norm(x) for x in str(anchor).split() if norm(x)]
+    n, best = max(1, len(want)), (0.0, None)
+    for i in range(pos, min(len(words), pos + 400)):
+        r = difflib.SequenceMatcher(None, " ".join(want), " ".join(norm(w["w"]) for w in words[i:i + n])).ratio()
+        best = max(best, (r, i), key=lambda x: x[0])
+    return f"   the transcript says {' '.join(w['w'] for w in words[best[1]:best[1] + n])!r} at {words[best[1]]['start']:.1f} s" if best[0] > .55 else "   nothing like it comes later: is the order right?"
+
+
 def build(plan, words, fps=30.0, lead=0.06, linger=1.0, cut_after=0.5, card_after=0.25, tail=None, fade=3.5,
           black=1.0, min_shot=0.4):
     shots_in = plan["shots"] if isinstance(plan, dict) else plan
@@ -155,7 +207,7 @@ def build(plan, words, fps=30.0, lead=0.06, linger=1.0, cut_after=0.5, card_afte
             if anchor:
                 i = find_anchor(words, anchor, pos, ch)
                 if i is None:
-                    missing.append((s["id"], anchor, ch))
+                    missing.append((s["id"], anchor, ch, nearest(words, anchor, pos)))
                     s["_mode"] = "gap"
                 else:
                     s["_mode"], s["i0"], pos = "anchor", i, i + 1
@@ -163,8 +215,8 @@ def build(plan, words, fps=30.0, lead=0.06, linger=1.0, cut_after=0.5, card_afte
                 s["_mode"] = "gap"
         shots.append(s)
     if missing:
-        for sid, a, ch in missing:
-            print(f"ANCHOR NOT FOUND  {sid}: {a!r}" + (f" (chapter {ch})" if ch is not None else ""))
+        for sid, a, ch, near in missing:
+            print(f"ANCHOR NOT FOUND  {sid}: {a!r}" + (f" (chapter {ch})" if ch is not None else "") + near)
         raise SystemExit(f"{len(missing)} anchor(s) not found: fix the plan's anchors (they must match the transcript, in order)")
     # word span of each anchored shot: from its first word to the next anchored shot's first word
     anchored = [s for s in shots if s["_mode"] == "anchor"]
@@ -215,6 +267,10 @@ def build(plan, words, fps=30.0, lead=0.06, linger=1.0, cut_after=0.5, card_afte
 
 
 def main():
+    if sys.argv[1:2] == ["--say"]:
+        if len(sys.argv) < 3:
+            raise SystemExit("--say WORDS.json")
+        return print("\n".join(f"{a:7.2f}  {t}" for a, _, t in sentences(load_words(sys.argv[2]))))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("plan")
     src = ap.add_mutually_exclusive_group(required=True)
@@ -267,6 +323,8 @@ def main():
         print(f"cut on the phrase: {len(moved)} cut(s) moved into the pause: " + ", ".join(f"{i} ({d:+.2f} s)" for i, d in moved))
     if short:
         print(f"WARNING {len(short)} shot(s) under the minimum (a stray-frame risk unless they carry text): {short}")
+    for x in look_lines(shots, words, f"{plan.get('topic', '')} {plan.get('title', '')}" if isinstance(plan, dict) else ""):
+        print("  look " + x)
     print(f"-> {out}, {wf}" + (f", {out.with_name('voice_layout.json')}" if layout else ""))
 
 

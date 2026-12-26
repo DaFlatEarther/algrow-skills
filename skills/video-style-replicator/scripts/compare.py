@@ -24,13 +24,18 @@ seams, audio, speech, faces) is listed as left out, not scored.
 
 Each metric: PASS (within tolerance), CLOSE (within 2x tolerance), OFF. The tolerance is the
 reference's own spread when merged.json has one, otherwise a fixed per-metric default.
-Fix the OFF lines first, worst first.
+The words are hints, worst first: they say where to look. Other words or another picture give an OFF on an effect
+that is right, so the eye decides, and no kit is kept open by a number (run.py asks for the strip and a verdict).
 """
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
+    if _sys.argv[1:2] == ["diff"] and "device" in _sys.argv:
+        import atexit
+        atexit.register(print, "OFF is a hint, not a fault: look at the strip. Repair once what a viewer would see; the number need not become PASS.")
+    frontdoor.COMPARE["prove"] = ("prove", "film effects, lay them under the channel's moments, measure and check them, many at once -> strip.jpg")
     frontdoor.start("compare.py", frontdoor.COMPARE, "REF/analysis.json DRAFT   (reference vs draft, PASS / CLOSE / OFF)")
 import argparse
 import json

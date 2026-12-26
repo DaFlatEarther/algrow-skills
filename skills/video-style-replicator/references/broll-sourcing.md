@@ -84,8 +84,8 @@ Notes:
 
 ## Checking candidates
 
-**The scripts** reject on download: a picture that does not show the subject (SigLIP score under 0.03 for stock, 0.01
-otherwise), talking heads, burnt-in text and logos, slides, animation and games, dark, blurred or low-resolution clips.
+**The scripts** reject on download: a picture that does not show the subject (SigLIP score under 0.01; for stock
+only with `--picture-check`: without it look at `_sheets/candidates_01.jpg`), talking heads, burnt-in text and logos, slides, animation and games, dark, blurred or low-resolution clips.
 Three shot fields help: `"subject"` (what must be in the frame) when the query is loose, `"loose_subject": true` to accept
 a wider match, and `"bw_ok": true` to accept black-and-white or 4:3 archive footage. For a vertical film, pass
 `--orientation portrait` to `source.py stock`. Reasons are kept under `rejected` in the manifest. Without `torch` the subject check is skipped, and

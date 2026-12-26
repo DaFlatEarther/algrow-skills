@@ -9,6 +9,26 @@
 **You leave behind** `project/assets/` (one file per use, named after its shot), `build/picks.json`, `ASSETS.md`,
 `CREDITS.md`. `run.py` checks: `sourcing`.
 
+## The short way: whole batches
+
+With subagents, the lead fills `assets/film_starter/MATERIAL.md` and hands it out **before the plan is ready**: who fetches what, when to hand over, when to stop. Alone, use the same commands in the same order. They work from
+the film's folder, take a list and write their records into `mat/`. First line of every shell: `. "$S/bin/env.sh"`.
+
+| Material | Command | From |
+|---|---|---|
+| every page of the facts file, with its headline and quotes found | `material.py pages input/FACTS.md` | minute 0 |
+| one list of videos for the film; the second somebody says it | `material.py videos build/searches.txt`; `videos --say "words" ID` (one download of the hour for each video) | minute 0 |
+| all downloads together, the first half of the plan first; 30 of the hour stay for wishes (`--wish`) | `material.py fetch ID@a05 ID:120-200@2:15 ...` | minute 4 |
+| a picture of every take of every download | `clip_index.py start .` once: `mat/clips_index.md`, `mat/strips/` | by itself |
+| photos, then the big files | `material.py photos photos/wants.txt`; `photos --take "name=B"` | minute 0 |
+| real posts | `material.py posts --pages --account NAME --about WORD --from 201707 --to 201809` | minute 0 |
+| all clips of the plan | `source_queue.py cut . "a09 clip_a09 = FILE 171-177 -tr : what is seen" ...` | the plan |
+| the piece of a page each scene shows, with the boxes of its words | `material.py crops build/plan.json` | the plan |
+| generic clips earlier films of this computer hold | `material.py free find "hands money" --channel NAME`, `free take N clip_a12 --channel NAME` | the plan |
+
+In a measured film the first downloads were there at minute 5 and the first clip was cut at minute 16; writers then spent 2.5 hours together on fetching and cutting for themselves. The time was lost between the steps, not in the downloads.
+What follows is the long way, for what these commands do not find.
+
 ## Where to look
 
 Copy how the reference edits, never its footage. Take the subject's own material in this order, and go down only when
@@ -29,64 +49,18 @@ the level above has nothing:
 | a post or a comment | the real post | `source.py posts` |
 | a logo, press or store pictures | Wikidata, the official site, the stores | `source.py real` |
 | a place, history, science, space | Commons, Internet Archive, NASA | `source_queue.py search`, `window` |
-| something generic (a clock, a street, money) | Mixkit, Coverr | `source.py stock` |
+| something generic (a clock, a street, money) | clips of earlier films, then Mixkit, Coverr. Mixkit has two licences: the clip's page must not say "Restricted License" | `material.py free find`, `source.py stock` |
 
 Mix the sources. A film drawn from one library looks like that library.
 
 ## Actions
 
-**1. Start the slow searches first, all together, in the background.** They run while you capture pages by hand.
+**1 to 3. Search, get, cut and look**: the commands of the table above. What they do not find goes the long way, line by line, with other commands: [sourcing by hand](../references/sourcing-by-hand.md) (`clips find`, `library`, `real`, `posts`, the shared queue for
+archives, a page captured narrow, a composed place, the sheets of candidates). Three rules hold on both ways:
 
-```bash
-python $S/source.py library build/library_topics.json --out library --plan build/plan.json   # subject videos + stock for generic lines
-python $S/source.py real build/plan.json --out broll                   # logos, stores, press, wikis, Commons, archives
-python $S/source.py posts build/plan.json --out broll                  # real posts and comments as cards
-```
-
-`library_topics.json` holds 10 to 20 searches for the whole film, not one per shot: searching per shot cost about 19
-requests per clip kept, and YouTube blocks a connection after a few hundred. The format is in `source.py library -h`:
-one topic per official video family and one per theme (`"tags": ["t"]` for the film's subject, `["stock"]` for generic
-lines: a shot only gets candidates from its own tag), with the reference channel in `exclude_channels`.
-
-**2. Get the exact things the lines name**, only through the machine's shared queue (a quick script of your own gets the whole
-connection blocked with "429" within minutes, for hours). The queue paces every site and never fetches
-the same file twice:
-
-```bash
-python $S/source_queue.py search commons "EXACT NAME" --n 20           # also openverse, archive (--video), nasa
-python $S/source_queue.py capture https://... --out captures/s021 --when 20190517   # archived copy, then the live page
-python $S/source_queue.py capture https://... --out captures/s021 --narrow --find "the quoted words"     # a page the camera comes close to
-python $S/source.py capture pdf https://... --page 3 --find "the phrase" --out captures/s030
-python $S/source_queue.py batch build/requests.json --cap 600 --report build/sourcing_report.json   # many at once, 10 minutes at most
-```
-
-Use the queue for Commons, Openverse, archive.org, the Wayback Machine and news pages, especially with several builders:
-separate scripts hitting the same site get everyone blocked. It refuses YouTube, which has its own budget in
-`source.py`. If a program already uses port 8765, set `VSR_QUEUE_PORT`.
-
-A capture that prints `NOT COMPLETE` or `CUT` is not finished: look at it, then take it again or use `--top`.
-A page that is quoted is captured narrow (470 px wide, sharp): its column then fits the frame when the camera is close, and `NAME.json` gives the boxes of
-each `--find` phrase, line by line. Copy that file beside the picture into `project/assets/`: `edge_check.py` then follows the marked words.
-
-The channel's recurring place (a monitor on a desk in the dark, a table, a wall) is one composed picture, made once from the subject's own footage:
-`python $S/source.py place --back CLIP.mp4@2.6 --desk WOOD.jpg --out project/assets_src/place.jpg`. Furnish it like the reference does (a phone, papers, a lamp:
-real cut-outs with a shadow where they stand); an empty desk is the first thing a viewer notices. Cut-outs: `python $S/source.py cutout PHOTO.jpg --out DIR`.
-
-**3. Cut and look.** The library is cut on this machine without new requests:
-
-```bash
-python $S/source.py cut                                 # clean windows + lettered review sheets -> broll_lib/
-python $S/source.py verdicts verdicts.json              # {"s014": "AB", "s018": ""} -> broll_lib/picks.json; --final on the
-                                                        # last round: it fails while a line has no picture
-python $S/source.py vision broll --plan build/plan.json # strips of every other candidate -> broll/_vision/*.jpg
-python $S/source.py pick broll --plan build/plan.json --sheets review/picks --credits CREDITS.md   # after _vision/verdicts.json
-```
-
-Look at every sheet with the line next to it, and write match, weak or reject with a reason. The scripts reject a lot,
-but they cannot tell that a crowd is at the wrong event. Give the sheets to a fresh reviewer when you can: reject what
-only matches a keyword, burnt-in words, watermarks, the wrong era, and a picture already used.
-
-Merge the choices of both folders into `build/picks.json` (`{"s014": {"pick": ..., "fallback": [...]}, ...}`).
+- **Everything goes through the machine's queue** (`source_queue.py`, `source.py`, `material.py`). A quick script of your own gets the whole connection blocked with "429" within minutes, for hours.
+- **Look at every sheet with the line next to it.** The scripts reject a lot, but they cannot tell that a crowd is at the wrong event. Reject what only matches a keyword, burnt-in words, watermarks, the wrong era, and a picture already used.
+- A capture that prints `NOT COMPLETE` or `CUT` is not finished: look at it, then take it again.
 
 **4. Check each choice against the device's `needs`.** Before cutting, answer for the actual file: is its shape right,
 does it last long enough without a cut, is the subject where the device shows it, is the text short enough?
@@ -119,6 +93,8 @@ python $S/asset_check.py project/assets --kit style/pack/assets --out review    
 It names cut-outs that are cropped straight on a side (`cut-flat`) or at the bottom (`cut-foot`: a camera without its base looks like a square), have a line of the old background round them or bits beside them, pictures that are too small, blown up or full of
 jpeg squares. Look at `clean.jpg`, then clean the picture or take a better one. One that is fine as it is used: `- asset NAME: why` in
 `review/DISMISSED.md`. Prefer the largest file of the source page, never its thumbnail.
+
+`python $S/source.py filler .` must name no `FILLER` (anonymous stock on a line about the subject). One that is right all the same: `- filler ID: why` in `review/DISMISSED.md`.
 
 **7. Write the records** as you go.
 

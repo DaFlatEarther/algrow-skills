@@ -11,10 +11,11 @@ library / cut / real / stock / pick) records it as "source_id"; the builder reco
     uses(job)          -> every moving or still picture of a film: its scene, its original, the seconds inside it (ASSETS.md,
                           the `<file>.txt` note beside a cut clip: `source|in|dur|filter`)
     repeats(uses)      -> pairs of scenes that show the same picture, whatever the files are called
+    generated(*words)  -> the mark of a generated clip or photo in its address, title or description, else ""
 """
 import re
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 _YT_URL = re.compile(r"(?:youtube\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|embed/|live/|v/)|youtu\.be/)([A-Za-z0-9_-]{11})")
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -25,6 +26,27 @@ _DROP_Q = {"t", "s", "start", "time_continue", "feature", "si", "lc", "ab_channe
 GENERIC = {"youtube", "official_yt", "coverr", "mixkit", "commons", "openverse", "nasa", "archive", "loc", "nara",
            "x_media", "stock", "generic", "official", "real", "library", "free"}
 _MEDIA_EXT = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".jpg", ".jpeg", ".png", ".webp", ".gif"}
+
+# generated pictures are never used. Coverr mixes them in: its page has a badge, the address of the file mostly `gen-3-alpha` or `user-ai-generation`. A fashion show or an airport is a "runway"
+# too, Luma, Sora and Kling are names of people and places: those words count only beside a number, "ai", "labs" ... or after "made with"
+GENERATED = re.compile(r"""(?ix) gen-?[2345]-(?:alpha|turbo|\d) | \bai-(?:generat|made|created|video-gen|image-gen) | user-ai- | generat(?:ed|ive)-(?:by-|with-|using-|via-)*(?:an-)?(?:ai\b|artificial)
+    | generative-ai | artificial-intelligence-generated | made-with-ai\b | \bkuenstliche-intelligenz-generiert | synthid | \bpd-algorithm\b
+    | runway-?ml | runway-(?:gen|aleph|ai)\b | midjourney | stable-?diffusion | \bsdxl\b | dall-?e-?[23]\b | \bdall-e\b | gpt-image | nano-?banana | seedance | seedream | hailuo | higgsfield | ideogram\b
+    | openai-sora | text-to-(?:video|image) | dream-?machine-(?:ai|luma) | adobe-firefly | firefly-(?:ai|image|\d) | flux-?(?:1|2|dev|pro|schnell)\b | imagen-?[234]\b | grok-imagine | leonardo-?ai | minimax-(?:video|ai|\d)
+    | \b(?:sora|kling|luma|veo|pika|hunyuan|wan)-?(?:ai|labs?|video|gen|turbo|dream|ray|\d(?:-\d)?)\b
+    | \b(?:made|created|generated|rendered|produced|erstellt|cree)-(?:with|by|using|via|in|from|mit|avec)-(?:[a-z0-9]+-){0,2}(?:ai|sora|veo|kling|luma|pika|runway|grok|gemini|chatgpt|copilot|bing|firefly|imagen|flux|craiyon)\b""")
+_BARE = re.compile(r"\b(?:runway|sora|kling|luma|veo|pika)\b")          # in the address of a file of a stock library that mixes them in
+
+
+def generated(*words):
+    """"" or the mark that says: generated"""
+    for w in words:
+        w = str(w or "")
+        t = re.sub(r"[^a-z0-9]+", "-", unquote(re.sub("<[^>]+>", " ", w)).lower())
+        m = GENERATED.search(t) or ("cdn.coverr.co" in w.lower() and _BARE.search(t))
+        if m:
+            return m[0]
+    return ""
 
 
 def from_value(v):

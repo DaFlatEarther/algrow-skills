@@ -15,6 +15,13 @@
     python analyze.py channel inventory --out DIR [--inv-minutes 10]           # lib/inventory.py: every moment, grouped -> LABELS.md
     python analyze.py channel clip --out DIR VIDEO_ID@MM:SS [...] [--list FILE] [--from FILE_OR_DIR] [--dur 8]   # 720p+ clips, all in one call
 
+THE FIRST HOUR (a kit), instead of the chain above:
+    python analyze.py channel start URL --out reap [--subject "words"]        # the videos of the newest look, all asked for at once (lib/first_files.py)
+    python analyze.py channel start --out reap --wait                         # until every small copy is read -> candidates_*.jpg, effects.md
+    python analyze.py channel look FILE ... --out reap                        # the same from files on disk
+    python analyze.py channel moments reap/effects.md --out reap              # clips, stills and strips of every effect (lib/effect_moments.py)
+    python analyze.py channel missed reap/effects.md --out reap               # what looks made and is not in the list
+
 A style is what REPEATS across a channel's videos, so the skill studies several videos, not one:
   pick     lists the channel's uploads (one flat request, no page per video) and keeps the N that did best for their age:
            views / median views of the 10 videos uploaded around them (a channel grows, so a global median would favour
@@ -406,6 +413,8 @@ def whisper_subs(out, vid, lang=None, model="small"):
     ({"words": [{word, start, end}]} in the window's time). Needs the windows' audio (fetch --audio or local files)."""
     import speech_holes
     try:
+        import whisper_card
+        whisper_card.find()
         from faster_whisper import WhisperModel
     except ImportError:
         print("  faster-whisper not installed: no words (pip install faster-whisper)")
@@ -913,15 +922,41 @@ def style(a):
     channel_style.run(_out(a), a.every)
 
 
+def first_hour(a):
+    """from the link to a checked list: start, look, candidates, moments, missed"""
+    sys.stdout.reconfigure(encoding="utf-8")
+    import priority
+    priority.apply()
+    files = ([a.url] if a.url else []) + a.files
+    if a.step == "start":
+        import first_files
+        return first_files.start(a)
+    if a.step == "look":
+        import first_files
+        return first_files.on_disk(a.out, files)
+    if a.step == "candidates":
+        import first_look
+        pages, gs, n = first_look.candidates(a.out)
+        first_look.rules(a.out)
+        return print(f"{len(gs)} candidates out of {n} stretches: " + ", ".join(map(str, pages)))
+    import effect_moments
+    lst = files[0] if files else str(Path(a.out) / "effects.md")
+    if a.step == "missed":
+        effect_moments.missed(lst, a.out)
+    elif effect_moments.moments(lst, a.out, set(a.only), a.force)[1]:
+        sys.exit(1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["all", "pick", "plan", "fetch", "local", "analyze", "devices", "style", "words",
-                                     "sweep", "inventory", "clip"])
+                                     "sweep", "inventory", "clip", "start", "look", "candidates", "moments", "missed"])
     ap.add_argument("url", nargs="?", help="the channel link (pick / all)")
     ap.add_argument("files", nargs="*", help="video files (local)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--n", type=int, default=6, help="videos to study (3-10; 6 is a good default)")
     ap.add_argument("--kind", choices=["long", "short"], default="long")
+    ap.add_argument("--more", type=int, default=0, metavar="N", help="start: N videos of the channel nobody has looked at yet, added to those of --out")
     ap.add_argument("--seed", help="a video of the channel to always include (the one the user pointed at)")
     ap.add_argument("--limit", type=int, default=120, help="latest videos listed")
     ap.add_argument("--proxies", help="file with one proxy per line (optional)")
@@ -949,9 +984,15 @@ def main():
     ap.add_argument("--jobs", type=int, default=0, help="clip: cuts at once (default: half the CPU threads, 6 at most)")
     ap.add_argument("--inv-fps", type=float, default=10.0, help="inventory: frames a second read (default 10)")
     ap.add_argument("--inv-minutes", type=float, help="inventory: minutes read of a video over 20 min, in windows from start to end (default 10; 0 = all)")
+    ap.add_argument("--subject", default="", help="start: words of the new film's subject: videos about it come first")
+    ap.add_argument("--wait", action="store_true", help="start: stay until the small copies are read and the candidates are drawn")
+    ap.add_argument("--minutes", type=float, default=9, help="start: give the hands back after this time at the latest (the downloads go on)")
+    ap.add_argument("--only", nargs="+", default=[], help="moments: only these effects")
     ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there; "
                     "devices: run the picture model even without a graphics card")
     a = ap.parse_intermixed_args()        # files after an option too, on every Python version
+    if a.step in ("start", "look", "candidates", "moments", "missed"):
+        return first_hour(a)
     if a.step in ("local", "sweep", "clip"):
         a.files = ([a.url] if a.url else []) + a.files
         if not a.files and a.step != "sweep" and not a.list:

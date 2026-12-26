@@ -14,8 +14,7 @@ This skill reverse-engineers a channel's editing style and reuses it on another 
 3. **Produce.** Make a new video on a different subject in that style, with real material of the new subject. Target:
    under 1 hour for about 10 minutes of film, render included when the render machine allows it.
 
-The two times are targets, not measured guarantees. On a laptop, recent films of about 9 minutes took around two
-hours, and a channel with 90 devices took longer than an hour to rebuild. Give the user the real time.
+The two times are targets (last films of 10 minutes: 73 and 77.5 minutes on a laptop; a kit of 40 effects: 67). Give the user the real time.
 
 What is copied is the way of editing, never the channel's footage, logo, name, voice or script. The user brings the
 narration: every cut is timed on its words, so a film needs one.
@@ -54,8 +53,9 @@ before anyone sees the film, and when time is left, the weakest effects get it. 
 | a channel's style, no new content yet | the `pack` job: step 1, then deliver the pack |
 | a new video in a channel's style | the `pack` job if no finished pack exists, then the `film` job: steps 2 to 6 |
 | another video in a style that already has a finished pack | the `film` job only, pointed at that pack |
+| more effects of the channel in a finished pack | no new job: `run.py more`, see [step 1, More effects later](steps/1-pack.md#more-effects-later) |
 | several channels | one pack and one film per channel, each watchable alone |
-| one passage or one effect compared side by side | no job: `compare.py device` and `compare.py diff`, see [comparing](references/comparing.md) |
+| one passage or one effect compared side by side | no job: `compare.py prove`, or `compare.py device` and `diff`, see [comparing](references/comparing.md) |
 
 The film is not **rendered** on a partial pack. When devices are missing, the film repeats the few that exist, and viewers notice
 that before anything else. Its plan, sources, sound and scenes do start early: `run.py start --job both` runs the two halves side by
@@ -77,11 +77,13 @@ python $S/run.py start --dir work/<slug>-film --job film --ref CHANNEL_URL --con
 python $S/run.py status --dir DIR          # what is done, the minutes per step, the next step, its commands
 python $S/run.py check STEP --dir DIR      # one step in detail
 python $S/run.py finish --dir DIR          # prints FINISHED only when every step has its evidence
+python $S/run.py more --dir KIT            # a finished pack: what is in it, what waits; `--effects 10` adds the next ones, at any time
+python $S/lib/priority.py power light      # the user says the computer is slow: at once, also for what already runs; `power normal` / `full` when they have left
 ```
 
 `run.py` checks the files each step must leave behind, because it is easy to believe a step was done when it was
-skipped. Run `status` after each step and do what it names next. Its list is finer than the table below (17 checks per
-job); each step file says which ones it covers. Skip a check only with the user's own words:
+skipped. Run `status` after each step and do what it names next. A pack has 8 checks (`start --job pack --effects 40|all` sets its size: 40 is a setting, not a limit), a film more; each
+step file says which ones it covers. `finish` names everything open in one pass; lines under Information keep nothing open. Skip a check only with the user's own words:
 `run.py waive STEP --dir DIR --user-said "..."`. The checks that prove the result works (`setup`, `done-gate`, `gate`,
 `audit`, `render`, `recordings`, `fidelity`) cannot be skipped.
 
@@ -95,23 +97,18 @@ Read this file and the step you are on. A step sends you to a reference only for
 | Step | What you do | Read now | Must exist before you move on |
 |---|---|---|---|
 | 0 Timetable | with subagents: split the work so that nothing waits, one hour for each half | [steps/0-timetable.md](steps/0-timetable.md) | downloads and builders running side by side |
-| 1 Pack | choose one era, write the channel's DNA (worlds, pace, scenes) and its fingerprint, list every recurring effect, rebuild each as a device with its usage entry, prove each once, render one reel | [steps/1-pack.md](steps/1-pack.md) | `style/DNA.md`, `style/fingerprint.json`; every device in `style/style.json` with `trigger`, `needs` and `not_when`; `style/proof/PROOF.md` and `FINISH.md`; an empty `style/BACKLOG.md`; FINISHED for the pack job |
+| 1 Pack | list the channel's effects with their exact moments, write its DNA (worlds, pace, scenes), rebuild each effect as a device from the shelf or new, prove all of them beside the original, one review, one reel | [steps/1-pack.md](steps/1-pack.md) | `style/DNA.md`, `style/fingerprint.json`; `style/parts/<ID>.json` and a strip beside the original for every effect; the reel; FINISHED for the pack job |
 | 2 Plan | time the narration, split it into scenes built like the channel's, then into shots; choose a device or footage for each from the usage entries | [steps/2-plan.md](steps/2-plan.md) | in `build/`: `voice.wav`, `words.json`, `plan.json`, `timeline.json`, `reference-beats.json` |
 | 3 Source | find the real material of every shot, look at it, cut clean windows | [steps/3-source.md](steps/3-source.md) | every shot's file in `project/assets/`; `build/picks.json`, `ASSETS.md`, `CREDITS.md` |
 | 4 Build | write each shot as its own composition by calling the pack's devices, then book the film | [steps/4-build.md](steps/4-build.md) | `project/build_report.json` with nothing under `blocking` |
 | 5 Check and render | one check on stills, one render, the motion check, the fingerprint and the blind test, one end review, one fix pass | [steps/5-check-and-render.md](steps/5-check-and-render.md) | `out/final.mp4`; every blocker of `out/qa_gate/qa_gate.json` fixed or dismissed; `review/BYEYE.md`, `review/FINISH_BYEYE.md` |
 | 6 Deliver | hand over the film, its credits and an honest report | [steps/6-deliver.md](steps/6-deliver.md) | FINISHED for the film job |
 
-This path builds the film as a **shot book**: every shot is a small HyperFrames composition written by hand and paired
-with one measured moment of the reference. It makes 1920x1080 films only. For a vertical film, use route A (size in its
-EDL) or B (`--size 1080x1920`), and tell the user that the pack's landscape devices must be adapted first. Two other routes exist ([other routes](references/other-routes.md)):
-
-- **Route A, ffmpeg** (`render_edl.py`): use it when the style is only cuts, zooms, grade and captions.
-- **Route B, automatic builder** (`hf_build.py`): use it for a long film that is mostly footage with standard titles
-  and cards, where writing each shot by hand adds nothing.
+This path builds the film as a **shot book**: every shot is a small HyperFrames composition paired with one measured moment of the reference, 1920x1080 only. For a vertical film, a style of only cuts and captions, or a long film that is mostly
+footage with standard titles: [other routes](references/other-routes.md) (`render_edl.py`, `hf_build.py --size 1080x1920`; tell the user that the kit's landscape devices must be adapted first).
 
 **When you have a tool that starts subagents, use it.** You lead: you do the steps in order, hand out the pack's devices and the
-film's shots to builders working side by side, and never wait on a download. For the pack, [Who does what](steps/1-pack.md#who-does-what)
+film's shots to builders working side by side, and never wait on a download. For the pack, [the timetable](steps/0-timetable.md)
 says who starts when, how many, and what each brief holds. "Give it to a fresh reviewer" means an agent that has seen neither the
 build nor your opinion of it. Without subagents, keep the same order, run searches and downloads in the background while you
 build, and review from the images only.
@@ -215,9 +212,9 @@ in brackets are rows of `stills_check.py`, which measures them before the render
 - **R23 Clean light and clean layers** [`picture_check.py`, on every rendered part]: a picture never goes dark right after it arrives; it arrives
   dark already, or stays clear 1.3 s or more and dims over 0.8 s or more. A shot lasts until the next one is fully in, so no older layer shows in
   the fade. Bad news is told by the words, the picture and the sound, never by a lamp that goes out or flickers over the scene. A banner or a channel logo is cropped out of the source, not hidden under a strip that fades before the clip does.
-- **R24 One source, one place** [`shotbook.py book` and `materials_check.py --built` list them]: a clip or a photo is used in one scene of the film. Two moments of one clip
+- **R24 One source, one place** [`shotbook.py book` and `materials_check.py --built` list them]: a clip or a photo is used in one scene of the film. Counted by the address of the video, not by the file name: two files cut from one interview are one source. Two moments of one clip
   back to back in the same scene are fine; the same trading floor in three chapters is not. A wall of documents is made of really different
-  documents, never one copied. Spread the sourced files over the scenes at the plan. The picture of the opening may come back once, at the very end.
+  documents, never one copied. Spread the sourced files over the scenes at the plan. The picture of the opening may come back once, at the very end; a return to a person on purpose, with another moment and another framing, says `"again": "why"` in the plan.
 - **R25 Transitions are camera moves on both sides** [`transitions_find.py` on the reference first, `transitions_pairs.py` before rendering]: the old
   picture is already flying when the new one takes over, with the same move and true motion blur (`motion_blur.py`); never two readable pictures at
   once, no plain dissolve unless the channel uses it, no visible device (torn hole, burn) more than twice a film. A chapter card dims its mark
@@ -234,7 +231,7 @@ in brackets are rows of `stills_check.py`, which measures them before the render
 - **R29 Nothing outside the kit** [`kit_check.py`]: every scene is a device of the kit, plain footage, or a remix of two or three devices that starts from
   their code. No font, colour, card or move that the kit does not have. Text on a new effect is written exactly as the kit writes it: its colour, weight,
   glow and bar, never a new gradient or grey. A fresh reviewer must fail to pick a remix out among real devices. How:
-  "A line no device fits" in `steps/2-plan.md`.
+  "A line no device fits" in `steps/2-plan.md` and [remix](references/remix.md).
 - **R30 Clean pictures** [`asset_check.py`, before the build]: whole cut-outs without a straight crop, a halo or bits of the old background; sharp and large
   enough for the place they fill. A machine, a building or a person cut in a straight line stands on the edge of the frame there, or it is replaced by a
   whole one. A missing part is never painted in or copied on, not even the foot of a chair. A dirty picture is cleaned or replaced, never hidden behind
@@ -278,3 +275,14 @@ The job is finished when `run.py finish` prints FINISHED; paste its checklist in
 (a missing tool, a decision only the user can make), paste `run.py status`, say what is left, and do not call the work
 finished. `finish` lets the computer sleep again; when you stop earlier, run `python $S/lib/awake.py stop --dir DIR` (it ends by
 itself after 6 hours).
+
+**After the second film with the same pack, ask once whether it should grow.** Each finished film is noted in the pack (`style/films.json`). When the
+second one is finished, `finish` and `status` print a block "ASK THE USER NOW" with the numbers: effects built, effects found and still waiting, effects
+made during the films. Ask in the user's own language, in two sentences, and say the effects' names in plain words:
+
+> You have made two videos with this kit, which holds 40 effects; 8 more of this channel are found and waiting, for example the rings round a logo
+> and the wall of flags. Shall I add them, which takes about 25 minutes (my estimate: a first kit of 40 took 67) and leaves everything you have as it is?
+
+About 10 more take 35 minutes, or 45 when some must first be found in other videos of the channel. These are estimates from that one measured kit (8
+builders side by side); alone it takes longer, so say so. Yes: `run.py more --dir KIT --effects 10`. No: `run.py more --dir KIT --no "their words"`, and
+nobody asks again. They can still ask for more at any time, after a no or before the second film.

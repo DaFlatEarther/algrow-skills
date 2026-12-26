@@ -15,6 +15,9 @@ the narration as audio (one file, or one per chapter), and a film job started wi
 `run.py` checks: `setup`, `intake`, `analyse`, `sweep`, `inventory`, `categories` and `spec` (all already satisfied by
 the pack, except `confirm spec` for this film), then `plan`.
 
+**The material starts now, not after the plan.** With subagents, hand out `assets/film_starter/MATERIAL.md` in the first minute: pages, downloads, photos and sounds are fetched from the script and
+`input/FACTS.md` while you plan. You plan with what `mat/pages.md`, `mat/videos.md` and `mat/clips_index.md` already show, and nobody waits for the last file.
+
 ## Actions
 
 **1. Time the words.** The real voice comes before everything: an event placed on an estimated word is wrong by up to a second, and every
@@ -45,7 +48,7 @@ and p90, the share of each shot type, the pace of the first 30 seconds, and how 
 - **World** and length. The lengths and the share of each world follow the `Pace` and `Worlds` sections. If the channel stays
   15 seconds in one dark room, so does the film: a new line adds something to the room, it does not change the room.
 - **Materials** with their seconds: `footage 9, pages 4`. Then `python $S/materials_check.py $STYLE/DNA.md build/SCENES.md` compares the film with
-  the channel and stops on a material the channel does not have (3D above all), too little footage, or too many built places (rule R21).
+  the channel, names what is far from its share and stops on a material the channel does not have (3D above all), too little footage, or too many built places (rule R21).
 - **Recipe**: which storyboarded scene of `DNA.md` it is built like. Two scenes in a row never use the same recipe.
 - **Additions**: what appears on which spoken word, one line each. Times are given as words, never as seconds, so a new
   voice only moves the clock.
@@ -97,16 +100,23 @@ new shot.
  ]}
 ```
 
-- `anchor` is the first words of the line exactly as transcribed; the timeline is cut on them.
+- `anchor` is the first words of the line exactly as transcribed, wrong names included; the timeline is cut on them. `python $S/build_timeline.py --say WORDS.json` prints the transcript as sentences with seconds.
+- `"is": "the joke of the chapter, seen to its end"` only where the picture does not explain itself: reviewers read it. `"again": "why"` when the film returns to a person or a picture on purpose.
 - `real` names what the line is really about, or `false` for a generic line. Step 3 searches with it.
 - `type` decides the search: `footage` and `broll` lines get video candidates in step 3; `graphics`, `cards` and `photo`
   lines do not. A device that holds a clip is `footage`.
 - `reference_device` is an id of `style.json`. Leave it out on plain footage.
 - `"world": "desk"` names the place the shot stands in, the scene of `SCENES.md` it belongs to. Shots in a row with the same name are
   one place: things come and go in it, the ground stays.
+- **The plan fixes the names of the files**: `clip_<id>.mp4`, `page_<id>.png`, `ph_<name>.jpg`, `cut_<name>.png`, `av_<handle>.png` in `project/assets/`. Scenes are written with these names while the files are still on their way.
+- A scene that shows a page names it, with the words to mark: `"page": {"name": "variety_moviepass_price", "mark": ["$9.95 a month"], "head": true}` (`head`: the headline too; a list for several pages). The name is
+  the one in `mat/pages.md`, the words are **copied from `captures/NAME.txt`**, never from memory: `python $S/material.py crops build/plan.json` cuts the pieces of all scenes in one call and gives the box of each mark.
 - **Ids are keys, never positions.** All sourced files hang on them. When you add a shot later, give it a new id
   (`s014b`) and never renumber.
 - A date and the event it introduces belong together: put the event directly after the date, with nothing between.
+
+Every footage shot also gets what the clip search needs, here or in `build/searches.json`: `show` (what a camera sees), 2 or 3 `queries` (the thing itself, then its surroundings or its
+use) and `must` (the name that proves it is the right one). A line about another time: place and years in both ("Milan street, 1930s"). `python $S/source.py clips check build/plan.json` names the shots without them. Anonymous people only when the line speaks of people in general.
 
 **7. Check the mix** on the whole list before timing it, and before any shot is written (changing the plan is free now). `python $S/shotbook.py plan`
 prints black cards, repeated devices, date cards, the share of real pictures and how often the place changes, from `plan.json`; answer its warnings by eye:
@@ -131,6 +141,15 @@ python $S/build_timeline.py build/plan.json --chunks build/chunks.json --out bui
 python $S/mix_audio.py voice build/voice_layout.json --out build/voice.wav
 ```
 
+**Then put the cuts into the voice's pauses, once, before any scene is written:**
+
+```bash
+python $S/shotbook.py plan build/plan.json --style $STYLE/style.json --timeline build/timeline.json --voice build/voice.wav --cuts
+```
+
+A transcript gives a word's start up to 0.7 s wrong, so cuts taken from it fall on the last word. This moves each cut to just before the next word, inside the real pause, and writes `build/done_by.json`:
+the second at which everything in a scene must be complete. Write `arrive` in the plan before it, because an arrival needs room after the last word. Cuts do not move any more after this.
+
 **Design the ending here; it is a shot like any other.** Watch the last 20 s of two or three reference videos and take the
 ending they share: a subscribe word on black or on the last image, credits, an end card, or a last picture that fades.
 Then plan the last shot around the script's last line: the picture says that line, holds after the last word, and the
@@ -145,8 +164,8 @@ reference's closing element comes in on the hold. Rules:
 Use the reference's fade and black too. When nothing is measured, 3.5 s of fade and 1 s of black. Pass the same `--fade` and `--black` to `build_timeline.py` now, and later to
 `shotbook.py`, `mix_audio.py mix` and the finish.
 
-`build_timeline.py` stops on an anchor it cannot find: correct the anchor to the transcribed words. It also reports
-shots that are too short.
+`build_timeline.py` stops on an anchor it cannot find and prints what the transcript says there. It also names shots that are too short, a last card that has nothing to do with the last line, and a kind of picture
+that comes too often.
 
 **9. Check the pairing.** `python $S/run.py check plan --dir .` writes `build/reference-beats.json`: each designed shot
 with the measured device it will be compared with. Read it once. It also guesses devices from words in the lines, and
@@ -160,22 +179,8 @@ Tell the user in a few lines what this film will show and what cannot match, the
 First try the kit again: another device, plain footage of the subject, or two devices one after the other. When none of them carries the
 line, **remix, never draw from nothing** (rule R29). A scene that comes out of your own head is what viewers notice first, however clean it is.
 
-1. **Choose two or three parents** on the sheet of the kit (`python $S/kit_check.py sheet style` writes `style/kit_sheet.jpg`), close to what the line has
-   to do. The first is the main one: ground, light, type, depth. The second is how the thing is shown, the third how it moves. Not three that look alike.
-2. **Open their brief**, and read it before you write any code:
-   ```bash
-   python $S/kit_check.py brief style build/remix/s021 D04 D13 --line "the words of the line"
-   ```
-   It holds their pictures (`parents.jpg`: start, middle, end), their code, the fonts, palette and type of the kit, and what to respect.
-3. **Copy the code of the main parent and change it.** Keep the ground, the light, the type, the depth, the way things enter and the finish.
-   Change only what the line needs: what is shown, how many, in which order. Nothing that the kit does not have: no other font, colour,
-   card shape, shadow or ease. Text on a new effect is written exactly as the kit writes it (colour, weight, glow, bar). Show as many things as the parents do: a remix is usually too empty, not too full.
-4. **Look at its still beside `parents.jpg`.** Would you believe the four pictures come from one video? If you hesitate, name what differs and fix it.
-5. In the shot: `device_source="derived"`, `derived_beat="<the line>"`, `derived_like=["D04", "D13"]` (a scene made with `scenekit.py`: `s.save(like=["D04", "D13"])`). Before the render, somebody who built nothing
-   must fail to pick it out among real devices ([step 5](5-check-and-render.md), section 1c).
-6. Keep it: add it to `style.json` with `"device_source": "derived"` and its usage entry, so that the next film has it.
-
-Remix when a line needs it, not to add variety.
+How, step by step (`kit_check.py sheet`, `kit_check.py brief`, what a remix may change, how it is named and kept): [remix](../references/remix.md). In short: two or three devices of the kit as parents, the main one's code copied and changed only where the line needs it,
+no font, colour, card shape, shadow or ease that the kit does not have, its still beside `parents.jpg`, `device_source="derived"` in the shot. Remix when a line needs it, not to add variety.
 
 ## What good looks like
 

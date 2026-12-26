@@ -804,6 +804,8 @@ def audio_stats(path, cuts, duration):
 # ---------------------------------------------------------------- transcript
 def transcribe(path, model_size, outdir, cuts, duration):
     try:
+        import whisper_card
+        whisper_card.find()
         from faster_whisper import WhisperModel
     except ImportError:
         print("faster-whisper not installed: skipping transcript (pip install faster-whisper)")

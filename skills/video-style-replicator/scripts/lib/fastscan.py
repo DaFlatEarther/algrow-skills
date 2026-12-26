@@ -60,6 +60,8 @@ def grid(path):
 def text_scores(e, text):
     import torch
     m = subject_check._load()
+    if m is None:
+        raise SystemExit("fastscan needs the picture model (torch + transformers, 4 GB of memory free): it was not loaded")
     proc = subject_check._M["p"]
     with torch.no_grad():
         inp = proc(text=[text], padding="max_length", return_tensors="pt")

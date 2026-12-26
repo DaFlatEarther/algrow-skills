@@ -58,7 +58,12 @@ def moment(style, name, base=None):
         ref = json.loads((Path(style) / "proof" / name / "diff.json").read_text(encoding="utf-8"))["reference"]
         a, b = float(ref["from"]), float(ref["to"])
     except (OSError, ValueError, KeyError, TypeError):
-        return None
+        try:                                                 # no score: the clip its part names
+            r = json.loads((Path(style) / "parts" / f"{name}.json").read_text(encoding="utf-8"))["reference"]
+            a = float(r.get("clip_at") or 0)
+            ref, b = dict(path=r["clip"]), a + float(r["end"]) - float(r["start"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
     p = Path(str(ref["path"]).replace("\\", "/"))
     for root in [Path(), *Path(style).resolve().parents[:3], *([Path(base), *Path(base).resolve().parents[:2]] if base else [])]:
         if (root / p).is_file():

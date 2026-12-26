@@ -13,7 +13,8 @@ everything.
    and sound effects included. CC BY and CC BY-SA material must be credited there. Remove local paths; those stay in
    `ASSETS.md`. Material used as short excerpts for commentary is listed as such: whether that use is fair where the
    film is published is the user's decision, so say it once.
-2. **Make the copies**: `python $S/copies.py out/final.mp4` writes a 1080p and a small 720p file and checks length, sound and size (1 to 2 minutes).
+2. **Make the copies**: `python $S/copies.py out/final.mp4` writes a 1080p file and a small one under 10 MB, and checks length, sound and size (1 to 2 minutes).
+   Over 3 minutes of film the small one is an excerpt of 30 seconds: name its best scenes, `--from 157.9-167.5,371.5-383.7` (it moves each piece to the ends of its sentences).
    **Look at the file as the user will receive it**: `out/final.mp4` opens, has the right size, length and sound, and its
    last second is as planned. Listen to it once from start to end. Two sound rules hold for every film:
    - **Voice on top**: at every moment the voice is clearly louder than music and effects together. Check:
@@ -30,7 +31,9 @@ everything.
    If it refuses, do the step it names. Skip a check only with the user's own words.
 4. **Finish `TIMES.md`**: how long each step took, and what was left out for lack of time.
 5. **If you rented a render host, stop it** (`python $S/pod_pipeline.py down --state <slug>`), and confirm it is gone.
-6. **Keep the pack.** Devices derived for this film go into it with their usage entries. If a device turned out not to
+6. **Keep the pack.** `run.py finish` writes the film into the kit (`films.json`) with the effects made for it. They join the kit with
+   `run.py more --dir KIT --effects F2:d07`, after the same proof and review as the others; nobody writes them into `style.json` by hand.
+   After the second film `finish` tells you to ask the user whether they want more effects of the channel. If a device turned out not to
    fit a kind of line or footage, write that in its `not_when`; if you decided against one entirely, add it to
    `blocked_devices` in `style.json` with the reason. The next film then starts from what this one taught.
 

@@ -9,12 +9,17 @@ Five are here, to call as they are or to copy into your own file and change:
     picture_card(book, sid, a, b, "photo.jpg")                                             a photo, or a clip, on a card
     footage(book, sid, a, b, [("clip", .5)])                                               full frame, always moving; two clips = a cut in the middle
 
-Bricks (HTML):  flat(colour)  behind(book, picture or clip)  page(...)  typed(...)  panel(...)  cutout(...)  words_at(...) = the real times of a phrase
+All bricks with their call in one line, and one finished device to copy: BRICKS.md of the pack.
+Times:  in_time(book, sid, a, b, WHAT) = the same texts or markers, all complete before the next picture comes in (the five devices do it by themselves)
+Bricks (HTML):  flat(colour)  dusk(book, picture)  behind(book, picture or clip)  picture(book, picture or clip, part)  shade(k)  page(...)  pen(...)  typed(...)  soft(...)  panel(...)  cutout(...)
+        drawn(part, points, t0, t1) with smooth(points), ring(box), thread(p, q)   words_at(...) = the real times of a phrase   cropped(...) = a file cut to a shape
 Moves (JS, call them in draw(t)):
     aim(el, t, K)            the camera: K = keys(...), it puts a point of the picture on a point of the frame, goes through all its keys in one curve and never stops
     drift(el, t, k)          grows by k a second for ever (a ground slower than what stands before it)
     enter(el, t, on, how)    'rise', 'scale', 'fade', 'none' (default: kit.json "enter"); at on = 0 it is there already when the shot arrives by a two-sided change
-    typing(t), pagefx(t)     the letters of typed(), the focus and the markers of page()
+    typing(t), pagefx(t)     the letters of typed(), the focus and the markers of page() and pen()
+    softly(t), drawing(t)    the words of soft(), the lines of drawn()
+    curve(T, Y, t)           the value at t on one smooth curve through what you measured: seconds T, values Y (Python has the same function)
 All of them accept t < 0: a two-sided change of picture (scripts/lib/transitions.py: meta arrive="whip l") lets the shot run before its cut.
 No vignette, grain or colour fringe in a page: finish_film.py lays them over the whole film.
 """
@@ -38,20 +43,26 @@ else:
 from PIL import Image, ImageFilter, ImageFont  # noqa: E402
 from scenekit import cutclip, find, lit, load_words, melts  # noqa: E402,F401
 from shotbook import Book, card, chars, layer, svgblur, vid  # noqa: E402,F401
+import scene_clock  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 PACK = HERE.parent / "assets"                      # the pack's own files: fonts, textures
 KIT = json.loads((HERE / "kit.json").read_text(encoding="utf-8"))
 C, MARK, CAM = KIT["colours"], KIT["marker"], KIT["camera"]
+# values a kit.json from before may not have yet
+DUSK = {"picture": "", "depth": 5.0, "speck": 60, **KIT.get("dusk", {})}
+SHADE = {"k": .5, "inner": 52, "power": 1.3, "colour": "0,0,0", **KIT.get("shade", {})}
+SOFT = {"step": .16, "come": .42, "blur": 13, "shift": [26, 0], "glow": 0, **KIT.get("soft", {})}
+LINE = {"colour": "", "px": 3.2, "glow": 0, **KIT.get("line", {})}
 
 
 # ------------------------------------------------------------------------------------------------- files, type, time
 def asset(book, name):
-    """a file of the pack, or a path, brought into the project's assets once. -> its name there"""
+    """a file of the pack, of the ready material ("photo/moon_flag.jpg"), or a path, brought into the project's assets once. -> its name there"""
     A = Path(book.pr) / "assets"
-    p = next((q for q in (A / name, PACK / name, Path(name)) if q.is_file()), None)
+    p = next((q for q in (A / name, PACK / name, Path(name), HERE.parent / "material" / name) if q.is_file()), None)
     if not p:
-        sys.exit(f"{name}: not in {A}, not in {PACK}")
+        sys.exit(f"{name}: not in {A}, not in {PACK}, not in {HERE.parent / 'material'}")
     if not (A / p.name).exists():
         A.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, A / p.name)
@@ -91,9 +102,87 @@ def words_at(words, phrase, a, fps=30, after=0.0):
     return [(x, round(W[i + n]["start"] - a / fps, 3)) for n, x in enumerate(phrase.split())]
 
 
+def in_time(book, sid, a, b, what, kind="text"):
+    """texts or markers whose wanted times are those of the voice -> the same, complete 0.5 s before the next picture begins to come in (0.3 s in a shot under 2 s):
+    earlier by .25 s at most, then faster, never too fast to read; where that is not enough it says so in one line. what = [(word, second), ...] for typed(), or
+    [(text or boxes, t0, t1, ...), ...] for page() (kind="marker") and for typed(text, t0, t1). kind="soft": the words of soft(). Use it in every device of your own"""
+    by, _ = scene_clock.done_by(book.pr, sid, a, b, book.fps)
+    return scene_clock.settle(what, by - dict(text=KIT["type"]["fade"], soft=SOFT["come"]).get(kind, 0), "text" if kind == "soft" else kind, name=sid)
+
+
+def paced(text, on=0.0, step=None):
+    """a string -> [(word, second), ...], one word each `step` seconds (kit.json "soft"), for a text that no voice says"""
+    return [(w, round(on + i * (SOFT["step"] if step is None else step), 3)) for i, w in enumerate(re.findall(r"\S+\n?", text))]
+
+
 # ------------------------------------------------------------------------------------------------- grounds
 def flat(col=None):
     return f'<div style="position:absolute;inset:0;background:{col or C["ground"]}"></div>'
+
+
+def dusk(book, src=None, grid=0, part="far", colour=None, depth=None):
+    """a dark ground with a real surface in it: src = a photo of cloth, paper, soil, a worn wall (kit.json "dusk" "picture"), however bright. Only its texture is kept and laid as a trace on the kit's ground
+    colour: depth = how strong (3 to 9 levels of 255). grid = px between thin lines (120 for a curve or a chart), 0 = none. Made once, larger than the frame: drift(get('far'),t) may move it"""
+    from PIL import ImageChops, ImageColor, ImageStat
+    src, depth, col = src or DUSK["picture"], depth or DUSK["depth"], ImageColor.getrgb(colour or C["ground"])[:3]
+    lines = (f'<div style="position:absolute;inset:-60px;background:repeating-linear-gradient(0deg,rgba(255,255,255,.10) 0 2px,transparent 2px {grid}px),repeating-linear-gradient(90deg,rgba(255,255,255,.10) 0 2px,transparent 2px {grid}px)"></div>' if grid else "")
+    if not src:
+        return f'<div data-part="{part}" style="position:absolute;inset:0">{flat(colour)}{lines}</div>'
+    A, n = Path(book.pr) / "assets", asset(book, src)
+    out = f"{Path(n).stem}_dusk{'%02x%02x%02x' % col}_{round(10 * depth)}.jpg"
+    if not (A / out).exists():
+        g = Image.open(A / cropped(book, src, 2040, 1200)).convert("L")
+        d = ImageChops.subtract(g, g.filter(ImageFilter.GaussianBlur(24)), 1, 128)                       # the surface without its light
+        k = depth / max(1, ImageStat.Stat(d).stddev[0])
+        top = DUSK["speck"]
+        Image.merge("RGB", [d.point([max(0, min(255, round(c + max(-2.5 * depth, min(top, (v - 128) * k))))) for v in range(256)]) for c in col]).save(A / out, quality=94)
+    return f'<div data-part="{part}" style="position:absolute;inset:0;background:{colour or C["ground"]}"><img src="assets/{out}" style="position:absolute;left:-60px;top:-60px;width:2040px;height:1200px">{lines}</div>'
+
+
+def shade(k=None, inner=None, colour=None, power=None, part="shade"):
+    """light that falls to the edges, the last layer over a page, a wall or a photo of a channel that lights them so (kit.json "shade"): k = how dark the corner is (a page .3, a photo .55, a dark scene .8),
+    inner = where it begins, in %. Not over full-frame film: the vignette of the film is made by finish_film.py"""
+    k, inner, colour, p = (v if v is not None else SHADE[n] for v, n in ((k, "k"), (inner, "inner"), (colour, "colour"), (power, "power")))
+    stops = ",".join(f"rgba({colour},{k * (i / 10) ** p:.3f}) {inner + (100 - inner) * i / 10:.1f}%" for i in range(11))
+    return f'<div data-part="{part}" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 72% 78% at 50% 50%,{stops})"></div>'
+
+
+def cropped(book, src, w, h, focus=(.5, .5), zoom=1.0, blur=0, light=1.0, grey=False, k=1.0):
+    """a photo cut once to the shape w x h round its point `focus` (0 to 1 from the left and from the top), 1/zoom of the largest cut that fits. -> the name of the file; blur (px), light and grey cost nothing at the render"""
+    A, n = Path(book.pr) / "assets", asset(book, src)
+    tag = "_".join(str(round(v)) for v in (w * k, h * k, 100 * focus[0], 100 * focus[1], 100 * zoom)) + (f"_b{blur}" if blur else "") + (f"_l{round(100 * light)}" if light != 1 else "") + ("_g" if grey else "")
+    out = f"{Path(n).stem}_{tag}.jpg"
+    if not (A / out).exists():
+        im = Image.open(A / n)
+        if im.mode in ("RGBA", "LA", "P") and im.convert("RGBA").getchannel("A").getextrema()[0] < 250:
+            sys.exit(f"{src}: a cut-out is not cropped, use cutout()")
+        im = im.convert("RGB")
+        cw = min(im.width, im.height * w / h) / zoom
+        ch = cw * h / w
+        x, y = min(max(0, focus[0] * im.width - cw / 2), im.width - cw), min(max(0, focus[1] * im.height - ch / 2), im.height - ch)
+        if cw < .55 * w:
+            print(f"LOOK {src}: only {cw:.0f} real px for a width of {w:.0f}, it will be soft")
+        im = im.resize((round(w * k), round(h * k)), Image.LANCZOS, box=(x, y, x + cw, y + ch))
+        im = im.convert("L").convert("RGB") if grey else im
+        im = im.filter(ImageFilter.GaussianBlur(blur * k)) if blur else im
+        (im.point(lambda v: min(255, round(v * light))) if light != 1 else im).save(A / out, quality=93)
+    return out
+
+
+def picture(book, src, part="pic", focus=(.5, .5), zoom=1.0, blur=0, light=1.0, grey=False, dur=0.0, clip_in=0.0, wins=None, style="", start=0.0):
+    """a photo of any shape that fills the frame, with room round it for a push: focus = the point that stays in the frame. A clip: dur = how long it is seen, clip_in = its second, wins = a list that takes its
+    window for meta (windows=wins); a soft or dark clip is behind(). A clip that comes in later has start = the second it is first seen: begun with the shot it runs out and stands still. Move it with drift(get(part),t)"""
+    at = "position:absolute;left:-96px;top:-54px;width:2112px;height:1188px;"
+    if str(src).endswith(".mp4"):
+        if blur or grey or light != 1 or not dur:
+            sys.exit(f"picture({src}): a clip needs dur= and stays as it is; for a soft or dark one use behind()")
+        n = asset(book, src)
+        if wins is not None:
+            wins.append(dict(src=f"assets/{n}", at=round(start, 5), **{"in": clip_in, "out": round(clip_in + dur, 3)}))
+        inner = vid(Path(n).stem, part + "v", start, dur, clip_in, f"{at}object-fit:cover;object-position:{100 * focus[0]:.0f}% {100 * focus[1]:.0f}%", 1, n)
+    else:
+        inner = f'<img src="assets/{cropped(book, src, 2112, 1188, focus, zoom, blur, light, grey)}" style="{at}">'
+    return f'<div data-part="{part}" style="position:absolute;inset:0;{style}">{inner}</div>'
 
 
 def behind(book, src, part="far", blur=None, light=None, start=0.0, dur=None, clip_in=0.0):
@@ -105,7 +194,8 @@ def behind(book, src, part="far", blur=None, light=None, start=0.0, dur=None, cl
     if not (A / out).exists():
         if p.suffix == ".mp4":
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(A / p), "-an", "-vf", f"scale=640:360:force_original_aspect_ratio=increase,crop=640:360,gblur=sigma={b / 3:.2f},"
-                            f"colorchannelmixer=rr={l}:gg={l}:bb={l}", "-c:v", "libx264", "-crf", "14", "-g", "15", "-pix_fmt", "yuv420p", str(A / out)], check=True)
+                            f"colorchannelmixer=rr={l}:gg={l}:bb={l}", "-c:v", "libx264", "-crf", "14", "-g", "15", "-pix_fmt", "yuv420p", str(A / f".{os.getpid()}_{out}")], check=True)
+            os.replace(A / f".{os.getpid()}_{out}", A / out)                                  # whole or not there, a name of its own: two makers at once broke each other's file
         else:
             im = Image.open(A / p).convert("RGB")
             k = 960 / im.width
@@ -170,9 +260,36 @@ def capture(book, file, near=None, tall=2600):
         sys.exit(f"{src.name} is {H} px high: say near=\"a phrase\", no browser shows such a picture sharp")
     if not (A / P["img"]).exists():
         Image.open(src).convert("RGB").crop((0, y0, W, y0 + P["h"])).save(A / P["img"])
-    (A / P["img"]).with_suffix(".json").write_text(json.dumps(dict(file=P["img"], page=d.get("page"), boxes={k: [[a, b, c - a, e - b] for a, b, c, e in v] for k, v in P["boxes"].items()})),
+    (A / P["img"]).with_suffix(".json").write_text(json.dumps(dict(file=P["img"], page=d.get("page"), size=[P["w"], P["h"]], boxes={k: [[a, b, c - a, e - b] for a, b, c, e in v] for k, v in P["boxes"].items()})),
                                                    encoding="utf-8")          # edge_check.py follows the marked words with it
     return P
+
+
+def grounds(L):
+    """grey page (h, w) -> each row's own paper (h, 1) and which rows are a ruled line. A line of text can fill the page: the row of its letter feet is mostly ink and would be taken for a dark bar,
+    a thin grey rule across the picture. So a row that is unlike the rows round it takes their paper"""
+    import numpy as np
+    m, k = np.median(L, axis=1), 20
+    near = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(m, k, mode="edge"), 2 * k + 1), axis=1)
+    odd = np.abs(near - m) > 60
+    return np.where(odd, near, m)[:, None], odd & ((np.abs(L - m[:, None]) < 24).mean(axis=1) > .86)
+
+
+def ghost(book, P, hide=(), colour="#ffffff"):
+    """a page without its paper, for its real words over a dark picture: its own letters in one colour on nothing, its ruled lines and what lies in the boxes `hide` left out -> PNG name"""
+    import numpy as np
+    A, out = Path(book.pr) / "assets", f"{Path(P['img']).stem}_ghost_{colour.strip('#')}.png"
+    if hide or not (A / out).exists():
+        L = np.asarray(Image.open(A / P["img"]).convert("L")).astype(float)
+        g, rule = grounds(L)
+        al = np.clip((np.where(g > 128, (g - L) / np.maximum(g, 1), .38 * (L - g) / np.maximum(255 - g, 1)) - .06) / .8, 0, 1)
+        al[rule] = 0
+        for x0, y0, x1, y1 in hide:
+            al[round(y0):round(y1), round(x0):round(x1)] = 0
+        im = Image.new("RGBA", (L.shape[1], L.shape[0]), colour)
+        im.putalpha(Image.fromarray((al * 255).astype("uint8")))
+        im.save(A / out)
+    return out
 
 
 def page(book, part, P, marks=(), focus=None, zoom=1.0, colour=None, letters=None):
@@ -196,25 +313,40 @@ def page(book, part, P, marks=(), focus=None, zoom=1.0, colour=None, letters=Non
             g = lambda d: f"linear-gradient({d}deg,transparent 0,#000 {f:.1f}px,#000 calc(100% - {f:.1f}px),transparent 100%)"
             o += (f'<div class="pf" data-a="{a}" data-b="{1e6 if b is None else b}" style="position:absolute;left:{x:.1f}px;top:{y:.1f}px;width:{w:.1f}px;height:{h:.1f}px;overflow:hidden;'
                   f'-webkit-mask-image:{g(90)},{g(180)};-webkit-mask-composite:source-in;mask-composite:intersect"><div style="position:absolute;left:{-x:.1f}px;top:{-y:.1f}px">{img(P["img"])}</div></div>')
+    o += pen(book, P, marks, zoom, colour, letters)
+    return f'<div data-part="{part}" style="position:absolute;left:0;top:0;width:{P["w"]}px;height:{P["h"]}px">{o}</div>'
+
+
+def pen(book, P, marks, zoom=1.0, colour=None, letters=None, tip=None, high=None):
+    """the marker alone, for a page you build yourself (lay it into the same box as the page): marks = [(phrase or boxes, t0, t1[, colour]), ...]. Moves with pagefx(t).
+    tip = px on the screen in which the head of the stroke is still pale (kit.json "marker" "tip", 0 = a hard edge); high = height of the bar as a share of the line pitch, a white line stays between two (None = by "pad")"""
+    A, o = Path(book.pr) / "assets", ""
+    tip, high = MARK.get("tip", 0) if tip is None else tip, MARK.get("high") if high is None else high
     for what, t0, t1, *col in marks:
         L, col, lt = P.lines(what), (col or [colour or MARK["colour"]])[0], letters or MARK["letters"]
         px, py = (v / zoom for v in MARK["pad"])
         total, t = sum(x1 - x0 for x0, _, x1, _ in L), t0
+        pitch = min((q[1] - p[1] for p, q in zip(L, L[1:]) if q[1] - p[1] > 5), default=1.25 * (L[0][3] - L[0][1]))
         for n, (x0, y0, x1, y1) in enumerate(L):           # neighbours meet half way at most: no line of the marker eats the letters of the next
             up = y0 - py if not n else max(y0 - py, (L[n - 1][3] + y0) / 2)
             dn = y1 + py if n + 1 == len(L) else min(y1 + py, (y1 + L[n + 1][1]) / 2)
+            if high:
+                up, dn = (y0 + y1 - high * pitch) / 2, (y0 + y1 + high * pitch) / 2
             b = [max(0, round(x0 - px)), max(0, round(up)), min(P["w"], round(x1 + px)), min(P["h"], round(dn))]
             e = t + (t1 - t0) * (x1 - x0) / total
             words = f"{what if isinstance(what, str) else 'marked'}{f' (line {n + 1})' if n else ''}"
-            o += (f'<div class="pm" data-mark="{_h.escape(words, quote=True)}" data-a="{t:.3f}" data-b="{e:.3f}" style="position:absolute;left:{b[0]}px;top:{b[1]}px;width:{b[2] - b[0]}px;height:{b[3] - b[1]}px;'
-                  f'clip-path:inset(0 100% 0 0)"><img src="assets/{lit(P["img"], b, col, lt, A)}" style="position:absolute;inset:0;width:100%;height:100%;display:block"></div>')
+            at = f"position:absolute;left:{b[0]}px;top:{b[1]}px;width:{b[2] - b[0]}px;height:{b[3] - b[1]}px;clip-path:inset(0 100% 0 0)"
+            ink = f'<img src="assets/{lit(P["img"], b, col, lt, A)}" style="position:absolute;inset:0;width:100%;height:100%;display:block">'
+            o += f'<div class="pl" style="{at};opacity:0">{ink}</div>' if tip else ""
+            o += f'<div class="pm" data-mark="{_h.escape(words, quote=True)}" data-a="{t:.3f}" data-b="{e:.3f}"' + (f' data-w="{b[2] - b[0]}" data-e="{tip / zoom:.0f}"' if tip else "") + f' style="{at}">{ink}</div>'
             t = e
-    return f'<div data-part="{part}" style="position:absolute;left:0;top:0;width:{P["w"]}px;height:{P["h"]}px">{o}</div>'
+    return o
 
 
 # ------------------------------------------------------------------------------------------------- words, cards, cut-outs
 def typed(text, on=0.0, end=None, role="body", size=64, colour=None, style=""):
     """text that is uncovered while it is said. text = [(word, second), ...] from words_at(), a word may end with \\n; or one string typed from `on` to `end`.
+    With a list, `end` = the second at which its last letter must be there (words_typed() takes it from the plan).
     By letter or by word and how soft: kit.json "type"."""
     K, toks = KIT["type"], []
     if isinstance(text, str):
@@ -226,13 +358,84 @@ def typed(text, on=0.0, end=None, role="body", size=64, colour=None, style=""):
     else:
         for i, (w, s) in enumerate(text):
             n = max(1, len(w.strip()))
-            room = text[i + 1][1] - s if i + 1 < len(text) else .055 * n
+            room = text[i + 1][1] - s if i + 1 < len(text) else .055 * n if end is None else min(.055 * n, max(scene_clock.LETTER * n, end - s))
             toks.append((w, s, max(0, min(room, .07 * n) / n)))
     out = []
     for w, s, st in toks:
         out.append('<span style="white-space:nowrap">' + "".join(f'<span class="tc" data-on="{s + (i * st if K["by"] == "letter" else 0):.3f}" style="opacity:0">{_h.escape(c)}</span>' for i, c in enumerate(w.strip())) + "</span>"
                    + ("<br>" if w.endswith("\n") else " "))
     return f'<div class="ty" style="font-family:{family(role)};font-size:{size}px;line-height:1.22;color:{colour or C["text"]};{style}">{"".join(out).rstrip()}</div>'
+
+
+def soft(text, on=0.0, step=None, role="title", size=70, weight=500, colour=None, hits=None, by="word", style=""):
+    """words (by="letter": letters) that come out of a blur one after the other. text = in_time(book, sid, a, b, words_at(...) or paced("a string", on), "soft"), or a plain string when time is no matter.
+    A word may end with \\n; hits = {"word": colour}. How long, how soft, from where, glow: kit.json "soft". Moves with softly(t)"""
+    toks, hits = paced(text, on, step) if isinstance(text, str) else text, hits or {}
+    out = []
+    for i, (w, s) in enumerate(toks):
+        word, room = w.strip(), (toks[i + 1][1] - s if i + 1 < len(toks) else .3)
+        col = hits.get(word) or hits.get(word.strip(".,!?:;"))
+        one = lambda c, t: f'<span class="sw" data-on="{t:.3f}" style="display:inline-block;opacity:0">{_h.escape(c)}</span>'
+        inner = one(word, s) if by == "word" else "".join(one(c, s + j * min(.05, max(0, room) / len(word))) for j, c in enumerate(word))
+        out.append(f'<span style="white-space:nowrap{f";color:{col}" if col else ""}">{inner}</span>' + ("<br>" if w.endswith("\n") else " "))
+    glow = f'text-shadow:0 0 {size * .35:.0f}px rgba(255,255,255,{SOFT["glow"]});' if SOFT["glow"] else ""
+    return f'<div class="soft" style="font-family:{family(role)};font-weight:{weight};font-size:{size}px;line-height:1.18;color:{colour or C["text"]};{glow}{style}">{"".join(out).rstrip()}</div>'
+
+
+def curve(T, Y, t):
+    """the value at t on one smooth curve through measured points: seconds T, values Y. No overshoot, no stop on the way; the page has the same curve(T, Y, t)"""
+    n = len(T)
+    if t <= T[0] or t >= T[-1]:
+        return Y[0] if t <= T[0] else Y[-1]
+    h = [q - p for p, q in zip(T, T[1:])]
+    d = [(q - p) / g for p, q, g in zip(Y, Y[1:], h)]
+
+    def m(i):
+        if i in (0, n - 1):
+            return d[min(i, n - 2)]
+        p, q = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+        return 0 if d[i - 1] * d[i] <= 0 else (p + q) / (p / d[i - 1] + q / d[i])
+    i = next(k for k in range(n - 1) if t <= T[k + 1])
+    u = (t - T[i]) / h[i]
+    return (2 * u**3 - 3 * u**2 + 1) * Y[i] + (u**3 - 2 * u**2 + u) * h[i] * m(i) + (3 * u**2 - 2 * u**3) * Y[i + 1] + (u**3 - u**2) * h[i] * m(i + 1)
+
+
+def smooth(points, step=8):
+    """a smooth line exactly through points [(x, y), ...] -> more points, one each `step` px, for drawn(). It never goes above the highest or below the lowest real point between two of them when x only grows (a chart, a
+    timeline); any other way (a road on a map) is as smooth, by its length"""
+    P = [tuple(map(float, p[:2])) for p in points]
+    if len(P) < 3:
+        return P
+    X, Y, L = [p[0] for p in P], [p[1] for p in P], [0.0]
+    for p, q in zip(P, P[1:]):
+        L.append(L[-1] + max(1e-6, math.dist(p, q)))
+    n = max(2, round(L[-1] / step))
+    way = lambda V: sorted({*V, *(V[0] + (V[-1] - V[0]) * i / n for i in range(1, n))})                # the real points are always among them
+    if all(q > p for p, q in zip(X, X[1:])):
+        return [(x, curve(X, Y, x)) for x in way(X)]
+    return [(curve(L, X, v), curve(L, Y, v)) for v in way(L)]
+
+
+def ring(x0, y0, x1, y1, pad=.16, turn=384, start=-28):
+    """points of a pen stroke once round a box (a face, a word), its end a little past its beginning -> for drawn()"""
+    rx, ry = (x1 - x0) * (.5 + pad), (y1 - y0) * (.5 + pad)
+    return [((x0 + x1) / 2 + rx * r * math.cos(g), (y0 + y1) / 2 + ry * r * math.sin(g)) for g, r in ((math.radians(start + turn * i / 120), 1 + .05 * (i / 120 - .5)) for i in range(121))]
+
+
+def thread(p, q, slack=.05):
+    """points of a thread between two pins that hangs a little: slack = how deep, as a share of its length (0 = tight) -> for drawn()"""
+    d = slack * math.hypot(q[0] - p[0], q[1] - p[1])
+    return [(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u + 4 * d * u * (1 - u)) for u in (i / 40 for i in range(41))]
+
+
+def drawn(part, points, t0, t1, colour=None, px=None, glow=None, head=0, w=1920, h=1080):
+    """a line that draws itself from its first point at t0 to its last at t1, one clean stroke (t1 <= t0: it is there). points = smooth(...), ring(...), thread(...) or your own, in px of the layer it lies in.
+    glow = px of light round it, head = px of a dot that runs at its end (0 = none); colour, px, glow: kit.json "line". Moves with drawing(t)"""
+    col, px, glow = colour or LINE["colour"] or C["accent"], px or LINE["px"], LINE["glow"] if glow is None else glow
+    d = "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in points)
+    line = lambda width, more="": f'<path class="dl" data-a="{t0:.3f}" data-b="{t1:.3f}" d="{d}" pathLength="1" stroke-dasharray="1 2" stroke-dashoffset="1" fill="none" stroke="{col}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round" style="visibility:hidden{more}"/>'
+    return (f'<svg data-part="{part}" width="{w}" height="{h}" style="position:absolute;left:0;top:0;overflow:visible">' + (line(px * 2.4, f";filter:blur({glow}px);opacity:.75") if glow else "") + line(px)
+            + (f'<circle class="dh" r="{head / 2}" fill="{col}" style="visibility:hidden"/>' if head else "") + "</svg>")
 
 
 def panel(part, inner, x, y, w, h, bg="#fff", style=""):
@@ -302,7 +505,17 @@ function enter(el,t,on,how,d){how=how||CK.enter;if(on<=0&&typeof TWO_!=='undefin
  el.style.translate=how==='rise'?'0 '+(54*(1-e)).toFixed(1)+'px':'none';el.style.scale=how==='scale'?(.9+.1*e).toFixed(4):'none'}
 function typing(t){root.querySelectorAll('.tc').forEach(c=>{const a=+c.dataset.on;c.style.opacity=CK.fade>0?pct(t,a,a+CK.fade).toFixed(3):t>=a?1:0})}
 function pagefx(t){root.querySelectorAll('.pf').forEach(f=>{const a=+f.dataset.a,b=+f.dataset.b;f.style.opacity=(mid(t,a,a+.3)*(1-mid(t,b,b+.3))).toFixed(3)});
- root.querySelectorAll('.pm').forEach(m=>{m.style.clipPath='inset(0 '+(100-100*pct(t,+m.dataset.a,+m.dataset.b)).toFixed(2)+'%% 0 0)'})}
+ root.querySelectorAll('.pm').forEach(m=>{const u=pct(t,+m.dataset.a,+m.dataset.b);if(!m.dataset.w){m.style.clipPath='inset(0 '+(100-100*u).toFixed(2)+'%% 0 0)';return}
+  const w=+m.dataset.w,q=m.previousElementSibling;m.style.clipPath='inset(0 '+Math.max(0,w-u*w).toFixed(1)+'px 0 0)';q.style.opacity=u>0&&u<1?.38:0;q.style.clipPath='inset(0 '+Math.max(0,w-u*w-m.dataset.e).toFixed(1)+'px 0 0)'})}
+/* soft(): each word out of a blur, from a little to the side */
+function softly(t,d){const S=CK.soft;root.querySelectorAll('.sw').forEach(c=>{const u=pct(t,+c.dataset.on,+c.dataset.on+(d||S.come)),e=1-Math.pow(1-u,2.4);c.style.opacity=e.toFixed(3);c.style.filter=u<1?'blur('+(S.blur*(1-e)).toFixed(2)+'px)':'none';
+ c.style.translate=(S.shift[0]*(1-e)).toFixed(1)+'px '+(S.shift[1]*(1-e)).toFixed(1)+'px'})}
+/* drawn(): a line from its first point to its last, a dot at its head */
+function drawing(t){root.querySelectorAll('.dl').forEach(l=>{const a=+l.dataset.a,b=+l.dataset.b,u=b<=a?1:pct(t,a,b);l.style.visibility=u>0?'visible':'hidden';l.style.strokeDashoffset=(1-u).toFixed(5);
+ const h=l.parentNode.querySelector('.dh');if(h){const p=l.getPointAtLength(l.getTotalLength()*u);h.setAttribute('cx',p.x);h.setAttribute('cy',p.y);h.style.visibility=u>0?'visible':'hidden'}})}
+/* the value at t on one smooth curve through measured points: seconds T, values Y. No overshoot, no stop on the way */
+function curve(T,Y,t){const n=T.length;if(t<=T[0])return Y[0];if(t>=T[n-1])return Y[n-1];const h=i=>T[i+1]-T[i],d=i=>(Y[i+1]-Y[i])/h(i),m=i=>{if(i===0)return d(0);if(i===n-1)return d(n-2);const a=d(i-1),b=d(i);if(a*b<=0)return 0;
+  const p=2*h(i)+h(i-1),q=h(i)+2*h(i-1);return (p+q)/(p/a+q/b)};let i=0;while(t>T[i+1])i++;const u=(t-T[i])/h(i),u2=u*u,u3=u2*u;return (2*u3-3*u2+1)*Y[i]+(u3-2*u2+u)*h(i)*m(i)+(3*u2-2*u3)*Y[i+1]+(u3-u2)*h(i)*m(i+1)}
 """
 
 
@@ -317,7 +530,7 @@ def shot(book, sid, a, b, body, code, ref, device, look, moves, why="on the word
                 faces += f"@font-face{{font-family:{role};src:url(assets/{f});font-weight:100 900}}"
             except OSError:
                 faces += f"@font-face{{font-family:{role};src:url(assets/{f})}}"
-    ck = dict(push=CAM["push"], sway=CAM["sway"], perspective=CAM["perspective"], fade=KIT["type"]["fade"], enter=KIT["enter"])
+    ck = dict(push=CAM["push"], sway=CAM["sway"], perspective=CAM["perspective"], fade=KIT["type"]["fade"], enter=KIT["enter"], soft={k: SOFT[k] for k in ("come", "blur", "shift")})
     return book.shot(sid, a, b, ref=ref[0], at=ref[1], box=ref[2] if len(ref) > 2 else "0,0,1920,1080", device=device, look=look, moves=moves, why=why, meta=meta,
                      body=f"<style>{faces}.ty span{{display:inline-block;white-space:pre}}</style>" + body, code=JS % json.dumps(ck) + code)
 
@@ -327,6 +540,7 @@ def page_marked(book, sid, a, b, file, marks, focus=None, cam=None, ground="#fff
     """When: a sentence of a real page is quoted. Needs: its capture with --find, 2 s. Not when: more than 5 lines. marks, focus: page(); cam: keys(), else the marked lines
     are kept whole in the frame and the camera goes down them as they are read"""
     P = capture(book, file, near=marks[0][0] if isinstance(marks[0][0], str) else None)
+    marks = in_time(book, sid, a, b, marks, "marker")
     L = [(q, m[1] + (m[2] - m[1]) * n / len(P.lines(m[0]))) for m in marks for n, q in enumerate(P.lines(m[0]))]
     x0, x1 = min(q[0] for q, _ in L), max(q[2] for q, _ in L)
     c0, c1 = column(book, P, [q for q, _ in L])
@@ -350,6 +564,9 @@ def page_marked(book, sid, a, b, file, marks, focus=None, cam=None, ground="#fff
 def words_typed(book, sid, a, b, text, size=96, role="title", ground=None, room=1560, ref=("", 0), device="none", **meta):
     """When: the sentence itself is the picture. Needs: its words with their times (words_at). Not when: a real thing could be shown. ground = colour or HTML.
     It begins on an empty ground: let it arrive by a cut, unless its first word is said within .1 s"""
+    by = scene_clock.done_by(book.pr, sid, a, b, book.fps)[0] - KIT["type"]["fade"]
+    if not isinstance(text, str):
+        text = in_time(book, sid, a, b, text)
     plain = text if isinstance(text, str) else " ".join(w for w, _ in text).replace("\n ", "\n")
     longest = max(plain.split("\n"), key=len)
     room = round(min(room, 1760 / grown(book, a, b)))
@@ -357,7 +574,7 @@ def words_typed(book, sid, a, b, text, size=96, role="title", ground=None, room=
         size = int(size * 2.6 * room / width(role, size, longest))
     g = ground if ground and ground.lstrip().startswith("<") else flat(ground)
     body = g + (f'<div data-part="say" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><div style="width:{room}px;text-align:center">'
-                f"{typed(text, .1, role=role, size=size)}</div></div>")
+                f"{typed(text, .1, max(.1 + scene_clock.LETTER * len(text), min(.1 + .045 * len(text), by)) if isinstance(text, str) else by, role=role, size=size)}</div></div>")
     last = (b - a) / book.fps if isinstance(text, str) else text[-1][1] + .06 * len(text[-1][0])
     f = a / book.fps
     meta.setdefault("texts", [dict(text=plain.replace("\n", " "), kind="title", start=round(min(b / book.fps - .1, f + (last + .15 if not isinstance(text, str) else .1 + .045 * len(text) + .15)), 2), end=round(b / book.fps, 2))])

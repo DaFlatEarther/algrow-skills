@@ -18,30 +18,33 @@ the pack. Run the commands from the film's job folder. `S=<skill_dir>/scripts`, 
 start. Shots touch exactly: no gap, no overlap. With several builders, fix this list first and give each builder one
 chapter, one file (`shots/c1.py`, `shots/c2.py`...). Nobody writes in another's file.
 
+**Film while you write.** As soon as the first scene is there, start this in the background, with the look, fade and black of the end and the `--theme` that `book` gets (every filmed piece hangs on that file):
+
+```bash
+python $S/fast_render.py project --out project/renders --watch --total SECONDS --theme $STYLE/pack/theme.css --look $STYLE/look.json --fade 3.5 --black 1.0      # --stop ends it
+```
+
+It films every scene that is there and has its record (`mat/*.md` or `ASSETS.md`), takes a scene again when it changed and has been quiet for a minute, and shares the machine with the stills of the writers: at least half of the browsers stay with the film. A missing file stops only its own scene.
+
+Copy `film.py`, `drafts.py` **and** `go.py` from `<skill_dir>/assets/film_starter/` to `shots/`. They give every scene file the kit, the frames and word times of the plan, plain footage in one line, and:
+
+```bash
+python shots/film.py tables 12            # per writer: build/tables/wN.md (words, material, calls of the devices) and shots/wN.py with a draft of every scene
+python shots/film.py tables 6 a e         # only the parts a to e, while the end is still being planned; then: tables 6 f j 7
+python shots/film.py go w3 [--ok IDS] [--hold IDS] [--fixed IDS]     # makes what changed, its records and stills (look/w3.jpg), names what is late, missing, used twice, empty, gone too soon or a sound without its event
+python shots/film.py review               # blocks of 4 to 6 scenes: ready, with a reviewer, open findings; `review next`: a reviewer takes one; `review 0 200`: the filmed stretch, for motion
+python shots/film.py stop                 # ends the helper of `go`; it ends by itself 15 minutes after the last call
+```
+
+A draft is the call of the planned device with the words, seconds and files that fit best. It is a start: a scene that somebody changed counts as accepted and is filmed (`--hold ID`: not yet); an untouched draft is filmed only after `--ok ID`.
+`go` asks one small helper of the film, which keeps the kit loaded; a newer call of the same writer replaces the older one, nothing is left behind. `python shots/film.py draft w3` writes the untouched
+ones again when more material has come; a changed scene is never touched. The drafts are as good as the plan and the lists: name in the plan the exact words on screen (`"text": "NEW CEO / JUNE 2016"`), and "2 clips: ...; ... on 'word'".
+With several writers, give each one the page `assets/film_starter/WRITER.md` with its blanks filled: about 10 scenes each; 2 or 3 standing reviewers with `REVIEWER.md` take the accepted scenes, 4 to 6 at a time, while the writers are still there. Alone, work through the same page yourself.
+
 **3. Write the shots.** One file per chapter; each call writes `project/compositions/<id>.html` and
 `project/build/shots/<id>.json`:
 
-```python
-# shots/c1.py
-import sys; sys.path[:0] = ["<skill_dir>/scripts", "../<slug>-pack/style/pack/devices"]
-from shotbook import *
-from d07 import tv_frame
-sb = Book("project", fps=30)
-REF = "../<slug>-pack/reap/hd/VIDEO_252.mp4"
-
-# a device from the pack
-tv_frame(sb, "s014", 1245, 1347, "s014", clip_in=0.3, ref=(REF, 4.0, "412,180,1096,720"),
-         line="In March the company announced it on stage.", type="graphics", role="footage",
-         subject="the presenter on stage", texts=[{"text": "March 2019", "kind": "title", "start": 41.9, "end": 44.7}])
-
-# plain footage with the reference's slow push
-sb.shot("s015", 1347, 1428, ref=REF, at=31.0, box="0,0,1920,1080", device="",
-        look="full-frame street footage", moves="push 2 % per second, linear", why="holds while the line is said",
-        meta=dict(line="People queued for hours.", type="broll", role="footage", subject="a long queue outside a shop",
-                  windows=[{"src": "assets/s015.mp4", "in": 0.3, "out": 3.0, "at": 0.0}]),
-        body=layer("cam", "cam", vid("s015", "v", 0, 2.7, 0.3)),
-        code="function draw(t){source(t); move(get('cam'),0,0,1+0.02*t);}")
-```
+The call of a device is in the writer's table; the same without `film.py`, scenes with one world for many seconds (`scenekit.py`) and motion blur: [shots by hand](../references/shots-by-hand.md).
 
 - `draw(t)` is called for every frame with `t` in seconds since the shot started. Everything on screen is computed from
   `t`: no timers, no randomness, no CSS animation. Helpers (`out`, `ein`, `mid`, `move`, `hl`, `reveal`, `vblur`) are
@@ -57,16 +60,11 @@ sb.shot("s015", 1347, 1428, ref=REF, at=31.0, box="0,0,1920,1080", device="",
 - Something that breaks a finish rule on purpose says so in at least 3 words: `designed="..."` on a very short shot,
   `labels=[{"text": "...", "leaves": "..."}]` on a text that goes before the cut.
 
-**Scenes that last.** When `SCENES.md` holds one world for many seconds, write the scene as one composition with `$S/scenekit.py` (its header is the manual): a fixed ground, one
-camera path, and elements that enter on words (`words.json`), so nothing restarts at a line change. One camera move is one curve: through an opening, take the
-recipe of [camera moves](../references/camera-moves.md) (R17). A line that leads the eye is `guide()` (R32), a lit tag on a page is `page(pills=)` (R26). Whatever
-flies keeps out of a clear zone round every text (R33). What leaves during a fast camera move fades out: thrown out at speed as well, it leaves streaks. Many
-copies of one picture go on one canvas, drawn from one loaded file. Blur filters written in SVG
-need `color-interpolation-filters="sRGB"` (R16). The strip behind a text takes its width from the measured text, not from a number (R15). Before a chapter
-card, let the scene run about 2.5 s under the card while it recedes and dims (R18).
-
 **Before each shot, say in one sentence** what the viewer looks at, what moves, and why it moves at that instant. That
 is `look`, `moves` and `why`. When you cannot answer the third, the movement is decoration: remove it.
+
+**Everything complete in time.** A text or a marker that is finished only at the cut is the fault viewers name most. Every device of your own sends its times through `in_time()` of the
+pack's `common.py`. After writing: `python $S/shotbook.py late project IDS`, and write the seconds it gives.
 
 **4. Join the shots.** Most cuts are the plain cut the reference uses. For each cut, check three things on paper:
 
@@ -83,17 +81,8 @@ arriving scene with half a second in front (`cutclip(..., before=.5)`); a senten
 `cut` is the default. An entrance style that returns in more than a quarter of the shots becomes visible: vary it with
 the pack's other entrances.
 
-Motion blur for scenekit scenes is made between the local render of step 5 and `finish_film.py`, which then takes `--renders project/renders_blur` (the rented host
-adds the look by itself, so this join is not for its films):
-
-```bash
-python $S/motion_blur.py . && python $S/motion_blur_check.py project/renders      # look at every line with <<<
-python $S/motion_blur.py join project/renders project/renders_blur
-```
-
-Stopped half way: `python $S/motion_blur.py . --resume` keeps the finished pictures.
-
-**5. Write the sound cues** as you build: `audio/cues.json`, a list of `["file-stem", film_second, duration, volume]`.
+**5. Write the sound cues** as you build, as scene + event, so that a sound moves with its picture: `["pen", "d05 marker 1", "run", 0.22]` in `audio/cues_wX.json`. Before the mix, and again after any cut or text moved:
+`python $S/shotbook.py cues project audio/cues_w*.json --out audio/cues.json`. The file it writes: `audio/cues.json`, a list of `["file-stem", film_second, duration, volume]`.
 Follow `style/sfx_map.json` (which event gets which sound) and use recorded files only. A sound lands on the frame
 where the thing happens. Write moves, hits, paper and pen strokes with their plain names (`whoosh`, `hit`, `paper`, `pen`), a volume that says how big the thing is (0.2 a
 small label, 0.6 the whole picture; a level measured on the channel, in dB under the voice, is `0.5 * 10^((18 - dB) / 10)`) and, for a whoosh, how long the move lasts. Then every one gets its own recording. A sound says

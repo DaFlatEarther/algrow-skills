@@ -19,6 +19,8 @@ builders, one headless browser pool for page captures, and a wall-time cap per f
                                    A page over 16,000 px high is cut round the phrases and says so ("cut"); --top PX: another part.
                                    Many pages: `batch` with {"kind": "capture", "url": ..., "out": "DIR/NAME", "narrow": true, "find": [...]}
     python source_queue.py window  SRC --ss S --t T --out CLIP.mp4 [--vf "crop=..,"]   1920x1080 30 fps cut + scdet + strip
+    python source_queue.py cut     FILM ORDER [ORDER ...] [--record mat/w1.md]          many clips in one call, seconds of work, with their source lines
+                                   and one picture of all: ORDER = "clip_name = FILE START-END [0,.02,.88 | -tr] : what is seen" (all of it: cut -h)
     python source_queue.py sheet   SRC --out SHEET.jpg [--n 24 | --times 10,70,130]     contact sheet (remote seeks for big files)
     python source_queue.py batch   REQUESTS.json --cap 600 --report REPORT.json         a whole film's requests, capped
     python source_queue.py serve | status | stop
@@ -39,7 +41,7 @@ How it works
   - a cache (sqlite + files) in $VSR_QUEUE_CACHE (default ~/.cache/vsr_source_queue), keyed by request / URL: searches
     7 days, item metadata 30 days, files and captures for good;
   - de-duplication: the same request in flight from two builders is done once, both get the answer;
-  - one Chromium with a pool of pages ($VSR_QUEUE_PAGES, default 3) and a hard per-page timeout (Wayback 20 s
+  - one Chromium with a pool of pages ($VSR_QUEUE_PAGES, else 3 to 8 by free memory) and a hard per-page timeout (Wayback 20 s
     without JS, then with JS only when it answered, live 25 s, 45 s of page loads per capture in all (--limit), so a
     dead archive page never holds the others; empty advert slots and cookie bars are closed (--raw: not); screenshots through CDP, so a page
     never hangs on its web fonts; before them it waits for style sheets, fonts, pictures and the words of an embed, 10 s at most, and asks
@@ -52,16 +54,20 @@ How it works
   with ONE deadline (--cap seconds, default 600); what is not done by then is reported as missing, with the reason.
   A request with "out" also gets its file there (a capture: NAME.png, NAME_full.png, NAME.json).
 """
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+if __name__ == "__main__" and sys.argv[1:2] == ["cut"]:                                        # a thin command: the server of this computer does the work
+    import desk
+    if (_code := desk.ask("cut", sys.argv[2:])) is not None:
+        sys.exit(_code)
 import argparse
-import asyncio
 import hashlib
 import json
-import os
 import re
 import shutil
-import sqlite3
 import subprocess
-import sys
 import threading
 import time
 import urllib.error
@@ -69,11 +75,10 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutTimeout
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "lib"))
+asyncio = sqlite3 = None                 # only the server needs them: _server_parts()
 import web_capture  # noqa: E402  (what a page needs before it is photographed; standard library only)
 try:
     import priority  # shared CPU priority helper (below normal, no efficiency-mode throttling)
@@ -83,7 +88,7 @@ except Exception:  # noqa: BLE001
 PORT = int(os.environ.get("VSR_QUEUE_PORT", "8765"))
 CACHE = Path(os.environ.get("VSR_QUEUE_CACHE") or (Path.home() / ".cache" / "vsr_source_queue"))
 VERSION = 4                              # raised when the server's answers change: an older idle server is replaced
-PAGES = int(os.environ.get("VSR_QUEUE_PAGES", "3"))
+PAGES = int(os.environ.get("VSR_QUEUE_PAGES") or 0)                         # 0: 3 to 8, by the memory that is free when the browser starts
 IDLE_EXIT = float(os.environ.get("VSR_QUEUE_IDLE", "3600"))
 API_UA = "vsr-source-queue/1.0 (video research tool; paced, low request rate)"
 WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -109,6 +114,12 @@ CUT_GB, KEEP_GB = 0.6, 3.0               # memory of one 1080p cut; what stays f
 SITE_LANE = (2, 1.0, None)               # any other host (news sites, blogs, mixkit, flickr static)
 TTL = {"search": 7 * 86400, "meta": 30 * 86400, "info": 30 * 86400, "cat": 7 * 86400, "wayback": 30 * 86400,
        "cdx": 7 * 86400, "alts": 7 * 86400}
+
+
+def _server_parts():
+    global asyncio, sqlite3
+    import asyncio
+    import sqlite3
 
 
 class Throttled(Exception):
@@ -155,6 +166,12 @@ def refused(url):
     return bool(REFUSED.search(h))
 
 
+def made_by_ai(*words):
+    """the mark of a generated clip or photo (lib/sources.py), else \"\""""
+    from sources import generated
+    return generated(*words)
+
+
 def canon(req):
     k = {k: v for k, v in req.items() if k not in ("out", "deadline", "client", "sec", "t0", "fresh", "note")}
     return json.dumps(k, sort_keys=True, ensure_ascii=False)
@@ -167,6 +184,7 @@ def sha(s):
 # ------------------------------------------------------------------------------------------------ store
 class Store:
     def __init__(self, root):
+        _server_parts()
         self.root = Path(root)
         (self.root / "files").mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
@@ -226,6 +244,12 @@ def free_gb():
         return psutil.virtual_memory().available / 2 ** 30
     except ImportError:
         return None
+
+
+def pages():
+    """browser pages side by side: $VSR_QUEUE_PAGES, else one per 0.7 GB over the 4 GB that stay free, 3 to 8"""
+    gb = free_gb()
+    return PAGES or (3 if gb is None else max(3, min(8, int((gb - 4) / .7))))
 
 
 def cut_threads():
@@ -334,7 +358,7 @@ WALL = ("verify you are human", "captcha", "access denied", "unusual traffic", "
 
 
 class Browser:
-    """one Chromium, PAGES concurrent pages, run on its own asyncio thread; every page load has a hard timeout"""
+    """one Chromium, some pages side by side, run on its own asyncio thread; every page load has a hard timeout"""
 
     def __init__(self, pages):
         self.pages = pages
@@ -614,6 +638,8 @@ class Engine:
     def http(self, url, deadline, dest=None, max_mb=900, timeout=40, web=False, lane=None, wait_block=True):
         if refused(url):
             raise Failed(f"refused by rule (YouTube / Pexels / Pixabay / Dailymotion): {url}")
+        if re.search(r"(?i)//(cdn\.)?(coverr|mixkit)\.|assets\.mixkit\.|\.(mp4|webm|mov|ogv)(\?|$)", url) and made_by_ai(url):
+            raise Failed(f"refused by rule, a generated clip ({made_by_ai(url)}): {url}")
         ln = self.lane(lane or lane_of(url))
         last = None
         for attempt in range(4):
@@ -708,6 +734,7 @@ class Engine:
         for p in order:
             try:
                 res = getattr(self, "s_" + p)(r["q"], int(r.get("n", 20)), bool(r.get("video")), dl)
+                res = [c for c in res if not made_by_ai(c.get("url"), c.get("page"), c.get("title"), c.get("description"), c.get("author"), c.get("categories"))]
                 return {"provider": p, "fallback_from": prov if p != order[0] else None, "results": res, "errors": errs}
             except (Throttled, Failed) as e:
                 errs.append(f"{p}: {e}")
@@ -718,7 +745,7 @@ class Engine:
         u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
             "action": "query", "format": "json", "generator": "search", "gsrsearch": sr, "gsrnamespace": 6,
             "gsrlimit": min(n, 50), "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 2560,
-            "iiextmetadatafilter": "LicenseShortName|Artist|ImageDescription|DateTimeOriginal"})
+            "iiextmetadatafilter": "LicenseShortName|Artist|ImageDescription|DateTimeOriginal|Categories"})
         d = self.jget(u, dl, lane="commons-search", wait_block=False)
         if "error" in d:
             raise Failed(d["error"].get("code", "error"))
@@ -817,7 +844,7 @@ class Engine:
             u = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
                 "action": "query", "format": "json", "prop": "imageinfo", "titles": "|".join(part),
                 "iiprop": "url|size|mime|extmetadata", "iiurlwidth": w,
-                "iiextmetadatafilter": "LicenseShortName|Artist|ImageDescription|DateTimeOriginal"})
+                "iiextmetadatafilter": "LicenseShortName|Artist|ImageDescription|DateTimeOriginal|Categories"})
             d = self.jget(u, dl)
             norm = {x["to"]: x["from"] for x in d.get("query", {}).get("normalized", [])}
             for p in d.get("query", {}).get("pages", {}).values():
@@ -877,7 +904,7 @@ class Engine:
         if self.browser is None:
             with self.block_lock:
                 if self.browser is None:
-                    self.browser = Browser(PAGES)
+                    self.browser = Browser(pages())
         key = canon({k: v for k, v in r.items() if k in ("url", "when", "full", "scale", "v", "width", "height", "find", "hide", "raw", "top")})
         png, full = self.store.file("cap|" + key, ".png"), self.store.file("capfull|" + key, ".png")
         m = WB.match(url)
@@ -954,7 +981,10 @@ class Engine:
 
         def more(res):
             """what is not in the picture, for the one who uses it"""
-            return {k: res[k] for k in ("not_loaded", "asked_again", "cut", "no_full") if res.get(k)}
+            out = {k: res[k] for k in ("not_loaded", "asked_again", "cut", "no_full") if res.get(k)}
+            if str(res.get("route")).startswith("alt"):              # the same story from another outlet: nobody may take it for the page of the record
+                out["warning"] = f"ANOTHER PAGE, not the one asked for: {res['url']}"
+            return out
 
         for route in order:
             try:
@@ -1013,7 +1043,7 @@ class Engine:
                 break
         if best:
             return {**finish(best, best["path"], best.get("full")), "path": best["path"], "full": best.get("full"), "route": best["route"] + " (unstyled)",
-                    "used_url": best["url"], "title": best.get("title"), "tries": tries, "warning": "unstyled page", **more(best)}
+                    "used_url": best["url"], "title": best.get("title"), "tries": tries, **more(best), "warning": "unstyled page" + (f"; {w}" if (w := more(best).get("warning")) else "")}
         raise Failed("no usable capture: " + "; ".join(f"{t['route']}:{t.get('why')}" for t in tries))
 
     def h_alts(self, r, dl):
@@ -1201,7 +1231,7 @@ def _ii(p):
     g = lambda k: re.sub(r"<[^>]+>", "", str((m.get(k) or {}).get("value", ""))).strip()
     return {"title": p.get("title"), "page": ii.get("descriptionurl"), "url": ii.get("url"), "thumb": ii.get("thumburl"),
             "w": ii.get("width"), "h": ii.get("height"), "mime": ii.get("mime"), "license": g("LicenseShortName"),
-            "author": g("Artist")[:120], "description": g("ImageDescription")[:300], "date": g("DateTimeOriginal")}
+            "author": g("Artist")[:120], "description": g("ImageDescription")[:300], "categories": g("Categories")[:400], "date": g("DateTimeOriginal")}
 
 
 def _norm_wb(u):
@@ -1220,31 +1250,35 @@ def _words(s):
 ENGINE = None
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
+def _handler():
+    from http.server import BaseHTTPRequestHandler
 
-    def _send(self, obj, code=200):
-        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
 
-    def do_GET(self):
-        if self.path.startswith("/status"):
-            self._send(ENGINE.status())
-        elif self.path.startswith("/stop"):
-            self._send({"stopping": True})
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
-        else:
-            self._send({"error": "unknown"}, 404)
+        def _send(self, obj, code=200):
+            b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
 
-    def do_POST(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}")
-        self._send(ENGINE.submit(body.get("req", {}), body.get("deadline")))
+        def do_GET(self):
+            if self.path.startswith("/status"):
+                self._send(ENGINE.status())
+            elif self.path.startswith("/stop"):
+                self._send({"stopping": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+            else:
+                self._send({"error": "unknown"}, 404)
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            self._send(ENGINE.submit(body.get("req", {}), body.get("deadline")))
+    return Handler
 
 
 def serve(_a=None):
@@ -1257,10 +1291,11 @@ def serve(_a=None):
             k = ctypes.windll.kernel32
             k.GetCurrentProcess.restype = ctypes.c_void_p
             k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x20)
+    from http.server import ThreadingHTTPServer
     ENGINE = Engine(CACHE)
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"      # on Windows that would let two servers share the port
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), _handler())
     except OSError as e:
         log(f"port {PORT} is taken, another server runs: {e}")
         return 0
@@ -1470,7 +1505,12 @@ def main(argv=None):
     s.add_argument("--out", required=True); s.add_argument("--vf", default=""); s.add_argument("--remote", action="store_true"); s.add_argument("--no-vet", action="store_true")
     s = sp.add_parser("sheet"); s.add_argument("src"); s.add_argument("--out", required=True); s.add_argument("--n", type=int, default=24); s.add_argument("--times")
     s = sp.add_parser("batch"); s.add_argument("requests"); s.add_argument("--cap", type=float, default=600); s.add_argument("--report"); s.add_argument("--jobs", type=int, default=512)
+    sp.add_parser("cut", add_help=False)                        # lib/cut_orders.py reads its words
     sp.add_parser("serve"); sp.add_parser("status"); sp.add_parser("stop")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["cut"]:                     # done here, not by the web server: the gate in scripts/bin gives every ffmpeg of the machine its place
+        import cut_orders
+        return cut_orders.main(argv[1:])
     a = ap.parse_args(argv)
     if not a.cmd:
         print(__doc__)

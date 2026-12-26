@@ -1,10 +1,8 @@
-# The timetable: one hour for the pack, one hour for the film
+# The timetable: one hour for the kit, one hour for the film
 
 Read this first when you have a tool that starts subagents. It says who does what at which minute; the other step files say how.
 
-**The one idea.** The machine never waits for an agent, and no agent waits for the machine. In a measured run on a laptop
-(35 devices, a film of 4 minutes), more than half of the clock was waiting: jobs one after the other, a new browser for every look, builders
-who stood still while their clip was filming, a film that waited for the whole pack. The work itself fits in the hour.
+**The one idea.** The machine never waits for an agent, and no agent waits for the machine. The work itself fits in the hour; in every measured run more than half of the clock was waiting.
 
 ## Before the clock
 
@@ -15,70 +13,38 @@ python $S/lib/priority.py power full          # nobody is at the computer. `norm
 ```
 
 Every script reads the power switch, also while it runs, so nothing else has to be set. `run.py start` also keeps the job's programs off
-the slow cores of Windows 11, where a program with a low priority takes three times as long. For work in a folder without
-`RUN.json`: `python $S/lib/priority.py watch --dir FOLDER`, in the background. Ask once how much of the computer you may take, then do not ask again.
+the slow cores of Windows 11, where a program with a low priority takes three times as long. For work in a folder without `RUN.json`: `python $S/lib/priority.py watch --dir FOLDER`, in the background. Ask once how much of the computer you may take, then do not ask again.
 
-## The first hour: the pack
+**The hour of the kit** (40 effects, 6 to 8 builders) has [its own page](../references/kit-hour.md). A finished kit serves every later film.
 
-| Minute | The lead | In the background | Agents |
-|---|---|---|---|
-| 0-3 | picks the videos; asks for **all** downloads together (small and sharp copies) | downloads | |
-| 3-12 | reads two whole videos as sheets, start to end: era, worlds, materials; writes the list of devices by eye, with the exact moment of each | sweep, then the inventory | **pictures** and **captures**: one agent each, from the subject and the script (they need no device list) |
-| 8-15 | settles what everything shares: fonts (compared on three lines), colours, textures, the channel's place; `pack sync --data-only`, `pack waves` | | **voice and plan**: times the words, writes `SCENES.md` and `plan.json` on the device list |
-| 12-40 | answers, looks at strips, says close or not | clips filming, several at a time | **builders**: 6 to 8, at most 5 devices each, the main wave first |
-| 25-45 | hands out the second wave as builders come free | | **sound**: effects, music, cues from the plan; **scenes**: two agents write the film's shots on the devices' arguments |
-| 40-55 | one look at everything on sheets, one correction round | `pack reel` from the proof clips | two fresh reviewers |
-| 55-60 | `run.py finish` for the pack | | |
+## The hour of the film
 
-## The second hour: the film
+For 10 minutes of film with a finished kit. **Last timed film (114 scenes, 12 writers): 64 minutes** (the one before: 74). Plan 7, material and scenes 32, filming, motion review, repairs and mix 19, export and look 6.
+**Why not 55:** the hour's downloads were gone at 9, writers waited half of their time for clip cuts and strips, the camera had no browser until 26. The first and the last are repaired; cuts and strips have places of their own now, but on a full machine they still wait. No film has been timed with it yet: the minutes below are the aim.
 
 | Minute | The lead | In the background | Agents |
 |---|---|---|---|
-| 0-15 | `shotbook.py plan` (its line about changes of place first), then the first scene sheets | stills of all scenes in one call | **scenes**: write, look, correct, half of the film each |
-| 15-25 | reads the whole film as one sheet per minute; one list of faults | the mix | the corrections, all at once |
-| 25-35 | the `look` lines of `book`, edge check | **the render** (`fast_render.py --browsers 5`: about 10 minutes for 4 minutes of film) | |
-| 35-50 | looks at the film, one picture a second, and at every join | loudness, voice on top | a fresh reviewer |
-| 50-60 | delivers | only the changed scenes again | the one fix pass |
+| 0-3 | times the words; `python $S/build_timeline.py --say WORDS.json` prints them as sentences with seconds: anchors take that spelling. Reads `DNA.md` and the kit's table | `material.py pages input/FACTS.md`; `clip_index.py start .`; `source.py cutout --batch` waits for photos | **material** from minute 0 (`assets/film_starter/MATERIAL.md`): search, pages, photos and posts; sound and music come from the kit. The clips of the first half of the plan first; 30 downloads of the hour stay for wishes. 80 % is there by 16, all of it by 25 |
+| 3-8 | the plan, first half first (5): scenes, `mark` of the pages, devices, `arrive`; `materials_check.py`; `shotbook.py plan ... --cuts`; then the second half (8) | `python shots/film.py tables 6 a e` for the parts that are final, `tables 6 f j 7` for the rest: tables, drafts, the first `SCENES.md`, in seconds | the first **6 writers** at 6, as soon as their tables are there. |
+| 7-34 | looks at each sheet once; no waiting | `fast_render.py --watch` from 13: it films what writers have handed over (`go wN --done`) or left alone, with two browsers however much the writers order | **12 writers**, all out at 7, about 10 scenes each (`WRITER.md`): they cut their own clips. All scenes accepted by 34 (last film: 39). On a small computer 8 writers |
+| 13-40 | `python shots/film.py review` now and then: blocks, open MUST lines | the mix, from the cues of the scenes that are there | **2 or 3 standing reviewers** (`REVIEWER.md`), out at 13: `film.py review next`, 4 to 6 accepted scenes at a time, without the camera. First block at 19, last at 34; the writers get the lines with their next `go` |
+| 40-45 | `materials_check.py --built`; books, `cues`, mix | the camera films what is left: 15 pictures a second beside the writers, 20 to 26 alone: **1 minute of film takes 75 to 120 seconds**, a whole film from nothing 12 minutes. A writer hands over at about 29, so what lies before that is filmed when it rests | the same reviewers look once at the motion (`film.py review A B`), 60 s at a time, each as soon as it is filmed, not all at the end |
+| 45-55 | the last command (`--final`, `--send`, 1.5 minutes); looks at the film, one picture a second, at every join (6 minutes with the last repair); delivers at 55 | join and copy | |
 
-Scenes are written while the devices are still being polished: they call the devices by their arguments, and one command builds
-everything again at the end. Only the render needs both to be finished.
+**Drafts are a start.** They now call the planned device in 45 of 66 cases of the last film (then: 6, and 11 of 12 files could not be read at all). Almost none stays exactly as drafted: the writer looks at every scene.
+
+**What the reviews found** (24 to 52 MUST a film, one round was enough; 6 more in motion): clips with another take or a logo, cut by the frame, empty, the page's parts and markers, too short, not what the line says. `go` names most of them now; the rest needs eyes.
+The lead's part of it: the last card says what the last line says; a return to a person is marked `"again": "why"`; one kind of picture (a hand with a phone) not in every tenth scene; two writers never get the same seconds of a video.
+
+Scenes are written while the devices are still being polished: they call the devices by their arguments, and one command builds everything again at the end. Only the last join needs both to be finished.
 
 ## How to hand out work
 
-- **The list of moments is checked before anybody builds.** For each device one still of the reference at the second you wrote down. A wrong
-  second costs a builder ten minutes and comes back in the review.
-- **A brief is one page** (`BUILDER.md`, which `pack init` brings, with blanks to fill): the ids, for each the moment `VIDEO@m:ss.s` and its length, the shared file of fonts and colours, what may be
-  written, the commands to look and to film. No history, no essay.
-- **Two waves.** 15 to 20 devices carry the channel (most used, most of the screen time). They are built first and the film leans on them.
-- **Film in batches, in the background**, and work on the next device meanwhile. Never film one clip and watch the clock.
-- **Findings go into files** (`style/parts/<ID>.md`, `NOTES.md`), a message is three lines: which ids are finished, what blocks.
-- **Nobody checks twice.** A device is compared once by its builder, once by a reviewer. The lead looks at sheets, not at every file.
-
-## How to look
-
-A device is right when its **entrance and its exit** are right, and stills do not show those. Put theirs over ours, 10 pictures a
-second, starting a full second **before** the effect begins:
-
-```bash
-python $S/look.py strips --pair ref/1080/VIDEO.mp4@14:44.5 style/proof/D07/ours/clip.mp4@0 --seconds 4 --fps 10 --out look/D07.jpg
-```
-
-Compare in this order: what comes first and what follows, how long each part takes, how big it is, what shows through what, how it leaves.
-Several pairs fit on one sheet. A slow entrance looked at from its middle is taken for a cut; that mistake has cost a whole clip.
-
-## What cost the most time, and what to do instead
-
-| What happened | Do this |
-|---|---|
-| a new browser and a copy of the pack for each look | `look.py`: one browser stays open, 21 stills in 20 seconds |
-| `ffmpeg` started by a script stood still for minutes | always `-nostdin`, and close the input of your own scripts (`</dev/null`) |
-| hour-long videos in the inventory | it reads 10 minutes of each long video by itself; do not raise its limits, and run it before `channel devices` |
-| a download that was cut short, seen an hour later | `source.py yt --check FILE...` right after the downloads; videos over 40 minutes in the ranges of `--ranges`, then `--join` |
-| one page of an archive that did not answer held all captures | 45 seconds a page, then the next |
-| events timed on guessed words | the real voice first; nothing is timed on an estimate |
-| the film waited for the last device | both halves start together |
-| the film's render and the kit's fix pass filled the memory together | during the full render at most 2 clips at a time for the kit |
-| the renderer took 24 seconds for one second of film | `fast_render.py`, several browsers side by side |
+- **A brief is one page** with blanks to fill (`BUILDER.md`, `WRITER.md`, `REVIEWER.md`, `MATERIAL.md`): what may be written, the commands to look and to film. No history, no essay.
+- **Never film one scene and watch the clock**: film in the background, work on the next one meanwhile. No `sleep`, no second start of a command that still runs.
+- **Findings go into files**, a message is three lines: which ids are finished, what blocks. **Nobody writes to "main"**: such a message lands in the user's chat, not with the lead.
+- **Nobody checks twice.** One look by who made it, one by a reviewer. The lead looks at sheets, not at every file.
+- Always `ffmpeg -nostdin`, and close the input of your own scripts (`</dev/null`; never together with a heredoc: in Git Bash that waits for ever).
 
 ## When the clock runs out
 

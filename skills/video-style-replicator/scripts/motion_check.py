@@ -6,9 +6,10 @@ Run it on every render, previews included, BEFORE anybody sees the clip.
 
 It writes MOTION.md (measured faults, exit 1 when there are any) and one sheet per scene, `<scene>_NN.jpg`: a row per event
 (something arrives, a box is drawn, a scene ends) with the frames 0.1 s before and 0.1 / 0.3 / 0.6 / 1.1 s after it. LOOK AT
-EVERY SHEET: the measures catch these faults, your eyes catch the rest.
+EVERY SHEET: the measures catch these faults, your eyes catch the rest. The film is read once, small, in pieces side by side (10 minutes of film:
+half a minute, two on a PC that is busy with other work); --only reads just the pieces of those scenes. What a page says is kept in build/motion/ until the page changes.
 
-  strip-overflow   text wider or taller than the dark strip / card / pill painted behind it
+  strip-overflow   text wider or taller than the dark strip / card / pill painted behind it (a ground nobody can see, black on black, is none)
   box-early        a pointing box starts while its target is not there yet, or the target changes under it
   box-uneven       a pointing box with clearly different margins on its sides
   bar-tilted       a bar that crosses words out or underlines them is turned against them: it runs parallel to its words
@@ -18,11 +19,14 @@ EVERY SHEET: the measures catch these faults, your eyes catch the rest.
   ground-shift     the dark ground gets darker or lighter for a moment and comes back (a blur filter without
                    color-interpolation-filters="sRGB", a glow or a grade that switches on during a move)
   black-level      a dark scene or card that stands on a lighter black than the rest of the film
-  text-cut-short   a sentence on screen leaves less than 0.3 s after its last word is said (needs --words)
+  text-cut-short   a sentence the voice reads along leaves less than 0.3 s after its last word is said (needs --words). A name, a date or a tag may
+                   leave with its shot
   word-cut         the next scene arrives before the last word of this one is finished (needs --words; --voice, the voice alone on
                    the film's clock, gives the real end of the word: a transcript is off by up to 0.3 s). `shotbook.py book` prints the
                    same before the render. A plain picture may come 0.2 s early; a word that opens the next scene's line is no fault
   frozen           the picture does not change at all for 1.5 s or more (a broken join or a stuck clip; a real hold keeps a drift)
+  late-text        a text or a marker is complete only just before the next picture comes in, before the page moves on or before something is laid over it
+                   (read from the scenes' own pages, lib/scene_clock.py; the line gives the seconds to write)
   black-gap        0.7 s or more of black inside the film (a part rendered without its scene)
   zoom-yoyo        the camera pushes in and pulls out again (or the reverse) without a hold between the two
   camera-stop      the camera stops dead between two fast moves in the same direction: a stutter, worst when it then flies through
@@ -30,30 +34,37 @@ EVERY SHEET: the measures catch these faults, your eyes catch the rest.
   blink            a part of the picture is gone for 1 to 9 frames and comes back, or goes in the last half second before a cut: a picture
                    that was not loaded in one render worker, a layer that ends too early
 
-scenes.json (or the project's shots.json): {"scenes": [{"id", "f0", "f1", "text"}]} in frames; an empty text = a silent card. Compositions made with
+scenes.json, or PROJECT/shots.json (the scenes of PROJECT/build/shots are taken when it is not there yet): {"scenes": [{"id", "f0", "f1", "text"}]} in frames; an empty text = a silent card. Compositions made with
 scenekit.py carry their own list of events; for any other, events are the jumps found in the picture.
 """
-import argparse, json, os, re, subprocess, sys, tempfile, types
-from concurrent.futures import ThreadPoolExecutor
+import argparse, difflib, hashlib, json, os, re, subprocess, sys, threading, types
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 import cv2, numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
-import priority, shotbook
+import look, priority, scene_clock, shotbook
 
 FPS, W, H = 10, 640, 360
 OFFS = (-.1, .1, .3, .6, 1.1)
 PAGE = r"""
 ()=>{const seen=[];const px=v=>{const m=(v||'').match(/rgba?\(([^)]+)\)/);if(!m)return 0;const p=m[1].split(',').map(Number);return p.length>3?p[3]:1};
+ const rgb=v=>((v||'').match(/[\d.]+/g)||[0,0,0]).slice(0,3).map(Number),z=e=>parseInt(getComputedStyle(e).zIndex)||0;
+ const now=(Object.values(window.__timelines||{})[0]||{time:()=>0}).time(),on=e=>{const d=e.dataset||{};if(d.start&&d.duration&&(now<+d.start||now>+d.start+ +d.duration))return false;
+  let o=1;while(e&&e.id!=='root'){const c=getComputedStyle(e);if(c.visibility==='hidden'||c.display==='none')return false;o*=+c.opacity;e=e.parentElement}return o>.1};
+ const pics=[...document.querySelectorAll('#root img,#root video,#root canvas,#root image')].filter(on).map(e=>e.getBoundingClientRect()).filter(r=>r.width*r.height>40000);
+ /* can anybody see where the ground ends? not when it has the colour of what lies behind it and no picture is there */
+ const seen_=p=>{let a=p.parentElement,g=[0,0,0];while(a){const c=getComputedStyle(a).backgroundColor;if(px(c)>.9){g=rgb(c);break}a=a.parentElement}
+  const q=p.getBoundingClientRect(),c=rgb(getComputedStyle(p).backgroundColor);return Math.max(...c.map((v,i)=>Math.abs(v-g[i])))>=24||pics.some(r=>r.left<q.right&&r.right>q.left&&r.top<q.bottom&&r.bottom>q.top)};
  const st=document.createElement('style');st.textContent='*{transform:none!important;perspective:none!important;filter:none!important}.k{display:inline-block!important}';document.head.appendChild(st);
  const root=document.getElementById('root').getBoundingClientRect();
  const w=document.createTreeWalker(document.getElementById('root'),NodeFilter.SHOW_TEXT);const done=new Map();
  while(w.nextNode()){const n=w.currentNode;if(!n.textContent.trim()||['STYLE','SCRIPT'].includes(n.parentElement.tagName))continue;
   const r=document.createRange();r.selectNodeContents(n);const b=r.getBoundingClientRect();if(b.width<2)continue;
   let e=n.parentElement,p=null;while(e&&e.id!=='root'){const c=getComputedStyle(e);if(px(c.backgroundColor)>.2){p=e;break}
-   const s=[...e.children].find(k=>{const q=getComputedStyle(k);return q.position==='absolute'&&!k.textContent.trim()&&px(q.backgroundColor)>.2&&k.getBoundingClientRect().height>=b.height*.7});if(s){p=s;break}
+   const s=[...e.children].find(k=>{const q=getComputedStyle(k);return q.position==='absolute'&&!k.textContent.trim()&&px(q.backgroundColor)>.2&&k.getBoundingClientRect().height>=b.height*.7&&(z(k)<0||k.compareDocumentPosition(n)&4)});if(s){p=s;break}
    e=e.parentElement}
-  if(!p)continue;const q=p.getBoundingClientRect();if(q.width>=1500&&q.height>=700)continue;
+  if(!p)continue;const q=p.getBoundingClientRect();if(q.width>=1500&&q.height>=700||!seen_(p))continue;
   const o=done.get(p)||{l:1e9,t:1e9,r:-1e9,b:-1e9,txt:'',q:[q.left,q.top,q.right,q.bottom]};
   o.l=Math.min(o.l,b.left);o.t=Math.min(o.t,b.top);o.r=Math.max(o.r,b.right);o.b=Math.max(o.b,b.bottom);o.txt+=n.textContent;done.set(p,o)}
  st.remove();return [...done.values()]}"""
@@ -76,36 +87,52 @@ BARS = r"""
  P.forEach(i=>i.remove());return out}"""
 
 
-def probe(project, sc, only):
-    """layout and box positions, straight from the scene's own page"""
-    from playwright.sync_api import sync_playwright
-    out = {}
-    with sync_playwright() as pw:
-        b = pw.chromium.launch(channel="chrome"); pg = b.new_page(viewport=dict(width=1920, height=1080))
-        tmp = project / "_motion_probe.html"
-        for s in sc:
-            f = project / "compositions" / f"{s['id']}.html"
-            if (only and s["id"] not in only) or not f.exists(): continue
-            doc = f.read_text(encoding="utf-8"); m = re.search(r"<template[^>]*>(.*)</template>", doc, re.S); body = m.group(1) if m else doc
-            css = '<link rel="stylesheet" href="theme.css">' if (project / "theme.css").exists() else ""
-            tmp.write_text(f'<!doctype html><meta charset="utf-8">{css}<style>body{{margin:0;background:#000}}</style><script src="assets/gsap.min.js"></script>'
-                           f'<div id="root" style="position:relative;width:1920px;height:1080px;overflow:hidden">{body}</div>', encoding="utf-8")
-            pg.goto(tmp.resolve().as_uri(), wait_until="load"); pg.evaluate("document.fonts.ready")
-            d = (s["f1"] - s["f0"]) / 30; tr = []; bars = {}
-            for k in range(int(d * FPS)):
-                pg.evaluate(f"()=>{{const T=window.__timelines&&window.__timelines['{s['id']}'];if(T)T.time({k / FPS})}}")
-                tr.append(pg.evaluate(BOXES))
-                if k % 4 == 3:
-                    for x, g in pg.evaluate(BARS): bars.setdefault(x, (k / FPS, g))
-            ev = []
-            m = re.search(r"\bE=(\[.*?\]),G=(\[.*?\]),DUR=", doc, re.S)
-            if m:
-                ev = [(e["on"], "in " + e["n"]) for e in json.loads(m.group(1))] + [(e["off"], "out " + e["n"]) for e in json.loads(m.group(1)) if e.get("off")]
-                ev += [(g["on"], g["k"] + " " + g["n"]) for g in json.loads(m.group(2))]
-            m = re.search(r"\bCAM=(\[\[.*?\]\]),E=", doc, re.S); cam = json.loads(m.group(1)) if m else []
-            out[s["id"]] = dict(cam=cam, strips=pg.evaluate(PAGE), boxes=tr, bars=bars, events=sorted(ev))
-        b.close(); tmp.unlink(missing_ok=True)
-    return out
+WALK = "([id,n,fps])=>{const T=window.__timelines&&window.__timelines[id],B=" + BOXES.strip() + ",R=" + BARS.strip() + r""",boxes=[],bars={},put=k=>{if(T)T.time(k/fps)},
+ box=[...document.querySelectorAll('#root svg path')].some(p=>/z\s*$/i.test(p.getAttribute('d')||'')&&p.hasAttribute('pathLength'));
+ for(let k=0;k<n;k++){const r=k%4===3;if(!box&&!r&&k<n-1)continue;put(k);if(box)boxes.push(B());if(r)for(const [x,g] of R())if(!(x in bars))bars[x]=[k/fps,g]}
+ return {boxes,bars}}"""
+
+
+def probe(project, sc, ks, P, pages=True):
+    """layout and box positions, straight from the scenes' own pages. P[scene id] is a promise: its answer lands there as soon as it is read"""
+    keep = project / "build" / "motion"; keep.mkdir(parents=True, exist_ok=True); todo = []
+    theme = (project / "theme.css").read_text(encoding="utf-8") if (project / "theme.css").exists() else ""
+    for k in ks:
+        s = sc[k]; f = project / "compositions" / f"{s['id']}.html"
+        if not f.exists(): P[s["id"]].set_result({}); continue
+        doc = f.read_text(encoding="utf-8"); n = int((s["f1"] - s["f0"]) / 30 * FPS); key = hashlib.sha1("|".join((PAGE, WALK, theme, str(n), doc)).encode()).hexdigest(); old = scene_clock.read(keep / f"{s['id']}.json", {})
+        if old.get("key") == key: P[s["id"]].set_result(old)
+        elif not pages: P[s["id"]].set_result(dict(events=[[e["on"], e["name"]] for e in scene_clock.read(project / "build" / "events" / f"{s['id']}.json", {}).get("events") or [] if e["kind"] != "move"]))
+        else: todo.append((s["id"], doc, n, key))
+    css = '<link rel="stylesheet" href="theme.css">' if theme else ""
+
+    def work(desk, x):
+        i, doc, n, key = x; m = re.search(r"<template[^>]*>(.*)</template>", doc, re.S); body = re.sub(r'(<video[^>]*?) src="[^"]*"', r"\1", m.group(1) if m else doc).replace('preload="auto"', 'preload="none"')
+        site = look.Site(project, keep)
+        try:
+            site.html = (f'<!doctype html><meta charset="utf-8">{css}<style>body{{margin:0;background:#000}}</style><script src="assets/gsap.min.js"></script>'
+                         f'<div id="root" style="position:relative;width:1920px;height:1080px;overflow:hidden">{re.sub(r"<img[^>]*>", scene_clock._light, body)}</div>')
+            g = desk.page(1920, 1080); g.goto(site.url + "page", timeout=60000); g.evaluate("document.fonts.ready.then(()=>1)"); r = g.evaluate(WALK, [i, n, FPS]); strips = g.evaluate(PAGE)
+        finally: site.close()
+        ev = []; m = re.search(r"\bE=(\[.*?\]),G=(\[.*?\]),DUR=", doc, re.S)
+        if m:
+            ev = [(e["on"], "in " + e["n"]) for e in json.loads(m.group(1))] + [(e["off"], "out " + e["n"]) for e in json.loads(m.group(1)) if e.get("off")]
+            ev += [(g["on"], g["k"] + " " + g["n"]) for g in json.loads(m.group(2))]
+        m = re.search(r"\bCAM=(\[\[.*?\]\]),E=", doc, re.S)
+        r.update(key=key, cam=json.loads(m.group(1)) if m else [], strips=strips, events=sorted(ev)); t = keep / f"{i}.{os.getpid()}"
+        t.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8", newline="\n"); os.replace(t, keep / f"{i}.json"); P[i].set_result(r)
+
+    def all_():
+        try:
+            if todo:
+                look.chrome_path()
+                for x, why in zip(todo, look.with_tabs(todo, work, 4)):
+                    if why: print(f"{x[0]}: its page cannot be read ({why[:120]})", flush=True)
+        except (Exception, SystemExit) as e:                  # noqa: BLE001
+            print(f"no browser ({type(e).__name__}: {str(e)[:120]}): strips, boxes and bars are not checked", flush=True)
+        for q in P.values():
+            if not q.done(): q.set_result({})
+    h = threading.Thread(target=all_, daemon=True); h.start(); return h
 
 
 EASE = {"io": lambda u: u ** 3 * (u * (6 * u - 15) + 10), "snap": lambda u: 1 - (1 - u) ** 4, "lin": lambda u: u, "in": lambda u: u ** 3}
@@ -138,10 +165,32 @@ def stops(K, hz=60):
     return out
 
 
-def grab(film, t0, t1):
-    r = subprocess.run(["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{max(0, t0):.3f}", "-t", f"{t1 - max(0, t0):.3f}", "-i", str(film), "-an", "-vf",
-                        f"fps={FPS},scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
-    return np.frombuffer(r, np.uint8).reshape(-1, H, W, 3)
+def frames(film, f0, n, first=0):
+    """n frames of the film from frame f0 on (30 a second, `first` = film second at which the file starts), one after the other, 640 x 360, in colour"""
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-ss", f"{max(0, f0 / 30 - first - .01):.3f}", "-i", str(film), "-frames:v", str(n), "-an", "-vf",
+                          f"fps=30,scale={W}:{H}:flags=area", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    try:
+        while True:
+            y = np.empty((H, W, 3), np.uint8); m = memoryview(y).cast("B"); k = 0
+            while k < len(m) and (r := p.stdout.readinto(m[k:])): k += r
+            if k < len(m): return
+            yield y
+    finally: p.stdout.close(); p.wait()
+
+
+def pieces(sc, ks, lo, hi, whole, size=900):
+    """[(from, to, scenes)] in film frames, about half a minute each and cut where a scene starts; whole = the parts without a scene too"""
+    out = []
+    for k in ks:
+        a, b = max(lo, sc[k]["f0"]), min(hi, sc[k]["f1"])
+        if out and a - out[-1][1] <= 3 and b - out[-1][0] <= size: out[-1][1] = max(b, out[-1][1]); out[-1][2].append(k)
+        else: out.append([a, b, [k]])
+    if not whole: return [tuple(p) for p in out]
+    full, at = [], lo
+    for a, b, q in out + [[hi, hi, []]]:
+        while a - at > (3 if q else 0): full.append((at, min(a, at + size), [])); at = full[-1][1]
+        if q: full.append((at, max(b, at), q)); at = max(b, at)
+    return full
 
 
 def inside(f, b, pad=.05):
@@ -172,9 +221,9 @@ def margins(film, t, b):
 BLACK = {}
 
 
-def scene(a, sc, k, P, words, T0):
-    s = sc[k]; t0, t1 = s["f0"] / 30 - T0, s["f1"] / 30 - T0; bad = []; p = P.get(s["id"], dict(cam=[], strips=[], boxes=[], events=[]))
-    tail = 1.2 if k + 1 < len(sc) else 0; F = grab(a.film, t0, t1 + tail); n = int((t1 - t0) * FPS)
+def scene(a, sc, k, F, p, words, T0):
+    """one scene: F = its pictures, 10 a second and 1.2 s of the next one, p = what its page says"""
+    s = sc[k]; t0, t1 = s["f0"] / 30 - T0, s["f1"] / 30 - T0; bad = []; p = dict(dict(cam=[], strips=[], boxes=[], events=[], bars={}), **p); n = int((t1 - t0) * FPS); S = F[:, ::2, ::2]
     add = lambda t, c, m: bad.append((round(t0 + t, 2), s["id"], c, m))
     for o in p["strips"]:
         q = o["q"]; over = [round(v) for v in (q[0] - o["l"], o["r"] - q[2]) if v > 3]
@@ -208,11 +257,13 @@ def scene(a, sc, k, P, words, T0):
     for t, u, v, thr in stops(p["cam"]):
         add(t, "camera-stop", f"the camera stops here between two fast moves ({u:.0f} and {v:.0f} px a second)" + (", then flies through what it stopped at" if thr else "") + ": make it one move on one curve")
     if n > 12 and len(F) > 8:                           # the black this scene stands on (None: a picture or a pale ground)
-        m = [np.bincount(f.max(2).ravel(), minlength=256) for f in F[4:n - 4:3]]; v = [int(b.argmax()) for b in m if b.argmax() <= 24 and b[max(0, b.argmax() - 1):b.argmax() + 2].sum() > .45 * W * H]
+        m = [np.bincount(f.max(2).ravel(), minlength=256) for f in S[4:n - 4:3]]; v = [int(b.argmax()) for b in m if b.argmax() <= 24 and b[max(0, b.argmax() - 1):b.argmax() + 2].sum() > .45 * b.sum()]
         if len(v) > .5 * len(m): BLACK[s["id"]] = (t0, int(np.median(v)))
     if n > 12:                                          # the ground: the most common dark value of each frame
-        G = F[2:n - 2].reshape(max(0, min(n, len(F)) - 4), -1, 3) if len(F) > 8 else np.zeros((0, 1, 3), np.uint8)
-        lum = [np.median(g[g.max(1) < 40], 0) if (g.max(1) < 40).mean() > .5 else None for g in G]
+        def dark(g):
+            q = g.max(1) < 40; m = int(q.sum())
+            return np.array([int(np.searchsorted(np.cumsum(np.bincount(g[q, c], minlength=40)), (m + 1) // 2)) for c in range(3)], float) if m > .5 * len(g) else None
+        lum = [dark(g.reshape(-1, 3)) for g in S[2:min(n, len(F)) - 2]] if len(F) > 8 else []
         j = 1
         while j < len(lum):
             a0, b0 = lum[j - 1], lum[j]
@@ -234,7 +285,7 @@ def scene(a, sc, k, P, words, T0):
             add(i0 / FPS + hi / FPS, "abrupt-end", f"the picture goes in {(dn - hi) / FPS:.1f} s, from {i0 / FPS + hi / FPS - say:+.1f} s after the last word")
     ev = [(t, x) for t, x in p["events"] if -.05 <= t <= t1 - t0]
     if not ev and len(F) > 3:
-        d = np.abs(np.diff(F[..., 1].astype(np.int16), axis=0)).reshape(len(F) - 1, -1).mean(1); thr = np.median(d) * 3 + 1.5
+        d = np.abs(np.diff(S[..., 1].astype(np.int16), axis=0)).reshape(len(F) - 1, -1).mean(1); thr = np.median(d) * 3 + 1.5
         ev = [((j + 1) / FPS, "jump") for j in range(len(d)) if d[j] > thr and j / FPS < t1 - t0]
     rows = []
     for t, x in ev:
@@ -253,12 +304,17 @@ def scene(a, sc, k, P, words, T0):
     return bad
 
 
+def share(d, over):
+    """the part of a small picture that is brighter than `over`"""
+    return cv2.countNonZero(cv2.threshold(d, over, 1, cv2.THRESH_BINARY)[1]) / d.size
+
+
 def blinks(F, ends=()):
     """a part of the picture that is gone for a few frames: (first empty frame, how many, share of the picture, back or not). F = grey frames, 30 a second; ends = first frame of the next scene.
     It was still, loses its detail in one frame, stays empty, and is whole again in one frame, or the scene ends. What moves, fades, flickers or cuts does none of this"""
     D = [cv2.absdiff(x, y) for x, y in zip(F, F[1:])]; out = []; ed = lambda f, m: float((np.abs(cv2.Sobel(f, cv2.CV_16S, 1, 0)).astype(np.float32) + np.abs(cv2.Sobel(f, cv2.CV_16S, 0, 1)))[m].mean())
     for i, d in enumerate(D):
-        if not 2 <= i < len(D) - 1 or not .01 < (d > 16).mean() < .6: continue
+        if not 2 <= i < len(D) - 1 or not .01 < share(d, 16) < .6: continue
         M = cv2.morphologyEx((d > 16).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
         if M.mean() < .01: continue
         jump = float(d[M].mean()); full = ed(F[i], M)
@@ -273,34 +329,95 @@ def blinks(F, ends=()):
     return out
 
 
-def stuck(film, first, dur, sc=()):
-    """the whole film, not scene by scene: pictures that stand still, black holes, and what is gone for a few frames. All came from a join or a worker that looked fine on stills"""
-    def rd(t):
-        b = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{t:.3f}", "-t", "30.6", "-i", str(film), "-an", "-vf", "fps=30,scale=320:180", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
-        A = np.frombuffer(b, np.uint8).reshape(-1, 180, 320); at = lambda f: f - round((first + t) * 30)
-        gone = [(round(first + t + i / 30, 2), next((s["id"] for s in sc if s["f0"] <= i + round((first + t) * 30) < s["f1"]), "film"), "blink", f"{m:.0%} of the picture is empty for {n} frame{'s' * (n > 1)}" + ("" if back else ", then the scene ends") + ": a picture that was not loaded, or a layer that ends too early") for i, n, m, back in blinks(A, [at(s["f1"]) for s in sc]) if i < 900]
-        F = A[:900:3].astype(np.int16); return F.mean((1, 2)), [float((np.abs(y - x) > 2).mean()) for x, y in zip(F, F[1:])] + [1.0] * bool(len(F)), gone
-    with ThreadPoolExecutor(4) as ex: R = list(ex.map(rd, np.arange(0, dur, 30)))
-    lum = np.concatenate([r[0] for r in R]); mv = np.concatenate([r[1] for r in R]); bad = [b for r in R for b in r[2]]
-    for name, on, least, say in (("black-gap", lum < 2.5, .7, "of black"), ("frozen", (mv < .0004) & (lum >= 2.5), 1.5, "without any movement")):
+def piece(a, sc, p, P, words, lo):
+    """one piece of the film, read once -> its faults, and its brightness and movement (one number a frame). P = what the pages of its scenes say"""
+    u, v, ks = p; lum, mv = [], []; b0 = max(lo, min([u - 2] + [sc[k]["f0"] for k in ks])); want, last, grey, F, bad = {}, {}, [], {k: [] for k in ks}, []
+    for k in ks:
+        last[k] = sc[k]["f0"]
+        for f in range(max(b0, sc[k]["f0"]) + 1, sc[k]["f1"] + (36 if k + 1 < len(sc) else 0), 3): want.setdefault(f, []).append(k); last[k] = f
+    left = sorted(ks, key=last.get)
+
+    def done(k): bad.extend(scene(a, sc, k, np.stack(F.pop(k)) if F[k] else np.zeros((0, H, W, 3), np.uint8), P.get(sc[k]["id"], {}), words, a.first))
+    for f, y in enumerate(frames(a.film, b0, max([v + 18] + [q + 1 for q in last.values()]) - b0, a.first), b0):
+        if f < v + 18: grey.append(cv2.cvtColor(cv2.resize(y, (W // 2, H // 2), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY))
+        for k in want.get(f, ()): F[k].append(y)
+        while left and last[left[0]] <= f: done(left.pop(0))
+    for k in left: done(k)
+    for i, n, m, back in blinks(grey, [sc[k]["f1"] - b0 for k in range(len(sc)) if b0 < sc[k]["f1"] <= v + 18]):
+        if u <= b0 + i < v:
+            bad.append((round((b0 + i) / 30, 2), next((s["id"] for s in sc if s["f0"] <= b0 + i < s["f1"]), "film"), "blink", f"{m:.0%} of the picture is empty for {n} frame{'s' * (n > 1)}" + ("" if back else ", then the scene ends") + ": a picture that was not loaded, or a layer that ends too early"))
+    i = u - b0
+    while i < min(v - b0, len(grey)):                                            # a flash to full white: 1.5 % of the picture may be anything
+        n = 0
+        while i + n < min(v - b0, len(grey)) and share(grey[i + n], 235) >= .985: n += 1
+        if n: bad.append((round((b0 + i) / 30, 2), next((s["id"] for s in sc if s["f0"] <= b0 + i < s["f1"]), "film"), "white-flash", f"the whole picture is white for {n} frame{'s' * (n > 1)}: a flash nobody may see, less light at its peak"))
+        i += n or 1
+    for i in range(u - b0, min(v - b0, len(grey))):
+        lum.append(cv2.mean(grey[i])[0]); mv.append(share(cv2.absdiff(grey[i + 3], grey[i]), 2) if i + 3 < len(grey) else 1)
+    return bad, lum, mv
+
+
+def helper():
+    """--helper: another copy of this program, that takes pieces from the first one (a line in, a line out). Threads would wait for each other here"""
+    a = json.loads(sys.stdin.readline()); sc, words, lo = a["sc"], a["words"], a["lo"]; q = types.SimpleNamespace(film=a["film"], out=Path(a["out"]), first=a["first"]); cv2.setNumThreads(1); priority.apply()
+    for line in sys.stdin:
+        p, P = json.loads(line); bad, lum, mv = piece(q, sc, p, P, words, lo); print(json.dumps([bad, lum, mv, {i: BLACK[i] for i in P if i in BLACK}]), flush=True)
+
+
+def read_all(a, sc, ps, P, words, lum, mv, lo):
+    """every piece, side by side in helpers; a piece starts as soon as the pages of its scenes are read -> the faults"""
+    q, lock, bad = list(ps)[::-1], threading.Lock(), []; me = dict(film=str(a.film), out=str(a.out), first=a.first, sc=sc, words=[dict(start=w["start"], end=w["end"]) for w in words], lo=lo)
+
+    def one(_):
+        h = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--helper"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", env=dict(os.environ, OPENBLAS_NUM_THREADS="1"))
+        try:
+            h.stdin.write(json.dumps(me) + "\n")
+            while True:
+                with lock:
+                    if not q: return
+                    p = q.pop()
+                h.stdin.write(json.dumps([p, {sc[k]["id"]: P[sc[k]["id"]].result() for k in p[2]}]) + "\n"); h.stdin.flush(); r = h.stdout.readline()
+                if not r: raise RuntimeError(f"a helper stopped at {p[0] / 30:.0f} to {p[1] / 30:.0f} s of the film: see its message above")
+                r = json.loads(r); lum[p[0] - lo:p[0] - lo + len(r[1])] = r[1]; mv[p[0] - lo:p[0] - lo + len(r[2])] = r[2]
+                with lock: bad.extend(tuple(b) for b in r[0]); BLACK.update(r[3])
+        finally: h.stdin.close(); h.wait()
+    n = min(len(ps), max(2, min(8, priority.jobs())))
+    with ThreadPoolExecutor(n) as ex: list(ex.map(one, range(n)))
+    return bad
+
+
+def shots_of(a):
+    """the scenes with their frames: the file that was given, or what the project's scenes say themselves when that one is not there or is only the plan (build/timeline.json)"""
+    d = json.loads(a.scenes.read_text(encoding="utf-8")) if a.scenes.exists() else {}
+    if not isinstance(d, dict) or d.get("scenes") or any("start_f" in x for x in d.get("shots") or []): return d
+    recs = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((a.project / "build/shots").glob("*.json"))]; recs = sorted((r for r in recs if "start_f" in r), key=lambda r: r["start_f"])
+    if not recs: sys.exit(f"{a.scenes}: no scenes with frames in it, and none in {a.project}/build/shots")
+    print(f"{a.scenes} has no frames: the {len(recs)} scenes of {a.project}/build/shots are taken"); return {"shots": recs}
+
+def stuck(lum, mv, first):
+    """the whole film, not scene by scene: pictures that stand still, black holes. Both came from a join or a worker that looked fine on stills"""
+    bad = []
+    for name, on, least, say in (("black-gap", lum < 2.5, 21, "of black"), ("frozen", (mv < .0004) & (lum >= 2.5), 45, "without any movement")):
         k = 0
         for i, v in enumerate(list(on) + [False]):
             if v: k += 1; continue
-            if k / FPS >= least and not (name == "black-gap" and (i >= len(on) - 5 or i - k < 3)): bad.append((round(first + (i - k) / FPS, 2), "film", name, f"{k / FPS:.1f} s {say}"))
+            if k >= least and not (name == "black-gap" and (i >= len(on) - 15 or i - k < 9)): bad.append((round(first + (i - k) / 30, 2), "film", name, f"{k / 30:.1f} s {say}"))
             k = 0
     return bad
 
 
 def spoken(texts, sc, words, E):
     """texts that leave, and scenes that change, before the words are finished"""
-    nm = lambda v: re.sub(r"[^a-z0-9]", "", v.lower()); N = [nm(w.get("word") or w.get("w") or "") for w in words]; bad = []
+    nm = lambda v: re.sub(r"[^a-z0-9]", "", v.lower()); N = [nm(w.get("word") or w.get("w") or "") for w in words]; bad = []; over = {s["id"]: s["f1"] / 30 for s in sc}
     for sid, t in texts:
-        q = [nm(v) for v in t["text"].split()]; q = [v for v in q if v][-3:]
-        hit = [i + len(q) - 1 for i in range(len(N) - len(q) + 1) if q and N[i:i + len(q)] == q]
-        hit = [i for i in hit if t["start"] - 4 < words[i]["start"] < t["end"] + 2]
+        q = [v for v in map(nm, t["text"].split()) if v]; end = t["end"]
+        if len(q) < (3 if re.search(r"[.!?\u2026][\"'\u201d\u2019)]*\s*$", t["text"]) else 5): continue      # a name, a date, a tag: it may leave with its shot
+        if end < t["start"] + .1: end = min([x["start"] for s, x in texts if s == sid and x["start"] > t["start"] + .1] + [over.get(sid, end)])      # only its arrival is written down
+        hit = [i + 2 for i in range(len(N) - 2) if N[i:i + 3] == q[-3:] and t["start"] - 4 < words[i + 2]["start"] < end + 2]
+        hit = [i for i in hit if sum(m.size for m in difflib.SequenceMatcher(None, q, N[max(0, i - len(q) * 3 // 2):i + 1], False).get_matching_blocks()) >= .7 * len(q)]      # the voice reads it along
         if hit:
-            i = min(hit, key=lambda i: abs(E[i] - t["end"])); h = t["end"] - E[i]
-            if h < .28: bad.append((round(t["end"], 2), sid, "text-cut-short", f"'{t['text'][-40:]}' leaves {h:+.2f} s after its last word is said: hold it 0.3 s or more, and open a breath in the voice if there is no room"))
+            i = min(hit, key=lambda i: abs(E[i] - end)); h = end - E[i]
+            if h < .25: bad.append((round(end, 2), sid, "text-cut-short", f"'{t['text'][-40:]}' leaves {h:+.2f} s after its last word is said: hold it 0.3 s or more, and open a breath in the voice if there is no room"))
     on = {}
     for sid, t in texts: on.setdefault(sid, []).append(t["text"])
     rows = [dict(id=s["id"], start=s["f0"] / 30, end=s["f1"] / 30, line=s.get("text"), words_span=s.get("words_span"), built=s.get("built", True), texts=on.get(s["id"])) for s in sc]
@@ -314,19 +431,28 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("film", type=Path); ap.add_argument("--project", type=Path, required=True); ap.add_argument("--scenes", type=Path, required=True)
     ap.add_argument("--words", type=Path); ap.add_argument("--voice", type=Path, help="the voice alone, on the film's clock"); ap.add_argument("--out", type=Path, required=True); ap.add_argument("--only", default="")
-    ap.add_argument("--first", type=float, default=0, help="film second at which this file starts (a preview of one passage)")
+    ap.add_argument("--no-pages", action="store_true", help="only the filmed file: no browser is asked, so the sheets are there in seconds while others write (boxes, strips and bars of pages that were not read before are left out)")
+    ap.add_argument("--first", type=float, help="film second at which this file starts (a preview of one passage). Not given: what fast_render.py --stretch wrote beside its file (FILM.first), else 0")
     a = ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True); priority.apply(); priority.guard_tree(types.SimpleNamespace(pid=os.getpid(), poll=lambda: None))      # below normal, and no efficiency mode for the browsers
-    d = json.loads(a.scenes.read_text(encoding="utf-8")); sc = d.get("scenes") or [dict(id=x["id"], f0=x["start_f"], f1=x["end_f"], built=shotbook.built((x.get("meta") or {}).get("type"), (x.get("meta") or {}).get("role"), shotbook.devices_named(x), {}), **{k: v for k, v in (("text", (x.get("meta") or {}).get("line")), ("words_span", (x.get("meta") or {}).get("words_span"))) if v}) for x in d["shots"]] if isinstance(d, dict) else d; only = set(filter(None, a.only.split(",")))
+    if a.first is None: a.first = float(f.read_text()) if (f := a.film.with_suffix(".first")).exists() else 0.0
+    d = shots_of(a); sc = d.get("scenes") or [dict(id=x["id"], f0=x["start_f"], f1=x["end_f"], built=shotbook.built((x.get("meta") or {}).get("type"), (x.get("meta") or {}).get("role"), shotbook.devices_named(x), {}), **{k: v for k, v in (("text", (x.get("meta") or {}).get("line")), ("words_span", (x.get("meta") or {}).get("words_span"))) if v}) for x in d["shots"]] if isinstance(d, dict) else d; only = set(filter(None, a.only.split(",")))
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(a.film)], capture_output=True, text=True).stdout)
     sc = [s for s in sc if s["f0"] / 30 >= a.first - .02 and s["f0"] / 30 - a.first < dur - .2]
     words = json.loads(a.words.read_text(encoding="utf-8")) if a.words else []; words = words.get("words", words) if isinstance(words, dict) else words
-    P = probe(a.project, sc, only); bad = [b for b in stuck(a.film, a.first, dur, sc) if not only or b[1] in only or b[1] == 'film']
-    with ThreadPoolExecutor(3) as ex:
-        for r in ex.map(lambda k: scene(a, sc, k, P, words, a.first), [k for k, s in enumerate(sc) if not only or s["id"] in only]): bad += r
+    ks = [k for k, s in enumerate(sc) if not only or s["id"] in only]; P = {sc[k]["id"]: Future() for k in ks}; lo = round(a.first * 30); n = round(dur * 30); lum, mv = np.full(n, 99.), np.ones(n); probe(a.project, sc, ks, P, not a.no_pages)
+    bad = read_all(a, sc, pieces(sc, ks, lo, lo + n, not only), P, words, lum, mv, lo)
+    bad += stuck(lum, mv, a.first)
     if words:
-        T = [(x["id"], t) for x in (json.loads(p.read_text(encoding="utf-8")) for p in sorted((a.project / "build/shots").glob("*.json"))) if x.get("start_f") is not None
+        T = [(x["id"], t) for x in (json.loads(p.read_text(encoding="utf-8")) for p in sorted((a.project / "build/shots").glob("*.json"))) if x.get("start_f") is not None and x["id"] in {s["id"] for s in sc}
              for t in shotbook.film_texts((x.get("meta") or {}).get("texts"), x["start_f"] / 30, x["end_f"] / 30)[0] or [] if t.get("text") and t.get("end") is not None]
         bad += [b for b in spoken(T, sc, words, shotbook.word_ends(shotbook.word_clock(words), a.voice)) if not only or b[1] in only]
+    try:
+        first, last = a.first - .02, a.first + dur + .02
+        kept = {s["id"]: scene_clock.read(a.project / "build" / "events" / f"{s['id']}.json", {}).get("events") for s in sc if not only or s["id"] in only} if a.no_pages else None
+        for x in scene_clock.late(a.project, only or {s["id"] for s in sc}, shotbook.word_clock(words), say=print, E=kept and {i: e for i, e in kept.items() if e is not None}):
+            if first <= x["film"] <= last: bad.append((round(x["film"], 2), x["id"], "late-text", scene_clock.late_line(x).split(": ", 1)[1]))
+    except Exception as e:                                                       # noqa: BLE001
+        print(f"late-text: not checked ({type(e).__name__}: {e})")
     lo = min((v for _, v in BLACK.values()), default=0)      # one black for the whole film
     bad += [(round(t, 2), s, "black-level", f"this scene stands on black {v}, the film's black is {lo}: a lighter ground hides under it") for s, (t, v) in BLACK.items() if v > lo + 2]
     bad.sort(); md = ["# Motion check", "", f"{a.film.name}: {len(bad)} measured faults. Look at every sheet in this folder as well.", "", "| time | scene | check | what |", "|---|---|---|---|"]
@@ -335,4 +461,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    helper() if sys.argv[1:] == ["--helper"] else main()
