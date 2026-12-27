@@ -1328,6 +1328,8 @@ def music_check(video, voice=None, music=None, chapters=None, block=10.0, sfx=No
         if not blocks:
             rows.append(dict(check="music_level", gate="24", source="qa_gate", count=0, blocker=True, hits=[],
                              status="no speech", note="stems: no 10 s block with speech"))
+        elif float(Sm.max()) <= -69:                             # the stem of a film without music is silence
+            rows.append(dict(check="music_level", gate="24", source="qa_gate", count=0, blocker=True, hits=[], status="no music", note="the music stem is silent: a film without music"))
         else:
             med = float(np.median([g for _, g in blocks]))
             loud = [{"t": round(t, 1), "to": round(t + block, 1), "music_minus_voice_db": round(g, 1)}

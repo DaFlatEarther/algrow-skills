@@ -3,7 +3,7 @@
 
     python materials_check.py DNA.md SCENES.md [--built film/scenes]
 
-DNA.md has a section "## Materials", one line per material with its measured share of the time:
+DNA.md has a section "## Materials", one line per material with its measured share of the time (`- 3d: 90 %` = the channel is made in 3D, or its drawn people stand in places built in 3D: only then may the film have any):
     - footage: 40 %        - pages: 20 %        - people: 15 %        - sentence: 10 %        - place: 15 %        - 3d: none
 SCENES.md gives each scene its materials and seconds, in a table cell or on a line of its own: "footage 9, pages 4". Ids as the plan has them: a01, S01, s014 (`### S01 a01 ...` is a01).
 Stops (exit 1) when the plan uses a material the channel does not have, has too little footage or too many built places.

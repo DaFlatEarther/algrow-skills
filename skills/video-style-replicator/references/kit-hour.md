@@ -20,7 +20,7 @@ So everything is arranged for the builders to start early, all together, with no
 - **The list of moments is checked before anybody builds.** For each device one still of the reference at the second you wrote down. A wrong second costs a builder ten minutes and comes back in the review.
 - **A brief is one page** (`BUILDER.md`, which `pack init` brings): the ids, for each the moment `VIDEO@m:ss.s` and its length, the shared file of fonts and colours, what may be written, the commands to look and to film.
 - **The most used first.** 15 to 20 effects carry the channel. Each builder starts with those of its own list, and the film leans on them.
-- **Film in batches, in the background**, and work on the next device meanwhile. Findings go into `style/parts/<ID>.json` and `NOTES.md`.
+- **Film in batches, in the background**, and work on the next device meanwhile: at most two or three `prove` calls at a time, each with several effects: every waiting call holds 300 to 450 MB. (With `VSR_PROOF_DESK=on` one camera serves all builders in the order of their calls and a waiting call costs nothing; `python $S/lib/proof_desk.py status style` shows the line. Still being measured, so it is off by itself.) Findings go into `style/parts/<ID>.json` and `NOTES.md`.
 
 ## How to look
 
@@ -48,4 +48,7 @@ Several pairs fit on one sheet. A slow entrance looked at from its middle is tak
 | every effect was described in five places | one part per effect, `pack merge` writes the pages |
 | the film waited for the last device | both halves start together |
 | the film's render and the kit's fix pass filled the memory together | during the full render at most 2 clips at a time for the kit |
+| eight waiting `prove` calls held 3 GB, the browser had none left, 20 of 40 effects were filmed at minute 45 | few `prove` calls with many effects each, or one camera for the kit (`VSR_PROOF_DESK=on`): nothing new under 6 GB of free memory (8 with the light switch). Close what holds memory when it says it waits |
+| maps as large `<img>` under a 3D transform lost pieces in single pictures of the film | one canvas or WebGL from the start; `prove` names the seconds as `FAULT lost-pieces` |
+| three builders built map views at the same time: 100 s and 1.2 GB each | views early, one at a time |
 | the renderer took 24 seconds for one second of film | `fast_render.py`, several browsers side by side |

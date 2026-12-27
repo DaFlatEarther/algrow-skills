@@ -41,7 +41,7 @@ Writers write with these names before the files exist, and **cut the clips of th
 
 ## SOUND
 **Nothing is searched.** Sounds: the kit's (`{{STYLE}}/sfx_map.json` and its files), then the skill's recordings (`assets/sfx`, their pages in `index.json`). One line per kind of event in `mat/sounds.md`: the name writers put into their cues, file, length, licence. By minute 5.
-Music: 2 or 3 pieces of `{{STYLE}}/music/` for the parts of this film, with their lines of `LICENCES.md` copied into `mat/sounds.md`. Only a kit without that folder: `python $S/mix_audio.py music TRACKS --ref ...`, and put what you find into the kit's folder for the next film.
+Music, unless `python $S/run.py music --dir .` says no (then none is searched) or names the user's own tracks (then those): 2 or 3 pieces of `{{STYLE}}/music/` for the parts of this film, with their lines of `LICENCES.md` copied into `mat/sounds.md`. Only a kit without that folder: `python $S/mix_audio.py music TRACKS --ref ...`, and put what you find into the kit's folder for the next film.
 
 ## Good
 - **The thing itself, in its year and place**; film before photo, a photo is the exception. The right person: read the name on the page or hear it, never guess from a face.

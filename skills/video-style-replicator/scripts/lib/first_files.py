@@ -143,7 +143,7 @@ class Run:
                 return self.say(f"{v} not read: {p.stderr.strip()[-200:]}")
             done = _j(self.look / f"{v}_{int(start)}.json")
         self.say(f"{v} {done['seconds'] / 60:.0f} min read: {done['cuts_per_min']} cuts a minute, half of the shots under {done['shot_median_s']} s, "
-                 f"{done['made_pct']} % made pictures: {self.rel(self.look)}/{v}_{int(start)}a.jpg")
+                 f"{done['made_pct']} % with titles or graphics on them: {self.rel(self.look)}/{v}_{int(start)}a.jpg")
         with self.lock:
             n = len(list(self.look.glob("V*_*.json")))
             if n >= 2 and not self.told:
@@ -262,6 +262,17 @@ def own_way(run, jobs, proxies):
         return [x for x in ex.map(one, jobs) if x]
 
 
+def drawn(run):
+    """a cartoon? Said before the list is written, because a drawn channel gets another kind of kit (lib/drawn_look.py). Other channels hear nothing"""
+    try:
+        import drawn_look
+        words = drawn_look.of_reap(run.out)
+        if words:
+            run.say(words)
+    except Exception as e:                                       # noqa: BLE001 (never in the way of the pictures)
+        run.say(f"not looked at for drawings: {str(e)[:100]}")
+
+
 def sound(run):
     """do its hits belong to the picture? On the two shortest small files that have a sound"""
     import inventory
@@ -323,6 +334,7 @@ def work(a):
     pages, gs, n = run.draw()
     st = _j(out / "start.json")
     _w(out / "start.json", dict(st, small="done", missing=[f"{j[1]} {j[0]}p: {j[5]}" for j in miss]))
+    drawn(run)
     run.say(f"ALL SMALL COPIES READ{f', {len(miss)} missing: ' + miss[0][5] if miss else ''}. WRITE THE LIST NOW: {len(gs)} candidates out of {n} stretches in "
             + ", ".join(run.rel(p) for p in pages) + f" -> {run.rel(out / 'effects.md')}")
     try:
@@ -376,6 +388,7 @@ def on_disk(out, files):
         t.join()
     run.old_files(st["videos"])
     pages, gs, n = run.draw()
+    drawn(run)
     run.say(f"WRITE THE LIST NOW: {len(gs)} candidates out of {n} stretches in {', '.join(run.rel(p) for p in pages)} -> {run.rel(run.out / 'effects.md')}")
     import first_look
     if first_look.fonts(run.out):

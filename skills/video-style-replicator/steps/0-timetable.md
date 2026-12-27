@@ -38,6 +38,8 @@ The lead's part of it: the last card says what the last line says; a return to a
 
 Scenes are written while the devices are still being polished: they call the devices by their arguments, and one command builds everything again at the end. Only the last join needs both to be finished.
 
+**A drawn channel** has no material, no clips and no shared camera: kit and film follow the tables in [drawn animation](../references/drawn-animation.md), 3 and 4. One picture of the hero in one place is looked at before anybody else starts; 4 builders, then 2 or 3 writers, one place each.
+
 ## How to hand out work
 
 - **A brief is one page** with blanks to fill (`BUILDER.md`, `WRITER.md`, `REVIEWER.md`, `MATERIAL.md`): what may be written, the commands to look and to film. No history, no essay.

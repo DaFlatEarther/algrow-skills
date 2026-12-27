@@ -63,6 +63,9 @@ python $S/lib/film_look.py measure style          # -> style/look.json and style
 The film takes that file (`--look`), plain footage gets its corners from it. Builders do not draw again what it lays over everything. Run it **once more when the effects are filmed**: it compares each one with its original and takes off what
 they shade themselves, so that nothing comes twice. Look at the sheet: the right column may not be darker than the left one.
 
+**Drawn?** `channel start` says `THIS CHANNEL LOOKS DRAWN` when most of its pictures are ink on flat colour. Look at `reap/drawn.jpg`. Yes: write `- drawn: NN %` under Materials and take the list, the DNA page, the look file and the builders' page from
+[drawn animation](../references/drawn-animation.md): 24 to 30 entries of nine kinds (look, cast, sets, props, moves, jokes, transitions, camera, sign), `drawn.py init`, `drawn.py demo`, then `compare.py prove`, review, reel and `finish` as below. Drawn parts of a channel of footage: the normal list, `drawn.py demo` for those. It says `DRAWN FIGURES` when the people are drawn but the rest is not flat: look at the places; built in 3D = also `- 3d: NN %` under Materials, then [section 9](../references/drawn-animation.md#9-drawn-people-in-3d-sets) of the same page.
+
 ## 2. The channel on one page (`style/DNA.md`)
 
 Write it while the sheets are open; it decides which effects matter, and every film is planned from it. `python $S/fingerprint.py measure reap/full/*.mp4 --out style/fingerprint.json` gives the numbers, in the background.
@@ -99,6 +102,8 @@ Before anybody builds, the lead alone does this:
    and one for missing material.
 4. **Sound belongs to the kit**, no film searches for it: `style/sfx_map.json` (which event gets which recorded sound) and **`style/music/`: 3 to 5 pieces with a free licence** that fit the channel
    (`python $S/mix_audio.py music TRACKS --ref "reap/sweep/*.mp4"` says FITS, then the ear decides), each with its line in `style/music/LICENCES.md`: file, title, author, address, licence, where it has its pulse.
+   Calm before dramatic: nothing creepy, menacing or pushing unless the channel itself sounds like that. Only licences that allow a monetised video (CC0, CC BY; never NC, ND or "personal use"),
+   and never the channel's own track. Note in `DNA.md` how much of the channel's films has no music at all: the film leaves the same room.
 
 **One agent alone** does the same in this order: list, `kit.json`, then the effects by family, five in one file and one `prove` call for the five while the next five are written. Never one effect at a time.
 
@@ -107,7 +112,8 @@ Before anybody builds, the lead alone does this:
 `run.py` checks: `build`, `film`, `faults`. The builder's page says all of this in short, and `<skill_dir>/assets/pack_starter/BRICKS.md` holds every ready call in one line and one finished effect to copy:
 a builder reads those two pages, `DNA.md` and `kit.json`, then writes. First proof within 5 minutes.
 
-- Prove one or two effects as soon as they are ready: a short call goes before a long one.
+- Prove one or two effects as soon as they are ready. One camera films for everybody, in the order of the calls: order, then go on with the next effect.
+- `FAULT lost-pieces`: a large moving map or page belongs on one canvas or WebGL, not in a big `<img>` under a 3D transform. `WARNING`: the demo is shorter than its moment, make it as long.
 - `FAULT not-measured` means nobody looked for cut texts and crops: do what the line says, then the same `prove` line again. Nothing is filmed again.
 - Pictures no larger than the page needs: two of 3600x4800 slow the filming of that effect several times.
 

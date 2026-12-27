@@ -9,6 +9,8 @@
 **You leave behind** `project/assets/` (one file per use, named after its shot), `build/picks.json`, `ASSETS.md`,
 `CREDITS.md`. `run.py` checks: `sourcing`.
 
+**A drawn channel** has no such step: nothing is searched but facts, music and sounds. `CREDITS.md` names these and the fonts.
+
 ## The short way: whole batches
 
 With subagents, the lead fills `assets/film_starter/MATERIAL.md` and hands it out **before the plan is ready**: who fetches what, when to hand over, when to stop. Alone, use the same commands in the same order. They work from
@@ -118,7 +120,7 @@ blur. Record what you tried.
   archive style.
 - [real assets](../references/real-assets.md): brand logos, official media, posts and their rules.
 - [youtube access](../references/youtube-access.md): the connection is blocked, or you plan a film over 20 minutes.
-- [3d](../references/3d.md): the style needs 3D models of vehicles, ships or objects.
+- [3d](../references/3d.md): the channel is made in 3D: things opened up and running ("how it works", kit ready in `assets/threejs/explainer/`), or models of vehicles, ships and objects.
 - [3d documentary](../references/3d-documentary.md): the channel tells events with small 3D scenes (figures, streets, rooms,
   opened buildings). The engine is ready in `assets/threejs/`.
 

@@ -376,7 +376,7 @@ def fonts(reap, most=24):
     with ThreadPoolExecutor(2) as ex:
         tiles = [t for t in ex.map(cut, pick[:most]) if t is not None]
     if tiles:
-        write(reap / "fonts.jpg", grid(tiles, 3, "the letters of the channel, close: how many fonts are there, and which job has each"), 92)
+        write(reap / "fonts.jpg", grid(tiles, 3, "the letters of the channel, close: how many fonts are there, and which job has each (a crop without letters is a window or a pattern: leave it)"), 92)
     return len(tiles)
 
 

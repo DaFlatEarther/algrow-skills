@@ -72,6 +72,8 @@ if __name__ == "__main__" and _sys.argv[1:2] == ["music"]:           # answered 
     for _s in (_sys.stdout, _sys.stderr):
         _s.reconfigure(encoding="utf-8", errors="replace")
     _sys.exit(music_fit.cli(_sys.argv[2:]))
+import clock as job_clock
+import music_answer
 import recorded_audio
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
@@ -512,6 +514,8 @@ def cmd_mix(a):
     t0 = time.time()
     say = lambda x: print(f"[{time.time() - t0:5.1f} s] {x}", flush=True)
     sources=heard_only(recorded_audio.load(a.audio_sources), a)
+    for x in music_answer.at_the_mix(sources, job_clock.job([a.out])):      # what the finish would refuse is said before the work
+        print("STOP AT THE FINISH: " + x, flush=True)
     used=[("voice",a.voice)]
     vo = load(a.voice, wide=False)
     total = total_of(a, len(vo) / SR)
@@ -600,7 +604,7 @@ def cmd_mix(a):
             up = np.clip((np.arange(k, n) - k - 0.05 * SR) / (0.9 * SR), 0, 1)
             music[k:] *= (10 ** (a.end_lift * (1 - np.cos(np.pi * up)) / 2 / 20))[:, None]
         del said
-    say(f"2/5 {len(specs)} music track{'s' * (len(specs) != 1)} levelled and set under the voice")
+    say(f"2/5 {len(specs)} music track{'s' * (len(specs) != 1)} levelled and set under the voice" if specs else "2/5 no music in this film")
     # ---- effects: each hit's loudest 400 ms set relative to the voice
     fx = np.zeros(n, np.float32)
     placed, missing = 0, set()

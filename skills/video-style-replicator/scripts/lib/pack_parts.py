@@ -353,8 +353,26 @@ def new_part(i, name, what, priority, ref, more=(), box=None, full_frame=""):
                 trigger="", needs=dict(footage="", text="", data="", min_s=None), not_when="", call="", look="", sound="", assets=[], differs="")
 
 
+def list_changed(style, reap):
+    """the list was corrected after the parts were made -> ([ids whose seconds are other ones now], [ids that are no longer listed]).
+    Only parts nobody has worked on: what a builder wrote is never touched, and its own `moment` counts"""
+    now = {d["id"]: moment(d["reference"]) for d in read_list(list_file(reap))[0]} if reap and list_file(reap).exists() else {}
+    other, gone = [], []
+    for f in sorted((Path(style) / "parts").glob("*.json")) if now else []:
+        p = jload(f)
+        if not (ID.fullmatch(f.stem) and isinstance(p, dict)) or any(p.get(k) for k in ("trigger", "call", "look")) or page(style, p).is_file():
+            continue
+        if f.stem not in now:
+            gone.append(f.stem)
+        elif p.get("listed") and now[f.stem] != p["listed"]:        # a kit made before this was written down: nobody can tell
+            other.append(f.stem)
+    return other, gone
+
+
 def init(a):
-    """a kit from the list alone: nothing here needs a sweep, an inventory or a report. Run again after a new line in the list: it only adds"""
+    """a kit from the list alone: nothing here needs a sweep, an inventory or a report. Run again after a change in the list: new lines are added, corrected seconds
+    go into the parts nobody has worked on, and the empty parts of lines that are gone go to parts/out"""
+    import drawn_mode
     import style_pack as SP
     reap, out = Path(a.reap), Path(a.out)
     listed, bad = read_list(list_file(reap))
@@ -375,9 +393,13 @@ def init(a):
     added, found = [], jload(reap / "moments.json") or {}            # `channel moments`: the exact seconds, a proposal for the box
     found = {i: {k: v for k, v in (q if isinstance(q, dict) else {}).items() if k in ("moment", "box", "full_frame") and v} for i, q in found.items()}
     at = {i: q["clip_at"] for i, q in (jload(reap / "moments.json") or {}).items() if isinstance(q, dict) and isinstance(q.get("clip_at"), (int, float))}
+    other, gone = list_changed(out, reap)
+    for i in gone:
+        (out / "parts" / "out").mkdir(exist_ok=True)
+        (out / "parts" / f"{i}.json").replace(out / "parts" / "out" / f"{i}.json")
     for d in listed:
         f = out / "parts" / f"{d['id']}.json"
-        if f.exists():
+        if f.exists() and d["id"] not in other:
             part = jload(f)                                          # what its builder wrote stays; an empty place is filled
             if part and part.get("reference") and found.get(d["id"]) and not part.get("box") and not part.get("full_frame"):
                 part.update(found[d["id"]])
@@ -386,21 +408,27 @@ def init(a):
             continue
         r = dict(d["reference"], clip=f"reap/hd/{d['id']}.mp4", clip_at=at.get(d["id"], 1.0))
         part = new_part(d["id"], d["name"], d["what"], d["priority"], r, d["more"])
-        part.update(found.get(d["id"], {}))
+        part.update(found.get(d["id"], {}), listed=moment(d["reference"]))
         part["reference"] = exact(part, at)
         put(f, dump(part))
-        added.append(d["id"])
+        if d["id"] not in other:
+            added.append(d["id"])
     if not (out / "camera.json").exists():
         put(out / "camera.json", dump(SP.camera_stub(reap, merged)))
     if not (out / "sfx_map.json").exists():
         put(out / "sfx_map.json", dump(dict(events={}, music_bed=dict(kind="TODO: what kind of track, its pulse, how loud under the voice (analyze.py sound)"))))
     put(out / "style.json", dump(st))
-    SP.starter(out, st, reap)
+    drawn = drawn_mode.of(out, reap) == "drawn"
+    SP.starter(out, st, reap, drawn)
+    if drawn:
+        drawn_mode.starter(out, reap)
     if not (out / "pack" / "theme.css").exists():
         SP.write_theme(out, st)
     s = merge(out, reap)
-    print(f"kit -> {out}: {len(listed)} effects in the list, {len(added)} new parts ({', '.join(added[:12])}{' ...' if len(added) > 12 else ''}). "
-          f"Next: correct pack/devices/kit.json, then each builder writes parts/<ID>.json and its page. {len(s['open'])} still to build.")
+    print(f"kit -> {out}: {len(listed)} effects in the list, {len(added)} new parts{' (' + ', '.join(added[:12]) + (' ...' if len(added) > 12 else '') + ')' if added else ''}. "
+          + (f"New seconds from the list: {', '.join(other)}. " if other else "") + (f"No longer in the list, moved to parts/out: {', '.join(gone)}. " if gone else "")
+          + (f"Next: measure toon/look.json (line, colours, `\"hero\"`), draw L01 and the hero first and look at that picture, then each builder draws toon/shots/<name>.js and writes parts/<ID>.json (BUILDER.md). " if drawn else
+             "Next: correct pack/devices/kit.json, then each builder writes parts/<ID>.json and its page. ") + f"{len(s['open'])} still to build.")
 
 
 # ------------------------------------------------------------------------------------------------------------- the merge
@@ -459,8 +487,10 @@ def merge(style, reap=None):
 
 def write_pages(style, reap=None):
     """-> {effects, open: [ids without a page], lacks: {id: [fields]}, bad: [...], changed: [files]}"""
+    import drawn_mode
     import style_pack as SP
     style = Path(style)
+    needed = drawn_mode.lacks if drawn_mode.of(style) == "drawn" else lacks
     if reap is None:
         reap = style.parent / "reap"
     if not any((style / "parts").glob("*.json")):
@@ -486,8 +516,8 @@ def write_pages(style, reap=None):
             d["measured"] = m["diffs"][:3]
         if not f.is_file() and d.get("verdict") != "cannot":
             open_.append(i)
-        elif d.get("verdict") != "cannot" and lacks(d):
-            lack[i] = lacks(d)
+        elif d.get("verdict") != "cannot" and needed(d):
+            lack[i] = needed(d)
         D.append(d)
 
     def save(name, new):

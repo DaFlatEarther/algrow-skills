@@ -1,0 +1,37 @@
+{
+ "name": "soft_violet",
+ "ink": "#26106b",
+ "line": {
+  "px": 5.2,
+  "ref": 3.6,
+  "pow": 0.55,
+  "min": 1.6,
+  "max": 11,
+  "amp": 0,
+  "wave": 64,
+  "breathe": 0,
+  "over": 0,
+  "boil": 0,
+  "things": 1
+ },
+ "light": {
+  "side": "l"
+ },
+ "fonts": {
+  "sign": "'Toon Sign'",
+  "hand": "'Toon Hand'"
+ },
+ "fontFiles": {
+  "Toon Sign": "PatrickHandSC-Regular.ttf",
+  "Toon Hand": "PatrickHandSC-Regular.ttf"
+ },
+ "bold": {
+  "sign": 6,
+  "hand": 0
+ },
+ "shadow": {
+  "colour": "#3a2350",
+  "amount": 0.3
+ },
+ "pal": {}
+}

@@ -16,11 +16,13 @@ Begin with the effects without a shelf function. Take your ids two or three at a
 3. **Fill** it from `pack/material/`: look at `sheet_all.jpg`, take the file named in `MATERIAL.md` ("photo/moon_flag.jpg" in the call is enough). Quotes, posts and numbers word for word, with their source. Nothing there fits, or a repair needs new material: hand it to the material agent
    at once, with one line on what it must show, and go on with the next effect (alone: search yourself, 3 minutes at most). The call that writes the demo shot
    (sid = the effect's `name`) goes into `pack/devices/demo_<id>.py`.
-4. **Write the part** (below), then **prove**: `python $S/compare.py prove @PACK@ --only <ID>,<ID>,<ID>`, in the background while you write the next ones. Look at every `proof/<ID>/strip.jpg`: the large pairs, then the row where it comes in or leaves. Repair the largest
+4. **Write the part** (below), then **prove**: `python $S/compare.py prove @PACK@ --only <ID>,<ID>,<ID>`, in the background. One camera films for all builders in the order of the calls: do not wait for it, order and go on with the next effect. Look at every `proof/<ID>/strip.jpg`: the large pairs, then the row where it comes in or leaves. Repair the largest
    difference first, and every `FAULT`. Two rounds, then go on. The numbers say where to look; other words or another picture give a difference on an effect that is right.
 
 Git Bash: a heredoc (`python - <<'E'`) never together with `</dev/null`, it hangs. Your own helper files go into a folder of your own, `look/{{X}}/`.
 While you write: `python $S/look.py stills pack NAME@0.1,0.5,1.5 --out look/<ID>.jpg`, several in one call. Browsers are shared by the whole machine: do not raise `VSR_BROWSERS`.
+**Large moving maps and pages go on one `<canvas>` or WebGL**, never as a big `<img>` under a 3D transform: it looks whole in stills and loses pieces in the film (`FAULT lost-pieces`). The first build of a map view takes a minute and 1.2 GB: build your views early, one at a time.
+**The demo is as long as its moment**, or nobody sees the end of the effect (`WARNING` of `prove`).
 
 ## Finish, one line each (whole text: SKILL.md)
 - The subject is there and moving in the first frame; no empty card, no empty dark screen; nothing shows before its word, nothing leaves before the cut.

@@ -17,7 +17,9 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import drawn_mode
 import finish_rules
+import music_answer
 import pack_parts as PP
 import pack_review
 import pack_verdicts
@@ -89,8 +91,15 @@ def c_list(kit):
     miss += [f"effects.md {x}" if not x.startswith("parts/") else x for x in kit.bad]
     if not (S / "style.json").exists():
         miss.append("the kit is not made yet: `analyze.py pack init`")
+    other, gone = PP.list_changed(S, kit.reap)
+    if other or gone:
+        miss.append(f"the list was changed after the kit was made ({', '.join([*other, *(f'{i} is gone' for i in gone)][:8])}): `channel moments`, then `analyze.py pack init` again")
     if len(PP.text(S / "DNA.md").split()) < 80:
         miss.append("DNA.md: the channel as a whole on one page (its worlds, pace, type, finish, camera, what it never does)")
+    if drawn_mode.of(S) == "drawn":                              # another kind of kit: look, cast, sets, moves, jokes (lib/drawn_mode.py)
+        miss += drawn_mode.list_rows(kit)
+    elif drawn_mode.proposed(S, kit.reap):
+        miss.append(drawn_mode.line(S, kit.reap))
     return miss
 
 
@@ -98,7 +107,9 @@ def c_build(kit, waived=False):
     if not kit.effects:
         return ["waits for list: no effect is listed yet"]
     by, A = {}, kit.style / "pack" / "assets"
+    lacks = drawn_mode.lacks if drawn_mode.of(kit.style) == "drawn" else PP.lacks
     names = {p.name.lower() for p in A.rglob("*") if p.is_file()} if A.is_dir() else set()
+    empty = "not drawn yet (no toon/shots/<name>.js that `drawn.py demo` has filmed)" if drawn_mode.of(kit.style) == "drawn" else "not built yet (no page in pack/compositions)"
 
     def say(i, why):
         by.setdefault(why, []).append(i)
@@ -108,14 +119,14 @@ def c_build(kit, waived=False):
         d, t = kit.effects[i], PP.text(kit.page[i])
         if not t:
             if not (waived and i in kit.parked):
-                say(i, "not built yet (no page in pack/compositions)")
+                say(i, empty)
             continue
         if any(p in t for p in PLACEHOLDER):
             say(i, "still the empty starting page")
         elif pack_review.scaffold(i, t):
             say(i, "grey boxes where real pictures belong")
         if kit.by_parts:
-            for k in PP.lacks(d):
+            for k in lacks(d):
                 say(i, f"its part lacks {k}")
             for k in PP.entry_errors(d) if d.get("moment") else []:
                 if d.get("box") or d.get("full_frame"):          # neither: prove.py finds the element by itself
@@ -243,12 +254,14 @@ def c_kit(kit):
         if gone or late:
             miss.append(f"the reel is older than {', '.join((gone + late)[:12])}: `analyze.py pack reel` joins it again (nothing is drawn again)")
     sm = PP.jload(S / "sfx_map.json") or {}
-    if not sm.get("music_bed") or "TODO" in json.dumps(sm.get("music_bed")):
+    if music_answer.of_kit(S).get("answer") != "no" and (not sm.get("music_bed") or "TODO" in json.dumps(sm.get("music_bed"))):
         miss.append("sfx_map.json says nothing about the music: `music_bed` {kind, pulse, db_under_voice}")
     if not sm.get("events") and not sm.get("effects") and not sm.get("silent") and not any(d.get("sound") for d in kit.effects.values()):
         miss.append("sfx_map.json names no sound: `events` {what lands on what}, or `silent`: \"why\" when the channel's effects make none")
     for f in (S / "pack").rglob("LOCAL_PREVIEW_ONLY.txt"):
         miss.append(f"{f.parent.name}/ holds clips of the channel itself: they stay out of the kit")
+    if drawn_mode.of(S) == "drawn":
+        miss += drawn_mode.kit_rows(kit)
     for i in ids:
         m = re.search(r"""(?:src|href|url)\s*[=(:]\s*["']?([^"')\s>]*(?:^|/)(?:windows|preview_clips|reap)/[^"')\s>]*)""", PP.text(kit.page[i]))
         if m:
@@ -270,7 +283,7 @@ def info(kit, passed=()):
     if n:
         L.append("hints of the finish rules: " + ", ".join(f"{k} {v}" for k, v in n.most_common(8)) + " (proof/FINISH.md)")
     t = PP.text(S / "DNA.md")
-    gone = [h for h in ("Era", "Materials", "Worlds", "Pace", "Type", "Finish", "Camera", "Scenes", "Never", "Voice and script") if not re.search(rf"(?mi)^##\s+{h}", t)]
+    gone = [] if drawn_mode.of(S) == "drawn" else [h for h in ("Era", "Materials", "Worlds", "Pace", "Type", "Finish", "Camera", "Scenes", "Never", "Voice and script") if not re.search(rf"(?mi)^##\s+{h}", t)]
     if gone:
         L.append(f"DNA.md says nothing about: {', '.join(gone)}. A film needs them, the kit does not")
     if not (S / "fingerprint.json").exists():

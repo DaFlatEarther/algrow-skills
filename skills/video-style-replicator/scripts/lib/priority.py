@@ -202,8 +202,8 @@ def apply(name=None):
     if name:
         os.environ.setdefault("VSR_PRIORITY_SAID", os.environ.get("VSR_PRIORITY") or os.environ.get("QA_PRIORITY") or "")       # what a person said, apart from what one program tells the next
         os.environ["VSR_PRIORITY"] = lv                 # Python children read the same level; without a name they read the switch
-    if power() == "light":                              # for the children that read it themselves
-        os.environ.setdefault("VSR_JOBS", "2")
+    if power() == "light" and "VSR_JOBS" not in os.environ:      # for the children that read it themselves
+        os.environ["VSR_JOBS"], _state["jobs_by_light"] = "2", True
     cls, nice = LEVELS[lv]
     try:
         if os.name == "nt":
@@ -532,6 +532,74 @@ def spare():
     """GB of memory that are free beyond what has to stay free (5 GB, a sixth of a smaller computer's); below 0: too little. None: it does not say"""
     gb, free = memory()
     return None if free is None else free - min(5., gb / 6 or 5.)
+
+
+def floor(second=False):
+    """GB that have to be free before a tab, a browser or a comparison starts beside what runs: 6 on a computer with 32 GB, 8 with the light switch; a fifth of the memory
+    (light: a quarter) of a smaller one. second: a second browser, only above 12 GB (three eighths of a smaller one). $VSR_MEMORY_FLOOR names another number"""
+    try:
+        return max(0., float(os.environ["VSR_MEMORY_FLOOR"]))
+    except (KeyError, ValueError):
+        pass
+    gb, light = memory()[0] or 32., power() == "light"
+    n = min(8., gb / 4) if light else min(6., gb / 5)
+    return max(n, min(12., gb * 3 / 8)) if second else n
+
+
+def short(soon=0., second=False):
+    """"" when there is memory for something new, else why not, in words. soon: GB that things started a moment ago will still take"""
+    free, need = memory()[1], floor(second)
+    return "" if free is None or free - soon >= need else f"{free:.1f} GB of memory free, {need:.0f} have to be free before {'a second browser' if second else 'anything new'} starts (power {power()})"
+
+
+def _treat(pid, lv, n):
+    """a program and everything below it: this level, the last n CPU threads (Windows)"""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k, total = ctypes.WinDLL("kernel32"), os.cpu_count() or 1
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k.SetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.c_size_t]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        for x in [pid, *descendants(pid)]:
+            h = k.OpenProcess(0x0200 | 0x1000, False, x)
+            if h:
+                k.SetPriorityClass(h, LEVELS[lv][0])
+                unthrottle(h)
+                if total <= 64:
+                    k.SetProcessAffinityMask(h, _mask(n))
+                k.CloseHandle(h)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def before_end(pid):
+    """just before a program is ended. Its last thread has to run to give its memory back, and at the idle level, on the few CPU threads of the light switch and beside a film,
+    it got no turn: a closed browser stayed for minutes"""
+    _treat(pid, "below", os.cpu_count() or 1)
+
+
+def follow(every=1.):
+    """for a program that lives for hours: itself and all it has started take the level and the CPU threads of the switch as soon as it is turned"""
+    import threading
+
+    def loop():
+        was = (power(), level())
+        while True:
+            time.sleep(every)
+            now = (power(), level())
+            if now == was:
+                continue
+            was = now
+            if os.environ.get("VSR_JOBS") == "2" and now[0] != "light" and _state.get("jobs_by_light"):
+                os.environ.pop("VSR_JOBS")
+            apply()
+            _treat(os.getpid(), level(), threads())
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def browsers(working=None):

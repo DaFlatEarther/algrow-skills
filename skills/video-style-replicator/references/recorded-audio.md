@@ -19,6 +19,9 @@ Create audio-sources.json as an array. Paths are relative to the manifest. Use a
 ]
 ```
 
+Write the credit of a track as `"Title" Author` or `Title by Author`, its licence with the number (`CC BY 4.0`) and the address of its page: `run.py finish` makes the text for the video's description from them, and refuses a track without one of the three
+or with a licence that forbids a monetised video. A track the user gave (`run.py music --dir DIR FILES`) has the origin user_supplied, its file name as source and the licence in the user's words; no credit is made up for it.
+
 Replace all example values with evidence before use. Verify the raw files themselves. A manifest records provenance supplied by the editor and cannot detect a falsely labeled recording by listening to it.
 
 ## Standalone or pack

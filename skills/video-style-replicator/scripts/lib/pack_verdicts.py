@@ -13,6 +13,7 @@ import random
 import re
 from pathlib import Path
 
+import drawn_mode
 import pack_parts as prove
 
 TRIES = 2       # sent back this often, a device goes out with its difference named: more rounds stop helping
@@ -22,7 +23,8 @@ BRIEF = """# Compare each rebuild with its original
 
 You did not build these. Someone will use them believing they look and move like the originals, so find what does not.
 Open every sheet in this folder. The three double rows show the first moments, the whole effect, and the last moments; in
-each, the ORIGINAL is above and the REBUILD below, at the same time. Words, pictures and people differ on purpose. Judge
+each, the ORIGINAL is above and the REBUILD below, at the same time. "clip over" means that this side has ended: no freeze
+and no fault by itself, only a part of the effect that is never seen counts. Words, pictures and people differ on purpose. Judge
 the effect: layout, size, type, colour, texture, depth, and when and how things arrive, move and leave.
 
 Do not open key.json. Some sheets do not belong together, on purpose: call those different.
@@ -43,6 +45,37 @@ Fill in every line. One sentence of your own, naming the largest difference you 
 
 A sheet with a `measured` line under it has a number outside its limit. When the sheet shows why that number does not matter,
 add `| accept <name>: why` to your answer, once for each name. When it does matter, the answer is `different`.
+"""
+
+DRAWN_BRIEF = """# Compare each drawing of ours with the channel's
+
+You did not draw these. Somebody will make films with them that should feel like the channel, so find what does not.
+Open every sheet in this folder. The three double rows show the first moments, the whole moment, and the last moments; in
+each, the ORIGINAL is above and OURS below. "clip over" means that this side has ended: no fault by itself.
+
+**The people, the places, the joke and the words differ on purpose**: ours are our own. A figure, a sign or a joke that is clearly the
+channel's own one is a fault (answer different: "copied"). Judge the manner:
+
+- the line: how thick, how alive, how much hatching, the same on people and things
+- the colours: how many, how strong, who stands out, the light and the paper
+- how full the picture is: things in front and behind, on the walls, on the tables
+- the acting: does the body lean, do hands and eyes do something, or does it only stand there
+- the timing: how fast things come, how long they stay, how much happens at the same time
+
+Do not open key.json. Some sheets do not belong together, on purpose: call those different.
+
+- **same**: in one film with the original nobody would ask who drew it.
+- **close**: the same manner, a little plainer or stiffer. It shows here, side by side.
+- **different**: another manner: clip art, empty, stiff, wrong line or colours, a broken body, nothing that happens. It is drawn again.
+
+Fill in every line. One sentence of your own, naming the largest difference you see on that sheet:
+
+- 00: same | what you compared, with a time
+- 00: close | the difference that is left, with a time
+- 00: different | what is wrong, with a time
+
+A `measured` line under a sheet is a number outside its limit. Other content makes other numbers: when the sheet shows that this is
+all, add `| accept <name>: other content` to your answer, once for each name.
 """
 
 
@@ -154,11 +187,21 @@ def standing(style, devices):
 
 
 def frames_at(path, start, dur, times):
-    """the pictures at these times, from one read of the stretch (a jump into a long video for each one takes minutes)"""
+    """the pictures at these times, from one read of the stretch (a jump into a long video for each one takes minutes). None: this side is over at that time (two pictures of
+    rounding are allowed)"""
     from fractions import Fraction
     from match_diff import decode
     ims = list(decode(path, start, dur, Fraction(30), 960, 540))
-    return [ims[min(len(ims) - 1, round(t * 30))] if ims else None for t in times]
+    return [ims[min(len(ims) - 1, round(t * 30))] if ims and round(t * 30) <= len(ims) + 1 else None for t in times]
+
+
+def over():
+    """the cell of a side that has ended: a held last picture was read as a freeze"""
+    import cv2
+    import numpy as np
+    im = np.full((180, 320, 3), 62, np.uint8)
+    cv2.putText(im, "clip over", (98, 97), cv2.FONT_HERSHEY_SIMPLEX, .8, (70, 170, 255), 2, cv2.LINE_AA)
+    return im
 
 
 def sheet(style, reap, orig, ours, path, n):
@@ -187,8 +230,7 @@ def sheet(style, reap, orig, ours, path, n):
         for side_ in shots:
             row = []
             for im in side_[b_ * 7:b_ * 7 + 7]:
-                im = np.zeros((540, 960, 3), np.uint8) if im is None else im
-                im = cv2.resize(im[crop[1]:crop[3], crop[0]:crop[2]] if close else im, (320, 180), interpolation=cv2.INTER_AREA)
+                im = over() if im is None else cv2.resize(im[crop[1]:crop[3], crop[0]:crop[2]] if close else im, (320, 180), interpolation=cv2.INTER_AREA)
                 cv2.rectangle(im, (0, 0), (319, 179), (50, 50, 50), 1)
                 row.append(im)
             rows.append(np.hstack(row))
@@ -280,5 +322,5 @@ def one_round(style, reap, todo, proven, proofs=None):
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(lambda p: sheet(style, reap, p[1][0], p[1][1], folder / f"{p[0]:02d}.jpg", p[0]), enumerate(pairs, 1)))
     (folder / "key.json").write_text(json.dumps(key), encoding="utf-8")
-    (folder / "ANSWERS.md").write_text(BRIEF + "\n## Answers\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    (folder / "ANSWERS.md").write_text((DRAWN_BRIEF if drawn_mode.of(style) == "drawn" else BRIEF) + "\n## Answers\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
     return folder, len(pairs)

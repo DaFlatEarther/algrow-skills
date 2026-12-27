@@ -524,12 +524,12 @@ def shot(book, sid, a, b, body, code, ref, device, look, moves, why="on the word
     faces = ""
     for role, f in KIT["fonts"].items():
         if f:
-            asset(book, f)
+            n = asset(book, f)                      # the name in the project: a file in a folder of the pack lies in assets/ itself there
             try:
                 ImageFont.truetype(str(PACK / f)).get_variation_axes()
-                faces += f"@font-face{{font-family:{role};src:url(assets/{f});font-weight:100 900}}"
+                faces += f"@font-face{{font-family:{role};src:url(assets/{n});font-weight:100 900}}"
             except OSError:
-                faces += f"@font-face{{font-family:{role};src:url(assets/{f})}}"
+                faces += f"@font-face{{font-family:{role};src:url(assets/{n})}}"
     ck = dict(push=CAM["push"], sway=CAM["sway"], perspective=CAM["perspective"], fade=KIT["type"]["fade"], enter=KIT["enter"], soft={k: SOFT[k] for k in ("come", "blur", "shift")})
     return book.shot(sid, a, b, ref=ref[0], at=ref[1], box=ref[2] if len(ref) > 2 else "0,0,1920,1080", device=device, look=look, moves=moves, why=why, meta=meta,
                      body=f"<style>{faces}.ty span{{display:inline-block;white-space:pre}}</style>" + body, code=JS % json.dumps(ck) + code)

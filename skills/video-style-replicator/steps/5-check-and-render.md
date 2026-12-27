@@ -11,6 +11,9 @@ before the render, one review after it and one fix pass.
 `review/motion/`, `review/fingerprint.json`, `review/BLIND.md`, `review/FRESH_REVIEW.md`, `review/BYEYE.md`, `review/FINISH_BYEYE.md`. `run.py` checks: `audit`, `render`, `recordings`, `fidelity`, `gate`,
 `motion`, `feel`, `byeye`.
 
+**A drawn channel**: `drawn.py check .` before the render, `toon.py render project`, the mix as in section 2, `drawn.py join . --audio build/mix.wav`, `drawn.py motion .`, then the fingerprint and the blind test (section 5) and one fresh reviewer on `review/REVIEW.md`, one round of repairs.
+Its hero has another colour than the channel's on purpose: these two colour families of the fingerprint keep nothing open. Sections 1, 1b, 1c, 4 and 6 are not for it.
+
 ## 1. The stills check, before the render
 
 A render takes 6 to 30 minutes and stills take one or two, so faults of layout, text and fit are found here.
@@ -76,8 +79,10 @@ python $S/mix_audio.py mix --audio-sources build/audio-sources.json --voice buil
   --target -16 --fade 3.5 --black 1.0 --out build/mix.wav --stems build/stems
 ```
 
+**The user wants no music** (`run.py music --dir .` shows the answer): leave out `--music`. The rest is the same, the stem `music_ducked.wav` is silent then and the gate takes it.
+
 `audio-sources.json` lists each recording with its origin and licence (more than is heard may stand in it, the voice adds itself); without it the mix is refused
-([recorded audio](../references/recorded-audio.md)). The defaults put the music 19 dB under the voice and the effects 18
+([recorded audio](../references/recorded-audio.md)). Music is not needed everywhere: where the voice or the real sound of the footage carries a scene, let it fade out for 10 to 25 s and come back softly. The defaults put the music 19 dB under the voice and the effects 18
 dB under it; the check refuses an effect that comes closer than 12 dB (R31). Use the reference's measured levels when they differ, and its loudness for `--target`.
 
 ## 3. The render

@@ -30,6 +30,13 @@ that is right, so the eye decides, and no kit is kept open by a number (run.py a
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+if __name__ == "__main__" and _sys.argv[1:2] == ["prove"]:           # an order for the camera of the kit: nothing else is loaded while it waits
+    for _s in (_sys.stdout, _sys.stderr):
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    import proof_desk
+    _code = proof_desk.ask(_sys.argv[2:])
+    if _code is not None:
+        _sys.exit(_code)
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
     if _sys.argv[1:2] == ["diff"] and "device" in _sys.argv:

@@ -59,7 +59,7 @@ def faces():
     """the kit's fonts with the base line at .8 em on every system: a box round a word sits the same on Windows, macOS and Linux"""
     o = ""
     for r, f in KIT["fonts"].items():
-        o += (f"@font-face{{font-family:s_{r};src:{f'url(assets/{f})' if f else 'local(Arial),local(Helvetica),local(Liberation Sans)'};font-weight:100 900;"
+        o += (f"@font-face{{font-family:s_{r};src:{f'url(assets/{Path(f).name})' if f else 'local(Arial),local(Helvetica),local(Liberation Sans)'};font-weight:100 900;"
               "ascent-override:80%;descent-override:20%;line-gap-override:0%}")
     return f"<style>{o}.sl{{position:relative;white-space:pre}}.sl i{{font-style:normal}}</style>"
 

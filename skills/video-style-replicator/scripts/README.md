@@ -19,12 +19,13 @@ every option. The modules in `lib/` are called by these.
 | `bin/` | `. "$S/bin/env.sh"` as the first line of every shell: ffmpeg jobs of all agents wait for a place, so small commands answer at once; the graphics card (NVIDIA) reads the video of long jobs, and beside a film camera fewer of them run (Windows; elsewhere the plain ffmpeg runs). Clips and looks are made on the processor: at most two other programs beside the camera on the card | all |
 | `lib/film_server.py` | one browser per film for stills, late texts and events; starts by itself with the first `film.py go` or `look.py stills`, ends after 15 idle minutes; if it fails, the old way answers | 4 |
 | `lib/desk.py` | one small server for `cut`, `look` and `crops` of all writers; starts and ends by itself; `VSR_DESK=off` goes round it | 3, 4 |
+| `lib/proof_desk.py` | one camera per kit for `compare.py prove`: takes the orders of all builders in turn, waits under the memory floor; starts by itself, ends after 10 idle minutes; off unless `VSR_PROOF_DESK=on`: still being measured | 1 |
 | `normalize_clips.py` | makes clips safe to render: frame rate, HDR, bars, size, keyframes. Also runs alone on a render host | 3 |
 | `reframe.py` | recentres boxed or portrait clips; checks that pushes end on their subject | 3 |
 | `shotbook.py` | the shot book: `plan` checks the plan before anything is built (black cards, repeats, real pictures, how often the place changes), `Book.shot` writes a shot, `book` assembles and checks the film; `plan --cuts` puts the cuts into the voice's pauses, `late` lists texts that are complete too late, `cues` ties sounds to scenes | 1, 2, 4 |
 | `stills_check.py` | `times`, `check`: text, fit and pair sheets from stills or from the finished film; `rules`, `pack`: the finish rules on shots or devices; `byeye`: the by-eye sheet | 1, 4, 5 |
 | `scenekit.py` | writes a scene that lasts: one 3D world, things added on the words, one camera | 4 |
-| `scene3d.py` | three.js scenes, only when the channel itself is 3D (`references/3d-documentary.md`) | 4 |
+| `scene3d.py` | three.js scenes, only when the channel itself is 3D (`references/3d-documentary.md`; `--explainer` for things cut open and running, `references/3d.md`) | 4 |
 | `lib/transitions.py` | the changes of picture of a shot book film, both sides moving: `--look DIR` shows each one frame by frame | 4 |
 | `origin_check.py` | rule R20: blocks placeholder text, pictures without a source and drawings of real things; `sheet` shows every scene to the reviewer who looks for made-up pictures | 2, 3, 5 |
 | `asset_check.py` | rule R30: cut-outs with a straight crop, a halo, crumbs or a side that fades out; pictures too small, blown up or full of jpeg squares | 3 |
@@ -106,6 +107,7 @@ every option. The modules in `lib/` are called by these.
 - The kit: `first_files.py` (which videos, all downloads together), `first_look.py` (candidate pages), `effect_moments.py` (one clip, still and strip per effect), `material_set.py` (demo pictures, list in
   `assets/material_set.json`), `pack_parts.py` (list and parts to all pages of the kit), `prove.py` (`compare.py prove`), `pack_gates.py` (the pack's own steps), `pack_verdicts.py` (the reviewer's sheets and verdicts),
   `more_effects.py` (`run.py more`: the films of a kit, the question after the second one, the update that leaves finished effects alone).
+  `music_answer.py` (`run.py music`: does the user want music, asked before the first film with a kit; the text of `out/DESCRIPTION.txt`; the tracks that `finish` refuses).
 - The film: `shot_clips.py` (`source.py clips`), `scene_clock.py` (pauses, when a scene must be complete), `clip_facts.py` (reads the strips: hardly moves, corner logo, same shot), `film_look.py` (vignette, grain, grade per piece; `measure STYLE` reads them off the channel, step 1), `tabs.py` and `cdp_direct.py` (pictures straight from the browser).
 - `clock.py`: minutes per kind of work, from CLOCK.jsonl. `whisper_card.py`: lets the word timing use the graphics card.
 - `document_shot.py` makes a scrolling article with a highlight.

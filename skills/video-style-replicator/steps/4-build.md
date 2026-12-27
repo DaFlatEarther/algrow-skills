@@ -9,6 +9,8 @@ the pack. Run the commands from the film's job folder. `S=<skill_dir>/scripts`, 
 **You leave behind** `project/index.html`, `project/timeline.json`, `project/shots.json`,
 `project/build_report.json`, and `audio/cues.json`. `run.py` checks: `build`.
 
+**A drawn channel**: `python $S/drawn.py start .` makes `project/` from the kit; first the cast and the empty places are looked at (`review/CAST.md`), then the writers draw, one file of shots each ([drawn animation](../references/drawn-animation.md), 4 and 6). The rest of this page is not for it.
+
 ## Actions
 
 **1. Start the render host now** if you use a rented one (`pod_pipeline.py up`, see

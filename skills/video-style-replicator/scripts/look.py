@@ -230,6 +230,7 @@ def _end_tree(p):
     """ends a process of ours and everything below it"""
     try:
         if os.name == "nt":
+            priority.before_end(p.pid)
             subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, creationflags=HIDDEN)
         else:
@@ -250,7 +251,7 @@ def _keeper(d, idle):
     mine = _lock(d / "keeper.lock")
     if not mine:
         return
-    priority.apply(None if d.name == STILLS else priority.first() if d.name.startswith("sv_") else priority.camera())          # sv_: the stills of a film's server, writers wait for them
+    priority.apply(None if d.name == STILLS or d.name.startswith("sp_") else priority.first() if d.name.startswith("sv_") else priority.camera())          # sv_: the stills of a film's server, writers wait for them
     for n in ("port", "stop"):
         (d / n).unlink(missing_ok=True)
     for old in d.glob("profile_*"):
@@ -270,7 +271,7 @@ def _keeper(d, idle):
         + (["--no-sandbox"] if sys.platform.startswith("linux") else []) + ["about:blank"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN, start_new_session=os.name != "nt")
     priority.end_with_me(p)                                                   # a keeper that is stopped from outside takes its browser with it
-    table = priority.POWERS if d.name == STILLS else priority.FIRST if d.name.startswith("sv_") else priority.CAMERA
+    table = priority.POWERS if d.name == STILLS or d.name.startswith("sp_") else priority.FIRST if d.name.startswith("sv_") else priority.CAMERA
     priority.guard_tree(p, every=1, want=lambda: priority.of_now(table))      # a kept browser follows the power switch: one of the last film stood above everything after the switch was turned down
     said = False
     hold = []
@@ -352,6 +353,9 @@ def _shut(d, wait=25):
     return not _keeper_lives(d)
 
 
+KEEP = None                                       # a program that keeps its browser itself, so that it ends with it, puts its own start here (lib/proof_desk.py)
+
+
 def _start(d):
     """the port of this place's browser: the kept one when it answers, else a new one"""
     port = _answers(d) or (_keeper_lives(d) and (time.sleep(2) or _answers(d, 10)))
@@ -360,8 +364,11 @@ def _start(d):
     if _keeper_lives(d) and not _shut(d):
         raise RuntimeError("a kept browser hangs and does not close")
     (d / "used").touch()
-    cmd = [sys.executable, str(Path(__file__).resolve()), "_keep", str(d), str(IDLE)]
-    film_server.alone(cmd, d, d / "keeper.log", "w")
+    if KEEP:
+        KEEP(d)
+    else:
+        cmd = [sys.executable, str(Path(__file__).resolve()), "_keep", str(d), str(IDLE)]
+        film_server.alone(cmd, d, d / "keeper.log", "w")
     t0 = time.time()
     while time.time() - t0 < 180:
         port = _answers(d)
@@ -538,7 +545,7 @@ def still_places():
     env = (os.environ.get("VSR_STILL_TABS") or "").strip()
     if env.isdigit() and int(env) > 0:
         return min(TABS, int(env))
-    if priority.power() == "light":
+    if priority.power() == "light" or priority.short():                      # under the floor of the memory nothing is added
         return 1
     n = min(TABS, max(2, (os.cpu_count() or 4) // 3), share()[1])
     d, gb = _home() / STILLS, _free_gb()
@@ -549,7 +556,7 @@ def still_places():
 
 def looking():
     """how many stills are being taken on this machine right now"""
-    return sum(_held(x) for d in _home().glob("s[0v]*") for x in _slots(d))
+    return sum(_held(x) for d in _home().glob("s[0vp]*") for x in _slots(d))
 
 
 _WAITED = []
@@ -2055,7 +2062,7 @@ def cmd_pairs(a):
 
 def cmd_close(_a):
     n = 0
-    for d in sorted([*_home().glob("b[0-9]*"), *_home().glob("s[0v]*")]):
+    for d in sorted([*_home().glob("b[0-9]*"), *_home().glob("s[0vp]*")]):
         if _keeper_lives(d):
             hold = _all(d)
             if not hold:

@@ -211,6 +211,11 @@ def box_of(F, zero, last, full, cuts):
     return None, "the whole picture changes"
 
 
+def own_end(cuts, last):
+    """the last picture of the effect, counted from its start. An end written on a cut, or up to two pictures after it: what follows the cut is another moment"""
+    return min([c - 1 for c in (round(x * RATE) for x in cuts) if c > 3 and 0 <= last - c <= 2], default=last)
+
+
 def make(e, reap, old, force):
     """-> the record of one effect"""
     hd, st = reap / "hd", reap / "strips"
@@ -231,6 +236,7 @@ def make(e, reap, old, force):
     files, cuts = strip(e, F, zero, st / f"{e['id']}.jpg")
     last = min(len(F) - 1, zero + round(e["dur"] * RATE))
     S = [fl.signs(f)[0] for f in F]
+    last = own_end(cuts, last - zero) + zero
     lo = zero + (last - zero) * 2 // 5
     full = lo + int(np.argmax([fl.made(s) + .5 * min(1, s[2] / .1) + .3 * min(1, s[1] / .3) + .1 * i / max(1, last - lo) for i, s in enumerate(S[lo:last + 1])]))
     fl.write(st / "s" / f"{e['id']}.jpg", F[full], 90)

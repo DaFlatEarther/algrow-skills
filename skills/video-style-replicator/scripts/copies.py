@@ -244,7 +244,8 @@ def excerpt(src, out, limit, f, parts):
         s.append(f"[{ls}][a{i}]acrossfade=d={BLEND}:c1=qsin:c2=qsin[y{i}]")
         lv, ls = f"x{i}", f"y{i}"
     s.append(f"[{ls}]afade=t=out:st={total - BLEND:.3f}:d={BLEND}[snd]")
-    pic = ["-filter_complex", ";".join(v), "-map", f"[{lv}]"]
+    v.append(f"[{lv}]format=yuv420p[pic]")                         # xfade may hand over 4:4:4, which phones and Discord do not play
+    pic = ["-filter_complex", ";".join(v), "-map", "[pic]"]
     snd = ["-filter_complex", ";".join(s), "-map", "[snd]", "-c:a", "aac", "-b:a", f"{akb}k"] if akb else ["-an"]
     kb, go = twice(ins, pic, snd, out, kb, limit, "fast")
     return kb, go, total

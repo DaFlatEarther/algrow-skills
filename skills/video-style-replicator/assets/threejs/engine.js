@@ -31,12 +31,12 @@ const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled =
 const pass = (fs, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
 
 export class Engine {
-  constructor(canvas) {
+  constructor(canvas, { stencil = false } = {}) {   // stencil: needed by filled cuts (explainer/inside.js)
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     r.setPixelRatio(1); r.setSize(W, H, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.info.autoReset = false;
     const f = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthBuffer: true, depthTexture: new THREE.DepthTexture(W, H, THREE.FloatType) });
+    this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: stencil, depthTexture: stencil ? new THREE.DepthTexture(W, H, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) : new THREE.DepthTexture(W, H, THREE.FloatType) });
     this.acc = new THREE.WebGLRenderTarget(W, H, { ...f, type: THREE.FloatType });
     this.clean = new THREE.WebGLRenderTarget(W, H, f);
     this.pyr = []; for (let i = 0, w = W >> 1, h = H >> 1; i < 7; i++, w >>= 1, h >>= 1) this.pyr.push([new THREE.WebGLRenderTarget(w, h, f), new THREE.WebGLRenderTarget(w, h, f)]);
@@ -83,7 +83,7 @@ export class Engine {
     views.forEach(v => {
       const n = Math.max(8, Math.round(N * v.w / tot)), S = sampleSet(n);
       for (let i = 0; i < n; i++) {
-        const s = S[i], g = v.set(t + (s.tj - .5) * shutter / fps), cam = g.cam, L = v.world.lights; G[v.w] = g; G.last = g.weight === undefined ? g : g;
+        this.sub = i; const s = S[i], g = v.set(t + (s.tj - .5) * shutter / fps), cam = g.cam, L = v.world.lights; G[v.w] = g; G.last = g.weight === undefined ? g : g;
         cam.updateMatrixWorld(true); cam.matrixWorld.extractBasis(this.right, this.up, this.back);
         const ap = g.ap || 0, dx = s.lx * ap, dy = s.ly * ap;
         cam.position.addScaledVector(this.right, dx).addScaledVector(this.up, dy); cam.updateProjectionMatrix();

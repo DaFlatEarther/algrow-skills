@@ -290,8 +290,8 @@ def write_extras(out, reap, merged, st):
     st.setdefault("type_roles", {"title": dict(TYPE_ROLE), "body": dict(TYPE_ROLE)})
 
 
-def starter(out, st, reap=None):
-    """the shared library, its settings and the builders' brief, for a pack that does not have them yet"""
+def starter(out, st, reap=None, drawn=False):
+    """the shared library, its settings and the builders' brief, for a pack that does not have them yet. drawn: a drawn channel needs no shelf of ready effects"""
     src, dev, new = HERE.parents[1] / "assets" / "pack_starter", out / "pack" / "devices", []
     scripts = HERE.parent.as_posix()
 
@@ -301,7 +301,7 @@ def starter(out, st, reap=None):
             f.write_text(text, encoding="utf-8", newline="\n")
             new.append(f.relative_to(out).as_posix())
     put(dev / "common.py", (src / "common.py").read_text(encoding="utf-8").replace("@SCRIPTS@", scripts))
-    for f in sorted((src / "shelf").glob("*.py")):   # the shelf of ready effects stands beside common.py, which it imports
+    for f in [] if drawn else sorted((src / "shelf").glob("*.py")):   # the shelf of ready effects stands beside common.py, which it imports
         put(dev / f.name, f.read_text(encoding="utf-8").replace("@SCRIPTS@", scripts))
     kit, pal = json.loads((src / "kit.json").read_text(encoding="utf-8")), st.get("palette") or {}
 
@@ -330,7 +330,7 @@ def starter(out, st, reap=None):
     why = gsap_file.ensure(A)                        # without it no page of the kit moves and no page check can run
     if why:
         print(f"MISSING: {why}")
-    if new:
+    if new and not drawn:
         print(f"starter: {', '.join(new)}. Put the font files into pack/assets and name them in kit.json, then correct its colours and marker.")
     return new
 

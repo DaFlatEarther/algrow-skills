@@ -6,7 +6,7 @@ time it runs, and a job is finished only when `run.py finish` says FINISHED. A s
 count. Nothing is trusted from memory or from a summary: delete a file and its step goes back to open.
 
     python run.py start --dir work/<slug> --job pack|film|both --ref URL_OR_FILE [--content ...] [--output 16:9,8min] [--effects 40|all]
-                        [--no-awake] [--awake-hours 6]  # start also keeps the computer from sleeping (lib/awake.py) until finish
+                        [--music yes|no|FILES] [--no-awake] [--awake-hours 6]  # start also keeps the computer from sleeping (lib/awake.py) until finish
     python run.py status  [--dir work/<slug>]          # every step: DONE / OPEN / WAIT, the minutes each took, the next thing to do.
                                                         # Never starts a browser: it shows the last browser check and its age
     python run.py check STEP [--dir ...]                # that step only, in detail: what is missing and the commands to run
@@ -18,6 +18,8 @@ count. Nothing is trusted from memory or from a summary: delete a file and its s
     python run.py more [--dir KIT_OR_FILM]              # a finished kit: what it holds, what waits, what films added. Then, when the user wants more of the channel:
                  --effects 10|all|D41 D45|F2:d07        # opens it for the next effects only; the finished ones are not filmed or reviewed again
                  --no "their words" | --undo            # the user does not want more (nobody asks again) | give up an update: the kit as it was before
+    python run.py music [--dir KIT_OR_FILM] [yes|no|FILES --said "their words"] [--this-film]     # does the user want music? For every film with the kit, or this one
+                                                        # alone; can be changed at any time. Without an answer it shows the one that holds
 
 Jobs
   pack  a channel or video -> a reusable HyperFrames style pack: every recurring device rebuilt as a composition,
@@ -28,7 +30,9 @@ Jobs
         minutes of each half. Plan, sources and sound of the film can start with the first device list; its scenes are built when the
         pack's main devices are proven (`main` in the list, `"priority": "main"` in the part).
   start --effects 40|all is the size of a pack: the most used ones, the rarer ones stay in BACKLOG.md. 40 is a setting, not a limit, and a finished
-  kit can grow: it counts its films (style/films.json), and after the second one finish and status say to ask the user (lib/more_effects.py). The eight steps of a pack are
+  kit can grow: it counts its films (style/films.json), and after the second one finish and status say to ask the user (lib/more_effects.py). Before the first film with a kit, start and status say to
+  ask whether the user wants music (style/music.json, lib/music_answer.py). With music, finish writes out/DESCRIPTION.txt: the credits, ready for the
+  video's description, and refuses a track without author, address or licence, or one that forbids a monetised video. The eight steps of a pack are
   lib/pack_gates.py; the older, finer questions (look, categories, proof scores, fidelity ...) still answer to `check NAME` as information.
 
 Paths (relative to --dir unless absolute; change them with `start --set key=path`): reap, style, build, project,
@@ -65,8 +69,10 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "lib"))
 import awake
 import clock
+import drawn_mode
 import film_fidelity
 import more_effects
+import music_answer
 import pack_gates
 import pack_parts
 import recorded_audio
@@ -378,6 +384,18 @@ def c_finish_eyes(st):
 # ----------------------------------------------------------------------------------------------------------- checks
 # every check returns (missing: list[str], todo: list[str]) - missing empty = DONE
 
+GET_HF = "npx -y hyperframes@0.8.162 --version"
+
+
+def hyperframes_here():
+    """is the package there, with the puppeteer-core the page checks use? (npx alone says nothing: its store can be emptied). The places shot_probe.mjs looks at"""
+    roots = [Path(os.environ["LOCALAPPDATA"]) / "npm-cache/_npx"] if os.environ.get("LOCALAPPDATA") else []
+    if any(next(r.glob("*/node_modules/puppeteer-core/package.json"), None) for r in [*roots, Path.home() / ".npm/_npx"]):
+        return True
+    exe = shutil.which("hyperframes")                     # npm i -g: beside the program on Windows, in lib elsewhere
+    return bool(exe) and any((d / "node_modules/hyperframes").is_dir() for d in (Path(exe).parent, Path(exe).resolve().parents[1], Path(exe).parent.parent / "lib"))
+
+
 def c_setup(st):
     miss = [f"{t} not on PATH" for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
     for mod in ("cv2", "numpy"):
@@ -387,6 +405,8 @@ def c_setup(st):
             miss.append(f"python package {mod} missing")
     if st["job"] == "pack" and not shutil.which("npx"):
         miss.append("npx (Node.js) missing: the style pack is a HyperFrames project and must be checked and rendered")
+    elif st["job"] == "pack" and not hyperframes_here():
+        miss.append(f"HyperFrames itself is not on this computer (npx is, its store is empty): the page checks would not run. Once, a minute: {GET_HF}")
     return miss, [f"{S}/doctor.py", f"pip install -r {SCRIPTS}/requirements.txt"]
 
 
@@ -604,7 +624,7 @@ def c_feel(st):
     else:
         if mtime(rv / "fingerprint.json") < mtime(f) and not fix_pass(st):
             miss.append("fingerprint.json is older than the film")
-        for k in j.get("out", []):
+        for k in [x for x in j.get("out", []) if not (drawn(st) and x in drawn_mode.own_colours(style, P(st, "project")))]:
             if not is_dismissed(dis, "fingerprint", tag=k) and not re.search(rf"^-\s*fingerprint\s+{k}\s*:\s*(\S+\s+){{4,}}", read(rv / "DISMISSED.md"), re.M):
                 miss.append(f"fingerprint {k} is out of the channel's range: fix the scenes behind it, or `- fingerprint {k}: why` in DISMISSED.md")
     if not re.search(r"verdict\s*:", b, re.I):
@@ -871,14 +891,16 @@ def c_recordings(st):
     target=(max((style/"pack"/"renders").glob("*.mp4"),key=mtime,default=None)
             if pack else P(st,"final"))
     todo=["references/recorded-audio.md: every sound is a credited recording; mix again if needed, then check the receipt"]
+    if not pack:
+        todo.append(music_answer.line(style,st))
     if not target or not target.is_file():
         return [f"waits for {'reel' if pack else 'render'}: the audio sources are verified on the finished video"],todo
     try:
         # A silent proof has no effects to trace. Mapped cues are checked by c_reel.
-        recorded_audio.verify(target,allow_silent=True)
+        rows=recorded_audio.verify(target,allow_silent=True)
     except (ValueError,KeyError,OSError,subprocess.SubprocessError) as exc:
         return [str(exc)],todo
-    return [],todo
+    return [] if pack else music_answer.stops(rows,style,st),todo
 
 
 def c_reel_fidelity(st):
@@ -931,7 +953,7 @@ def kit_notes(style):
         memo.write_text(json.dumps(now), encoding="utf-8")
         out += [f"{i}: its film is white from edge to edge at {', '.join(f'{k / 30:.2f}' for k in v['white'][:5])} s: a white flash. A light keeps its colour at the peak and lets the picture through; an empty page gets its words earlier" for i, v in now.items() if v["white"]]
     n = len([f for f in (style / "music").glob("*") if f.suffix.lower() in (".mp3", ".wav", ".m4a", ".flac", ".ogg")]) if (style / "music").is_dir() else 0
-    if n < 3:
+    if n < 3 and music_answer.of_kit(style).get("answer") not in ("no", "own"):
         out.append(f"style/music has {n} pieces: choose 3 to 5 now (steps/1-pack.md, section 3), else every film searches its music again")
     return out
 
@@ -991,11 +1013,19 @@ def k_list(st):
         gone = [i for i in k.need if i not in k.done and not k.page[i].is_file() and not more_effects.have_clip(k.style, k.reap, k.effects[i])]
         return ([f"{left} more effects are asked for and not in the list yet"] if left else []) + ([f"{', '.join(gone)}: no clip of its moment in {k.reap / 'hd'}"] if gone else []) + pack_gates.c_list(k), \
             more_effects.steps(st, k.style, k.reap, S)
+    if drawn(st):
+        k, miss = kit_of(st), pack_gates.c_list(kit_of(st))
+        return seen + miss, get * bool(seen) + drawn_mode.list_steps(k.style, k.reap, S, k.effects, miss)
     return seen + pack_gates.c_list(kit_of(st)), get * bool(seen) + [f"write {pack_parts.list_file(P(st, 'reap'))}, one line per effect: `D07 | post_opener | VIDEO_ID@0:12.0 | 11.0 | what it is | main`",
                                            f"{S}/analyze.py pack init {P(st, 'reap')} --out {P(st, 'style')} --name \"a name of your own\""]
 
 
 def k_build(st):
+    if drawn(st):
+        s, cam = P(st, "style"), drawn_mode.maker(P(st, "style"))
+        return more_effects.guard(st, s) + pack_gates.c_build(kit_of(st), bool(st.get("waived", {}).get("backlog"))), \
+            [f"L01 and the hero first, everybody looks at that picture; then up to four builders with {s / 'BUILDER.md'}: cast, sets and props, moves and jokes, transitions with camera and signs",
+             f"each entry: {s.name}/toon/shots/<name>.js (`{S}/{cam} still {s / 'toon'} 1,3` while drawing), {s.name}/parts/<ID>.json, then `{S}/drawn.py demo {s} <ID>,<ID>` and `{S}/compare.py prove {s} --only <ID>,<ID>`"]
     return more_effects.guard(st, P(st, "style")) + pack_gates.c_build(kit_of(st), bool(st.get("waived", {}).get("backlog"))), \
         [f"build the page from its reference with real pictures, and fill {P(st, 'style').name}/parts/<ID>.json (steps/1-pack.md). No other file is written by hand"]
 
@@ -1339,7 +1369,7 @@ def c_gate(st):
         return ["waits for render: the gate reads the finished film"], []
     j = jload(q)
     if not j:
-        return [f"{q} missing"], [f"{S}/qa_gate.py {f} --project {P(st, 'project')} --timeline ... --voice ... --music ..."]
+        return [f"{q} missing"], [f"{S}/qa_gate.py {f} --project {P(st, 'project')} --timeline ... --voice ... --music build/stems/music_ducked.wav  (also when the film has no music: the stem is silent then)"]
     miss = []
     if mtime(q) < mtime(f) and not fix_pass(st):
         miss.append("qa_gate.json is older than the film: run the gate again (route C: or list the fixed shots' stills "
@@ -1417,6 +1447,113 @@ def c_deliver(st):
     return miss, []
 
 
+# ---- film of a drawn channel (lib/drawn_mode.py says what is right, drawn.py does the work)
+def d_analyse(st):
+    miss, _ = c_analyse(st)
+    style = P(st, "style")
+    return ([f"{style / 'fingerprint.json'} missing: the numbers this film is held against"] if miss else []), [f"{S}/fingerprint.py measure {P(st, 'reap')}/full/*.mp4 --out {style / 'fingerprint.json'}"]
+
+
+def d_plan(st):
+    b = P(st, "build")
+    miss = [f"no word timings in {b} (words.json / transcript.json)"] if not any((b / n).exists() for n in ("words.json", "transcript.json")) else []
+    miss += [f"{b / n} missing" for n in ("plan.json", "timeline.json") if not (b / n).exists()]
+    todo = ["steps/2-plan.md, the row for drawn channels; references/drawn-animation.md, 4: place, who, action, joke, camera, what comes back",
+            f"{S}/analyze.py VOICE --transcribe", f"{S}/build_timeline.py ...", f"{S}/drawn.py plan {st['dir']}"]
+    plan = jload(b / "plan.json")
+    if plan is None:
+        return miss or [f"{b / 'plan.json'} is no valid JSON"], todo
+    stop, look = drawn_mode.check_plan(plan, jload(b / "timeline.json"), P(st, "style"))
+    beats = [dict(id=str(s.get("id")), device=k) for s in drawn_mode.plan_rows(plan) for k in drawn_mode.as_list(s.get("kit"))]
+    if not stop and jload(b / "reference-beats.json") != beats:  # what this film used of the kit: the kit notes it when the film is finished
+        drawn_mode.dump(b / "reference-beats.json", beats)
+    return miss + stop, [f"look: {x}" for x in look] + todo
+
+
+def d_cast(st):
+    pr, plan = P(st, "project"), jload(P(st, "build") / "plan.json")
+    if not plan:
+        return ["waits for plan: it says who and what is needed"], []
+    miss = drawn_mode.toon_rows(pr, read(P(st, "style") / "DNA.md"), drawn_mode.sets3d(P(st, "style")))
+    if miss:
+        return miss, [f"{S}/drawn.py start {st['dir']}"]
+    return drawn_mode.cast_rows(plan, pr, P(st, "review") / "CAST.md"), \
+        [f"{S}/{drawn_mode.maker(P(st, 'style'))} still {pr} 1,3,5   (a sheet of all people side by side, one picture of each place)",
+         "review/CAST.md: `- hero: what you saw, front, side and from behind (cast_1.jpg)`, one line for each person and each place"]
+
+
+def d_build(st):
+    pr, tl = P(st, "project"), jload(P(st, "build") / "timeline.json") or {}
+    ids = [str(s.get("id")) for s in tl.get("shots", []) if s.get("id")]
+    if not ids:
+        return ["waits for plan: no timed shots yet"], []
+    return drawn_mode.build_rows(ids, pr), [f"{S}/drawn.py start {st['dir']}   (the seconds of the shots, after every change of the timeline)",
+                                            "writers in parallel, one file shots/NN_name.js each (assets/drawn_starter/WRITER.md)", f"{S}/{drawn_mode.maker(P(st, 'style'))} strip {pr} 3-6   (look at every action like this)"]
+
+
+def d_check(st):
+    pr = P(st, "project")
+    if not drawn_mode.shot_ids(pr):
+        return ["waits for build: no shot is written yet"], []
+    todo = [f"{S}/drawn.py check {st['dir']}", "a false alarm: `- eye-out 4.20: why it is right (picture.jpg)` in review/DISMISSED.md"]
+    j = jload(pr / "check" / "CHECK.json")
+    if not isinstance(j, dict):
+        return [f"{pr / 'check' / 'CHECK.json'} missing: {S}/drawn.py check {st['dir']}"], todo
+    if j.get("sha1") != drawn_mode.sha(pr) and not reviewed(st):
+        return ["the drawing changed after the check: run it again"], todo
+    dis = dismissed(st)
+    return drawn_mode.open_faults(j.get("faults") or [], lambda c, t: is_dismissed(dis, c, t=t)), todo
+
+
+def d_render(st):
+    f, pr, miss = P(st, "final"), P(st, "project"), []
+    todo = [f"{S}/{drawn_mode.maker(P(st, 'style'))} render {pr}", f"{S}/mix_audio.py mix ...   (steps/5-check-and-render.md)", f"{S}/drawn.py join {st['dir']} --audio build/mix.wav"]
+    if not f.exists():
+        return [f"{f} missing"], todo
+    made = min(mtime(f), mtime(pr / "render" / "film.mp4") or mtime(f))
+    if made < max((changed_at(st, p) for p in drawn_mode.sources(pr)), default=0) - 1:
+        miss.append(f"the film is older than the drawing: render again ({drawn_mode.maker(P(st, 'style'))} render --from --to draws a stretch alone), then join")
+    elif mtime(f) < mtime(pr / "render" / "film.mp4") - 1:
+        miss.append("the picture was rendered again after the film was joined: drawn.py join")
+    tl = jload(P(st, "build") / "timeline.json") or {}
+    want, got = tl.get("total") or tl.get("duration"), duration(f)
+    if got is None:
+        miss.append(f"{f.name} is not playable")
+    elif want and abs(float(want) - got) > 0.2:
+        miss.append(f"{f.name} is {got:.2f} s, the timeline is {float(want):.2f} s")
+    return miss, todo
+
+
+def d_motion(st):
+    f, m = P(st, "final"), P(st, "review") / "motion" / "MOTION.md"
+    if not f.exists():
+        return ["waits for render: the sheets are made of the finished film"], []
+    todo = [f"{S}/drawn.py motion {st['dir']}", "a false alarm: `- dead 12.40: why (sheet.jpg)` in review/DISMISSED.md"]
+    if mtime(m) < mtime(f):
+        return [f"{m} {'is older than the film' if m.exists() else 'missing'}: it takes under a minute, run it on every render"], todo
+    dis, miss = dismissed(st), []
+    for at, sid, chk in re.findall(r"^\|\s*(\d+:[\d.]+)\s*\|\s*(\S+)\s*\|\s*([\w-]+)\s*\|", read(m), re.M):
+        s = int(at.split(":")[0]) * 60 + float(at.split(":")[1])
+        if not is_dismissed(dis, chk, t=s):
+            miss.append(f"{chk} at {at} ({sid}): repair it, or dismiss it in review/DISMISSED.md as `- {chk} {s:.2f}: why (sheet.jpg)`")
+    return miss, todo
+
+
+def reviewed(st):
+    """the film was reviewed once: what follows is the one round of repairs"""
+    return drawn_mode.review_answers(P(st, "review") / "REVIEW.md")[1] and bool(re.search(r"\bfixed:", read(P(st, "review") / "REVIEW.md")))
+
+
+def d_byeye(st):
+    p = P(st, "review") / "REVIEW.md"
+    if not P(st, "final").exists():
+        return ["waits for render: the review is of the finished film"], []
+    todo = [f"give {p} to one agent that drew nothing here: it answers every cell from the sheets of review/motion",
+            "then one round of repairs: `fixed: what (picture.jpg)` instead of OPEN, render, join, drawn.py motion"]
+    ids = [str(s.get("id")) for s in (jload(P(st, "build") / "timeline.json") or {}).get("shots", []) if s.get("id")]
+    return drawn_mode.review_rows(p, ids, P(st, "review")), todo
+
+
 STEPS = {
     "pack": [("setup", "Setup: tools present", c_setup),
              ("list", "The channel's videos, the list of effects, the channel on one page (DNA.md), the kit made", k_list),
@@ -1447,7 +1584,31 @@ STEPS = {
              ("feel", "Does it feel like the channel: fingerprint in range, blind test", c_feel),
              ("byeye", "By-eye review: cut sheets, pair sheets, one fresh reviewer, no open finding", c_byeye),
              ("deliver", "Deliver: film, STYLE.md, CREDITS.md", c_deliver)],
+    # a film whose kit is of a drawn channel (lib/drawn_mode.py, references/drawn-animation.md): no footage to find, other faults to look for
+    "drawn": [("setup", "Setup: tools present", c_setup),
+              ("intake", "Intake: reference, content, output recorded", c_intake),
+              ("analyse", "The channel is measured (the kit's fingerprint)", d_analyse),
+              ("spec", "Spec: STYLE.md + feasibility told to the user", c_film_spec),
+              ("plan", "Script, voice-over word timings, a drawn idea for every sentence, timeline", d_plan),
+              ("cast", "The people and places of this film, drawn and looked at before any shot", d_cast),
+              ("build", "Every shot is written", d_build),
+              ("check", "Nothing broken in the drawing: eyes, feet, arms, lettering, empty or dead pictures", d_check),
+              ("render", "Render: final film, newer than the drawing, right length", d_render),
+              ("recordings", "Verify music and effects against source recordings", c_recordings),
+              ("motion", "In motion: every shot looked at on its sheets", d_motion),
+              ("feel", "Does it feel like the channel: fingerprint in range, blind test", c_feel),
+              ("byeye", "One fresh reviewer for the whole film, one round of repairs, nothing open", d_byeye),
+              ("deliver", "Deliver: film, STYLE.md, CREDITS.md", c_deliver)],
 }
+
+
+def drawn(st):
+    return bool(st.get("paths")) and drawn_mode.of(P(st, "style")) == "drawn"
+
+
+def steps_of(st):
+    """the steps of this job. A film whose kit is of a drawn channel has its own list; every other job keeps the one it always had"""
+    return STEPS["drawn"] if st["job"] == "film" and drawn(st) else STEPS[st["job"]]
 
 
 # the finer questions a kit was once stopped by. `run.py check NAME` still answers each of them; none keeps a kit open any more
@@ -1494,7 +1655,7 @@ def only_to_tell(miss):
 
 def evaluate(st):
     res, blocked = [], False
-    for key, title, fn in STEPS[st["job"]]:
+    for key, title, fn in steps_of(st):
         state, miss, todo, w = state_of(st, key, fn)
         if state == "DONE" and blocked:
             state = "DONE*"
@@ -1638,9 +1799,11 @@ def how(t):
 def show(st, res, verbose_key=None, everything=False):
     print(f"job: {st['job']}  dir: {st['dir']}  ref: {st.get('ref')}")
     print(f"S={SCRIPTS.as_posix()}")
+    if mode := drawn_mode.line(P(st, "style"), P(st, "reap")):
+        print(mode)
     mark = {"DONE": "[x]", "DONE*": "[x]", "OPEN": "[ ]", "WAIT": "[.]", "WAIVED": "[~]"}
     first_open = next((r for r in res if r[2] == "OPEN" and not only_to_tell(r[3])), None) or next((r for r in res if r[2] in NOT_DONE), None)
-    order = [k for k, _, _ in STEPS[st["job"]]]
+    order = [k for k, _, _ in steps_of(st)]
     for key, title, state, miss, todo, w in res:
         if key not in order:
             print(f"{title}: {'nothing missing' if not miss else 'see below'}. This is information: it does not keep the kit open")
@@ -1656,7 +1819,7 @@ def show(st, res, verbose_key=None, everything=False):
         if main:
             print(f"Main devices: {len(main) - len(first)} of {len(main)} proven" + (f", left: {', '.join(first)}" if first else ": the film's scenes can be built") +
                   f". Second wave: {len(rest)} left\n")
-    if st["job"] == "film" and not verbose_key:
+    if st["job"] == "film" and not verbose_key and not drawn(st):
         try:
             beats = fidelity_targets(st)
         except (ValueError, TypeError, KeyError):
@@ -1695,7 +1858,7 @@ def cmd_both(a):
     d, now = Path(a.dir), dt.datetime.now().isoformat(timespec="seconds")
     user = {k.partition("=")[0]: k for k in a.set or []}
     for job, other in (("pack", "film"), ("film", "pack")):
-        sub = argparse.Namespace(**{**vars(a), "dir": str(d / job), "job": job, "no_awake": a.no_awake or job == "film", "with_": f"../{other}", "at": now,
+        sub = argparse.Namespace(**{**vars(a), "music": getattr(a, "music", None) if job == "film" else None, "dir": str(d / job), "job": job, "no_awake": a.no_awake or job == "film", "with_": f"../{other}", "at": now,
                                     "set": [v for k, v in user.items() if (k in ("reap", "style")) == (job == "pack")]})
         if job == "film":
             pk = load(d / "pack")
@@ -1708,6 +1871,8 @@ def cmd_start(a):
     if a.job == "both":
         return cmd_both(a)
     d = Path(a.dir)
+    if getattr(a, "music", None):
+        music_answer.read(a.music, "", d)                        # a wrong file name stops before anything is written
     d.mkdir(parents=True, exist_ok=True)
     p = d / "RUN.json"
     st = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -1735,6 +1900,8 @@ def cmd_start(a):
     if st["job"] == "film" and not st.get("with") and (jload(pk / "RUN.json") or {}).get("job") == "pack":
         st["with"] = str(pk)                                 # a film pointed at a pack's folder: the two clocks are shown together
     save(d, st)
+    if getattr(a, "music", None):
+        set_music(P(st, "style"), a.music, getattr(a, "said", None))
     print(f"{p} written. Paths: " + ", ".join(f"{k}={v}" for k, v in st["paths"].items()))
     res = evaluate(st)
     st["awake"] = not a.no_awake
@@ -1745,6 +1912,7 @@ def cmd_start(a):
     elif any(r[2] in NOT_DONE for r in res):
         print(awake.start(d, a.awake_hours))
     show(st, res)
+    ask_music(st)
 
 
 def both_dirs(d):
@@ -1765,6 +1933,7 @@ def cmd_status(a):
                 show_halves(st)
             print(f"\n=== {st['job']}")
             show(st, res)
+            ask_music(st)
             ask_for_more(st, res)
         return
     st = load(a.dir)
@@ -1781,7 +1950,49 @@ def cmd_status(a):
     if line:
         print(line + "\n")
     show(st, res)
+    ask_music(st)
     ask_for_more(st, res)
+
+
+def ask_music(st):
+    """before the first film with a kit, until the user has answered: the block that tells the agent to ask. Afterwards the answer in one line"""
+    if st["job"] == "film" and not st.get("finished"):
+        print("\n" + (music_answer.question(P(st, "style"), st, f"python {SCRIPTS.as_posix()}/run.py") or music_answer.line(P(st, "style"), st)))
+
+
+def set_music(style, ask, words, film=None):
+    """the answer into the kit, or with `film` into the RUN.json of that film alone"""
+    a = music_answer.read(ask, words, film["dir"] if film else style)
+    if film:
+        film["music"] = a
+        save(film["dir"], film)
+    else:
+        why = music_answer.keep(style, a)
+        if why:
+            sys.exit(f"the answer could not be kept: {why}")
+    return a
+
+
+def describe(st):
+    """out/DESCRIPTION.txt of a finished film: the credits the user pastes. -> what finish prints"""
+    f, d = P(st, "final"), Path(st["dir"])
+    rows = (jload(recorded_audio.receipt(f)) or {}).get("sources") or []
+    text, notes = music_answer.description(rows, P(st, "style"), st, read(d / "CREDITS.md"), read(d / "ASSETS.md"))
+    p = f.parent / "DESCRIPTION.txt"
+    st["description"] = music_answer.write(p, text, st.get("description") or "")
+    save(d, st)
+    said = [f"GIVE THE USER THIS TEXT in the message that hands over the film: it has to go into the video's description ({p}). It is ready to copy:", "-----", text, "-----"] if text else \
+        ["Nothing in this film asks for a credit: there is no text for the video's description."]
+    return "\n".join(said + [f"  {x}" for x in notes])
+
+
+def music_told(st):
+    """the first lines of the report: what was decided about music, and by whom"""
+    n = sum(r.get("role") == "music" for r in (jload(recorded_audio.receipt(P(st, "final"))) or {}).get("sources") or [])
+    if music_answer.holds(P(st, "style"), st)[0]:
+        return music_answer.line(P(st, "style"), st)
+    return (f"Music: NOBODY ANSWERED the question about music, so the film {f'was made with music ({n} tracks)' if n else 'was to have music, and there is none in it'}. Tell the user, and that a film without it "
+            f"is one new mix away: `run.py music --dir {Path(st['dir']).as_posix()} no`")
 
 
 def ask_for_more(st, res):
@@ -1817,9 +2028,9 @@ def note_began(st):
 def cmd_check(a):
     """that step and no other: the browser check of `rebuild` starts only here (and in finish)"""
     st = load(a.dir)
-    step = next(((k, t, f) for k, t, f in STEPS[st["job"]] + DETAILS.get(st["job"], []) if k == a.step), None)
+    step = next(((k, t, f) for k, t, f in steps_of(st) + DETAILS.get(st["job"], []) if k == a.step), None)
     if not step:
-        sys.exit(f"unknown step {a.step}: {', '.join(k for k, _, _ in STEPS[st['job']])}" +
+        sys.exit(f"unknown step {a.step}: {', '.join(k for k, _, _ in steps_of(st))}" +
                  (f". Information only: {', '.join(k for k, _, _ in DETAILS[st['job']])}" if st["job"] in DETAILS else ""))
     note_began(st)
     st["browser"] = True
@@ -1830,7 +2041,7 @@ def cmd_check(a):
     if st.get("began") and new.pop("idle", None):
         new["began"] = st["began"]
     st = new
-    order = [k for k, _, _ in STEPS[st["job"]]]
+    order = [k for k, _, _ in steps_of(st)]
     if state in ("DONE", "WAIVED") and a.step in order and a.step not in st.get("early", []):
         if a.step not in st.setdefault("passed", {}) and any(k not in st["passed"] for k in order[:order.index(a.step)]):
             st["early"] = sorted({*st.get("early", []), a.step})        # passed ahead of its turn: the next status decides
@@ -1846,6 +2057,18 @@ def cmd_wait(a):
     print(f"{a.minutes:g} min of waiting noted ({a.why}); {sum(w['minutes'] for w in st['waits']):g} in all for the {st['job']}")
 
 
+def cmd_mode(a):
+    """the user's word: is this channel drawn or not? Kept in the kit, for every film made with it"""
+    st = load(a.dir)
+    if a.mode:
+        if len((a.said or "").split()) < 2:
+            sys.exit("quote what the user said: run.py mode drawn --said \"...\"")
+        drawn_mode.say(P(st, "style"), a.mode, a.said, getattr(a, "sets", None) or "")
+        if a.mode == "drawn" and (P(st, "style") / "style.json").exists():
+            drawn_mode.starter(P(st, "style"), P(st, "reap"))
+    print(drawn_mode.line(P(st, "style"), P(st, "reap")) or "Mode: normal (neither the first pictures nor DNA.md say drawn). Is it a cartoon all the same? The user's word is enough: `run.py mode drawn --said \"...\"`, with `--sets 3d` when drawn people stand in places built in 3D")
+
+
 def cmd_confirm(a):
     st = load(a.dir)
     st.setdefault("confirmed", {})[a.step] = {"how": a.how, "at": dt.datetime.now().isoformat(timespec="seconds")}
@@ -1855,10 +2078,10 @@ def cmd_confirm(a):
 
 def cmd_waive(a):
     st = load(a.dir)
-    keys = [k for k, _, _ in STEPS[st["job"]] + [q for q in DETAILS.get(st["job"], []) if q[0] == "backlog"]]
+    keys = [k for k, _, _ in steps_of(st) + [q for q in DETAILS.get(st["job"], []) if q[0] == "backlog"]]
     if a.step not in keys:
         sys.exit(f"unknown step {a.step}: {', '.join(keys)}")
-    if (st["job"], a.step) in (("pack", "list"), ("pack", "film"), ("pack", "faults"), ("pack", "kit")) or a.step in ("setup", "done-gate", "gate", "audit", "render", "recordings", "fidelity", "dna", "motion", "feel"):
+    if (st["job"], a.step) in (("pack", "list"), ("pack", "film"), ("pack", "faults"), ("pack", "kit")) or a.step in ("setup", "done-gate", "gate", "audit", "render", "recordings", "fidelity", "dna", "motion", "feel") or drawn(st) and a.step in ("check", "cast", "build"):
         sys.exit(f"{a.step} cannot be waived: it is what proves the result works")
     if len(a.user_said.split()) < 3:
         sys.exit("quote the user's own words (what they said that allows skipping this step)")
@@ -1924,6 +2147,26 @@ def kit_job(folder):
         sys.exit(f"the kit lies in the folder of a film ({d}): give it a folder of its own, KIT/style, and use that as --dir")
     t = dt.datetime.now().isoformat(timespec="seconds")
     return d, dict(created=t, dir=str(d), job="pack", paths=dict(DEFAULT_PATHS, style=style.name), effects="all", ref=(jload(style / "style.json") or {}).get("source") or st.get("ref"), finished=t, passed={})
+
+
+def cmd_music(a):
+    two = both_dirs(a.dir)
+    d = two[-1] if two else Path(a.dir)
+    st = load(d) if (d / "RUN.json").exists() else {}
+    film = st if st.get("job") == "film" else None
+    style = P(st, "style") if st else next((x for x in (d / "style", d) if (x / "style.json").exists()), None)
+    if not style:
+        sys.exit(f"no kit and no film in {d}: give --dir the folder of the film or of its kit")
+    if a.this_film and not film:
+        sys.exit(f"--this-film needs the folder of a film, {d} is a kit")
+    if a.answer:
+        set_music(style, a.answer, a.said, film if a.this_film else None)
+    print(music_answer.line(style, film))
+    if a.answer and not a.this_film and film and film.get("music"):
+        print("The kit has the new answer; this film keeps its own one (change it with --this-film)")
+    if a.answer and film and P(film, "final").exists():
+        miss = c_recordings(film)[0]
+        print("The film that is there does not fit this answer yet:\n" + "\n".join(f"  {x}" for x in miss) if miss else "The film that is there fits this answer")
 
 
 def cmd_more(a):
@@ -1996,7 +2239,8 @@ def cmd_finish(a):
     else:
         st.pop("finished", None)
     save(a.dir, st)
-    lines = [f"# Run report: {st['job']} job", "", f"- folder: `{st['dir']}`", f"- reference: {st.get('ref')}",
+    told = [music_told(st)] if st["job"] == "film" else []
+    lines = [f"# Run report: {st['job']} job", "", *(f"- {x}" for x in told), f"- folder: `{st['dir']}`", f"- reference: {st.get('ref')}",
              f"- checked: {dt.datetime.now().isoformat(timespec='seconds')}", "", "| # | step | state |", "|---|---|---|"]
     for i, (key, title, state, miss, _, w) in enumerate(res, 1):
         lines.append(f"| {i} | {title} | {state.rstrip('*')}{' - user said: ' + w if w else ''} |")
@@ -2033,6 +2277,7 @@ def cmd_finish(a):
         print("\nTell the user this\n" + "\n".join(tell))
     print(f"\nFINISHED. RUN_REPORT.md written. Paste the checklist above in your reply to the user.")
     if st["job"] == "film":
+        print("\n" + told[0] + "\n\n" + describe(st))
         note_film(st)
         ask_for_more(st, res)
 
@@ -2047,6 +2292,8 @@ def main():
     s.add_argument("--content")
     s.add_argument("--output")
     s.add_argument("--effects", help="pack: how many of the most used effects to build, or all (default 40)")
+    s.add_argument("--music", nargs="+", metavar="yes|no|FILE", help="does the user want music: yes, no, or their own tracks. Kept in the kit for every later film; `run.py music` changes it")
+    s.add_argument("--said", metavar="WORDS", help="the user's words to --music")
     s.add_argument("--set", action="append", metavar="KEY=PATH")
     s.add_argument("--no-awake", action="store_true", help="let the computer sleep during the job (start keeps it awake; the screen may turn off)")
     s.add_argument("--awake-hours", type=float, default=awake.HOURS, help="the longest it is kept awake (default %(default)g)")
@@ -2061,6 +2308,16 @@ def main():
     g.add_argument("--effects", nargs="+", metavar="N|all|ID", help="how many more, all that wait, or these ids (F2:d07 = made in film 2 for its shot d07)")
     g.add_argument("--no", nargs="?", const="no", metavar="WORDS", help="the user does not want more: kept, so that nobody asks again")
     g.add_argument("--undo", action="store_true", help="an update that failed: the kit as it was before")
+    u = sub.add_parser("music", help="does the user want music in the video")
+    u.add_argument("answer", nargs="*", metavar="yes|no|FILE", help="yes, no, or the user's own tracks (files, or their folder). Nothing: show the answer that holds")
+    u.add_argument("--dir", default=".", help="the film's folder, or the kit's")
+    u.add_argument("--said", metavar="WORDS", help="the user's words")
+    u.add_argument("--this-film", action="store_true", help="for this film alone; the kit keeps its answer")
+    q = sub.add_parser("mode", help="is the channel drawn animation? The user's word wins over the measure and DNA.md")
+    q.add_argument("mode", nargs="?", choices=["drawn", "normal"], help="nothing: show the mode that holds")
+    q.add_argument("--sets", choices=["3d", "drawn"], help="drawn channels: the places behind the people are built in 3D, or drawn like them (without it DNA.md says it: `- 3d: 90 %%`)")
+    q.add_argument("--dir", default=".")
+    q.add_argument("--said", metavar="WORDS", help="the user's words")
     c = sub.add_parser("check")
     c.add_argument("step")
     c.add_argument("--dir", default=".")
@@ -2078,7 +2335,7 @@ def main():
     w.add_argument("--dir", default=".")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    {"start": cmd_start, "status": cmd_status, "check": cmd_check, "finish": cmd_finish, "wait": cmd_wait, "review": cmd_review, "more": cmd_more,
+    {"start": cmd_start, "status": cmd_status, "check": cmd_check, "finish": cmd_finish, "wait": cmd_wait, "review": cmd_review, "more": cmd_more, "music": cmd_music, "mode": cmd_mode,
      "confirm": cmd_confirm, "waive": cmd_waive}[a.cmd](a)
 
 

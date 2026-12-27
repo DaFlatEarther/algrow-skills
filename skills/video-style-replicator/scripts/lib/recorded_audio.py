@@ -28,7 +28,7 @@ def checked(rows,base):
         if role in {"sfx","ambience"} and row["origin"]=="artist_release":
             raise ValueError("effects require a library, user or field recording")
         if not all(str(row.get(k) or "").strip() and "<" not in str(row[k]) for k in ("file","credit","source","license")):
-            raise ValueError("audio requires file, credit, source and license")
+            raise ValueError(f"{Path(str(row.get('file') or 'a row without a file')).name}: audio requires file, credit, source and license")
         if BANNED.search(" ".join(str(row.get(k,"")) for k in ("credit","source","method","origin","file")).replace("_"," ")):
             raise ValueError("code-generated or procedural audio is blacklisted")
         f=(base/row["file"]).resolve()

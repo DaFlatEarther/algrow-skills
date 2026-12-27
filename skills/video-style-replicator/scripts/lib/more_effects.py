@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pack_parts as PP
 
-FILE, KEPT, ASK_AT = "films.json", "kept", 2
+FILE, MUSIC, KEPT, ASK_AT = "films.json", "music.json", "kept", 2        # music.json: the user's answer about music (lib/music_answer.py)
 CODE = re.compile(r"F(\d+):(.+)", re.I)                          # an effect made during film 2, for its shot d07: F2:d07
 OF = re.compile(r"(?:demo_)?([a-z]{1,3}\d{1,3}[a-z]?)(?![a-z0-9])", re.I)
 WAS = ("created", "began", "finished", "passed", "waits", "early", "effects", "with")
@@ -200,10 +200,10 @@ def next_id(style, eff):
 
 
 def files_kept(style):
-    """what is copied before an update: the pages and data of the kit, its shared code, and the files of the effects. Not films.json: films go on"""
+    """what is copied before an update: the pages and data of the kit, its shared code, and the files of the effects. Not films.json and music.json: films go on"""
     S = Path(style)
     for q in ("*.json", "*.md", "parts/*", "proof/*.md", "pack/*.md", "pack/*.html", "pack/*.css", "pack/devices/*", "pack/compositions/*"):
-        yield from (f for f in sorted(S.glob(q)) if f.is_file() and f.name != FILE)
+        yield from (f for f in sorted(S.glob(q)) if f.is_file() and f.name not in (FILE, MUSIC))
 
 
 def keep(style):

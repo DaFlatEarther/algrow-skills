@@ -35,12 +35,15 @@ then the shot record of the demo (its ref and at). The sharpest file of the vide
 FAULT not-measured "page checks did not run" is one too: nobody has looked for cut texts and crops then. Such an effect never counts as
 unchanged: the next call runs its checks again, without filming it again. (Mostly pack/assets/gsap.min.js was missing: it is fetched by itself.)
 
-Several agents may run it at the same time: the call with the fewest pictures left goes first, so one effect does not wait behind eight. When style/look.json is there, our clip gets the look of the channel, as the film will. Exit 1 only when an
+Several agents may run it at the same time: with VSR_PROOF_DESK=on ONE CAMERA PER KIT (proof_desk.py) takes the orders in the order of their arrival, films several effects side by side in one browser and gives each caller
+his lines and his exit code. A call holds 10 MB while it waits; put it in the background and write the next effect. Nothing new is started while less than 6 GB of memory are free (8 with the
+light switch); it says so in one line. FAULT lost-pieces: a part of the picture is missing for some pictures and then back (a large <img> under a 3D transform: put it on one canvas).
+WARNING: the demo is shorter than its moment, so nobody sees the end of the effect. When style/look.json is there, our clip gets the look of the channel, as the film will. Exit 1 only when an
 effect could not be proven. Four pictures are taken with each screenshot, in the browser look.py keeps open; a page that needs HyperFrames' own runtime
 goes the slow way by itself. VSR_PROVE_TIMES=1 says where the seconds went.
 """
-import argparse
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -61,6 +64,7 @@ import film_look  # noqa: E402
 import gsap_file  # noqa: E402
 import look  # noqa: E402
 import priority  # noqa: E402
+import proof_desk  # noqa: E402
 
 SCORER = 2                       # raise it when sheets or numbers change: every proof is then made again from its clip
 WHOLE = .8                       # a box over this share of the frame measures the ground, not the effect
@@ -73,6 +77,7 @@ SW, SH = 640, 360                # small copies of both sides: side_by_side.mp4 
 AW, AH = 480, 270                # the size at which both sides are measured
 FF = ["ffmpeg", "-v", "error", "-nostdin", "-y"]
 TOLD = os.environ.get("VSR_PROVE_TIMES")                # says where the seconds went
+DESK = None                      # the camera of the kit (proof_desk.py) when this runs in its server; None: this call films for itself
 ALL = """async ([js, args]) => { const F = [...document.querySelectorAll('iframe')];
   return Promise.all(args.map((a, i) => F[i].contentWindow.eval('(' + js + ')')(a))); }"""
 # finish rules a viewer sees -> the name of the fault
@@ -80,7 +85,7 @@ SEEN = {"text-cut": "text-box", "picture-text-cut": "text-box", "box-cut": "text
 
 
 def told(what, t):
-    if TOLD:
+    if TOLD or DESK and getattr(DESK.order(), "times", False):
         print(f"    [{what} {time.time() - t:.1f} s]", file=sys.stderr, flush=True)
     return time.time()
 
@@ -90,6 +95,11 @@ def jload(f, default=None):
         return json.loads(Path(f).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return default
+
+
+def carry(do):
+    """a function for another thread; in the server its words go to the caller of this order"""
+    return DESK.carry(do) if DESK else do
 
 
 def put(f, text):
@@ -201,6 +211,7 @@ class Effect:
         self.file = None
         self.given = given
         self.unseen = ""                                       # why the page itself could not be measured
+        self.lost_files, self.cwd, self.t0 = [], Path("."), None
 
     def find_page(self):
         f, d, i = page_file(self.style, self.d), self.pack / "compositions", self.id.lower()
@@ -218,7 +229,7 @@ class Effect:
         return self
 
     def _find(self, f):
-        for base in (Path("."), self.job, self.style, self.pack):
+        for base in (self.cwd, self.job, self.style, self.pack):
             if f and (base / f).is_file():
                 return (base / f).resolve()
         return None
@@ -256,7 +267,8 @@ class Effect:
         if max(f.stat().st_mtime for f in src) <= self.file.stat().st_mtime + 1:
             return
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(SCRIPTS), str(d), os.environ.get("PYTHONPATH", "")]), PYTHONIOENCODING="utf-8")
-        r = subprocess.run([sys.executable, str(demo)], cwd=str(self.job), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        with DESK.demo() if DESK else contextlib.nullcontext():
+            r = subprocess.run([sys.executable, str(demo)], cwd=str(self.job), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             raise LookupError(f"{self.id}: {demo.name} failed: {(r.stderr or r.stdout).strip().splitlines()[-1][:300]}")
         print(f"{self.id}: page written again by {demo.name}", flush=True)
@@ -434,23 +446,26 @@ def slow_way(e, why):
         raise RuntimeError(f"{e.id}: not filmed: {(r.stderr or r.stdout).strip()[-300:]}")
 
 
-def film(todo, checks, L, say, probed):
-    """all pieces of all effects from the places for stills: one tab, another while nobody waits. Each effect is reported as soon as its last piece is there"""
-    lock, work, left, probes = threading.Lock(), [("probe", e, 0) for e in checks], {}, [len(checks)]
-    if not checks:
-        probed.set()
-    for e in todo:
-        e.t0, e.lost, e.warn, e.loose = time.time(), [], [], []
-        (e.out / "ours").mkdir(parents=True, exist_ok=True)
-        why = e.scene.needs_render()
-        firsts = [] if why else list(range(0, e.n, PIECE))
-        if len(firsts) > 1 and e.n - firsts[-1] < PIECE // 3:
-            firsts.pop()                                                  # a short rest goes with the piece before it
-        e.pieces = [(a, (firsts[k + 1] if k + 1 < len(firsts) else e.n) - a, e.out / "ours" / f".piece{k}.mp4") for k, a in enumerate(firsts)]
-        left[e.id] = max(1, len(firsts))
-        work += [("film", e, k) for k in range(len(firsts))] or [("slow", e, why)]
+class Shoot:
+    """what one call has to measure and to film in the browser, piece by piece: work = [(what, effect, piece)]. Each effect is reported (say) as soon as its last piece is there"""
 
-    def finish(e):
+    def __init__(self, todo, checks, L, say, probed):
+        self.lock, self.work, self.left, self.probes, self.L, self.say, self.probed = threading.Lock(), [("probe", e, 0) for e in checks], {}, len(checks), L, say, probed
+        if not checks:
+            probed.set()
+        for e in todo:
+            e.lost, e.warn, e.loose = [], [], []
+            (e.out / "ours").mkdir(parents=True, exist_ok=True)
+            why = e.scene.needs_render()
+            firsts = [] if why else list(range(0, e.n, PIECE))
+            if len(firsts) > 1 and e.n - firsts[-1] < PIECE // 3:
+                firsts.pop()                                              # a short rest goes with the piece before it
+            e.pieces = [(a, (firsts[k + 1] if k + 1 < len(firsts) else e.n) - a, e.out / "ours" / f".piece{k}.mp4") for k, a in enumerate(firsts)]
+            self.left[e.id] = max(1, len(firsts))
+            self.work += [("film", e, k) for k in range(len(firsts))] or [("slow", e, why)]
+        self.open, self.past = len(self.work), set()                      # pieces that are not done yet, and those that are
+
+    def finish(self, e):
         if e.problem:
             return
         if e.pieces:
@@ -467,6 +482,75 @@ def film(todo, checks, L, say, probed):
         q.lost, q.warn, q.seconds = sorted(set(e.lost)), sorted(set(e.warn)), e.seconds
         put(e.record, json.dumps({**look.clip_record(e.scene, 0., e.n, e.fps, e.clip, q), "made_of": e.film_key, "no_font_file": sorted(set(e.loose))}, indent=1))
 
+    def do(self, desk, task):
+        """one piece in this tab"""
+        what, e, k = task
+        e.t0 = e.t0 or time.time()
+        for go in (1, 2):
+            try:
+                if what == "probe":
+                    probe(desk, e)
+                elif what == "film" and not e.problem:
+                    a, n, f = e.pieces[k]
+                    x, y, z = film_piece(desk, e, a, n, f, self.L)
+                    e.lost += x
+                    e.warn += y
+                    e.loose += z
+                elif what == "slow":
+                    desk._leave()
+                    slow_way(e, k)
+                break
+            except Exception as x:  # noqa: BLE001        (the tab closed or hung: once more in a new one)
+                if go == 2:
+                    if what == "probe":
+                        if isinstance(x, PageError):         # anything else: from_page tries once more in a browser of its own
+                            e.unseen = e.unseen or str(x)[:200]
+                    else:
+                        e.problem = f"{e.id}: not filmed: {(str(x).splitlines() or [type(x).__name__])[0][:300]}"
+                elif what != "slow":
+                    desk.again()
+        self.over(task)
+
+    def failed(self, task, x):
+        """this piece ended with something nobody expected: the effect is not proven, the others go on"""
+        what, e, _ = task
+        if what != "probe":
+            e.problem = e.problem or f"{e.id}: not filmed: {type(x).__name__}: {str(x)[:200]}"
+        self.over(task)
+
+    def over(self, task):
+        what, e, _ = task
+        with self.lock:
+            if task in self.past:
+                return
+            self.past.add(task)
+        try:
+            with self.lock:
+                if what == "probe":
+                    self.probes -= 1
+                    if not self.probes:
+                        self.probed.set()
+                    return
+                self.left[e.id] -= 1
+                if self.left[e.id]:
+                    return
+            try:
+                self.finish(e)
+            except OSError as x:
+                e.problem = f"{e.id}: not filmed: {str(x)[:200]}"
+            self.say(e)
+        finally:
+            with self.lock:
+                self.open -= 1
+
+
+def film(todo, checks, L, say, probed):
+    """all pieces of all effects. In the server: in the line of the kit's camera. Else from the places for stills: one tab, another while nobody waits"""
+    s = Shoot(todo, checks, L, say, probed)
+    if DESK:
+        return DESK.film(s)
+    lock, work = s.lock, s.work
+
     def one(desk):
         while True:
             if desk is not desks[0]:                              # the others go when somebody waits for a place, and come back when nobody does
@@ -477,43 +561,10 @@ def film(todo, checks, L, say, probed):
             with lock:
                 if not work:
                     return
-                what, e, k = work.pop(0)
-            for go in (1, 2):
-                try:
-                    if what == "probe":
-                        probe(desk, e)
-                    elif what == "film" and not e.problem:
-                        a, n, f = e.pieces[k]
-                        x, y, z = film_piece(desk, e, a, n, f, L)
-                        e.lost += x
-                        e.warn += y
-                        e.loose += z
-                    elif what == "slow":
-                        desk._leave()
-                        slow_way(e, k)
-                    break
-                except Exception as x:  # noqa: BLE001        (the tab closed or hung: once more in a new one)
-                    if go == 2:
-                        if what == "probe":
-                            if isinstance(x, PageError):         # anything else: from_page tries once more in a browser of its own
-                                e.unseen = e.unseen or str(x)[:200]
-                        else:
-                            e.problem = f"{e.id}: not filmed: {(str(x).splitlines() or [type(x).__name__])[0][:300]}"
-                    elif what != "slow":
-                        desk.again()
-            if what == "probe":
-                with lock:
-                    probes[0] -= 1
-                    if not probes[0]:
-                        probed.set()
-            else:
-                with lock:
-                    left[e.id] -= 1
-                    last = not left[e.id]
-                if last:
-                    finish(e)
-                    say(e)
+                task = work.pop(0)
+            s.do(desk, task)
             desk.give_way()
+
     def pictures():
         with lock:
             return sum(e.pieces[k][1] if what == "film" else 20 if what == "probe" else 0 for what, e, k in work)
@@ -727,6 +778,48 @@ def flashes(S):
     return [i for i in range(S.zero + 1, S.n - 1) if S.D[i] > 8 and S.D[i + 1] > 8 and float(np.abs(S.G[i + 1].astype(np.int16) - S.G[i - 1]).mean()) < .25 * S.D[i]]
 
 
+def lost_pieces(S):
+    """[(picture, how many pictures)]: a part of the picture is gone for 1 to 8 pictures and then back. The browser drops pieces of a page that is too large for it (a map as a big
+    <img> under a 3D transform), and stills do not show it. A piece counts when it differs from what stood there before AND after while these two agree, all at once and by the same
+    amount for the whole run (light that fades does not), with less to see in it than before and after (a thing that passes brings its edges), larger than a cursor; and the rest of
+    the picture agrees before and after too (else something moves on, or it is a cut). All of the picture at once is a flash, see flashes()"""
+    import cv2
+    import numpy as np
+    W, H = 32, 18                                             # places of 60 x 60 pixels of 1920
+    G = S.G[S.zero:S.n]
+    if len(G) < 3 or any(g is None for g in G):
+        return []
+    small = lambda x: cv2.resize(x.astype(np.float32), (W, H), interpolation=cv2.INTER_AREA)
+    m, d = np.stack([small(g) for g in G]), np.stack([small(e) for e in S.E[S.zero:S.n]])
+    step = np.abs(m[1:] - m[:-1])
+    jump = (step > 9).sum((1, 2)) >= 6                        # only where enough places change at once can a piece go or come back
+    out, k, n = [], 1, len(G)
+    while k < n - 1:
+        got = 0
+        for L in range(1, 9) if jump[k - 1] else ():
+            if k + L >= n:
+                break
+            if not jump[k + L - 1]:
+                continue
+            a, b, run = m[k - 1], m[k + L], m[k:k + L]
+            apart, off = np.abs(a - b), np.minimum(np.abs(run - a), np.abs(run - b))
+            less = d[k:k + L].max(0) <= .7 * np.minimum(d[k - 1], d[k + L]) + 1.5
+            bad = (off.min(0) > 9) & (off.min(0) > 3 * apart + 4) & (off.min(0) >= .6 * np.abs(run - a).max(0)) & less
+            if not 6 <= bad.sum() <= .92 * W * H:
+                continue
+            near = [j for j in (*range(k - 6, k - 1), *range(k + L, k + L + 5)) if 0 <= j < n - 1]                # what the picture moves by itself just here
+            usual = np.median(step[near], 0) * (L + 1) if near else 0.
+            if ((apart > 8 + 2 * usual) & ~bad).sum() > max(6, bad.sum() // 3):
+                continue
+            parts, _, st, _ = cv2.connectedComponentsWithStats(bad.astype(np.uint8), connectivity=8)
+            if max((s[cv2.CC_STAT_AREA] for s in st[1:] if min(s[cv2.CC_STAT_WIDTH], s[cv2.CC_STAT_HEIGHT]) >= 2), default=0) >= 6:
+                got = L
+                out.append((S.zero + k, L))
+                break
+        k += max(1, got)
+    return out
+
+
 def empty(S, i):
     return i < S.n and S.G[i] is not None and float(S.G[i].std()) < 2.5
 
@@ -744,6 +837,14 @@ def from_pictures(e, T, O):
     f = flashes(O)
     if f and not (T and flashes(T)):
         e.faults.append(dict(check="flash", t=round((f[0] - LEAD) / FPS, 2), what=f"one picture alone differs from the ones beside it ({len(f)}x)", image="strip.jpg"))
+    p, theirs = lost_pieces(O), []
+    if p and T:
+        theirs = lost_pieces(T)                               # a lamp that flickers, a glitch: the channel does it too, at about that time or again and again
+        p = [] if len(theirs) >= 3 else [x for x in p if not any(abs((x[0] - O.zero) - (y[0] - T.zero)) <= 10 for y in theirs)]
+    if p:
+        at = ", ".join(f"{(i - LEAD) / FPS:.2f}" for i, _ in p[:12]) + (" ..." if len(p) > 12 else "")
+        e.faults.append(dict(check="lost-pieces", t=round((p[0][0] - LEAD) / FPS, 2), what=f"a piece of the picture is missing and then back, {len(p)}x, at {at} s ({sum(n for _, n in p)} pictures). "
+                             "A large picture that moves under a 3D transform loses its pieces in the film, not in stills: draw it on one canvas (or WebGL)", image="strip.jpg"))
 
 
 def from_page(todo, style):
@@ -805,17 +906,27 @@ def columns(T, O, total, most=72):
     return keep
 
 
-def grab(S, k, w, h):
-    """picture k of the strip, large, from the small copy of its side"""
-    if not S or not S.gap <= k < S.n:
-        return None
-    return look.pull(S.small, (k - S.gap) / FPS + .001, 1, FPS, w, h)[0]
+def grab(S, ks, w, h):
+    """{k: picture k of the strip, large}, from the small copy of its side, in one start of ffmpeg (six starts were half of the time of a sheet)"""
+    import numpy as np
+    at = sorted({k - S.gap for k in ks if S.gap <= k < S.n}) if S else []
+    if not at:
+        return {}
+    r = subprocess.run(FF + ["-threads", "2", "-i", str(S.small), "-an", "-vf", f"select='{'+'.join(f'eq(n,{i})' for i in at)}',scale={w}:{h}:force_original_aspect_ratio=decrease:flags=area,"
+                             f"pad={w}:{h}:-1:-1:0x303030,setsar=1", "-fps_mode", "passthrough", "-frames:v", str(len(at)), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdin=subprocess.DEVNULL, capture_output=True)
+    n = w * h * 3
+    return {i + S.gap: np.frombuffer(r.stdout, np.uint8, n, j * n).reshape(h, w, 3) for j, i in enumerate(at) if len(r.stdout) >= (j + 1) * n}
 
 
-def picture(x, w, h):
-    from PIL import Image
+def picture(x, w, h, over=False):
+    """over: this side has ended before this second. Said in words: a held or an empty picture is read as a freeze"""
+    from PIL import Image, ImageDraw
     if x is None:
-        return Image.new("RGB", (w, h), (58, 58, 62))
+        im = Image.new("RGB", (w, h), (58, 58, 62))
+        if over:
+            d, f = ImageDraw.Draw(im), look._font(max(12, w // 12))
+            d.text(((w - d.textlength("clip over", font=f)) / 2, h * .42), "clip over", fill=(255, 170, 70), font=f)
+        return im
     im = Image.fromarray(x)
     return im if im.size == (w, h) else im.resize((w, h), Image.BILINEAR)
 
@@ -838,9 +949,11 @@ def sheet(e, T, O, total, words):
     d = ImageDraw.Draw(im)
     for i, x in enumerate(lines):
         d.text((8, 6 + 26 * i), x, fill=(255, 120, 110) if x.startswith("FAULT") else (240, 240, 240), font=look._font(18 if i else 20))
+    with ThreadPoolExecutor(2) as ex:
+        large = list(ex.map(lambda S: grab(S, [k for _, k in marks], bw, bh), (T, O)))
     for i, (name, k) in enumerate(marks):
         for r, S in enumerate((T, O)):
-            p = picture(grab(S, k, bw, bh), bw, bh)
+            p = picture(large[r].get(k), bw, bh, bool(S) and k >= S.n)
             if name == "settled" and S and S.box:
                 q = bw / AW
                 x, y, a, b = [v * q for v in S.box]
@@ -852,7 +965,7 @@ def sheet(e, T, O, total, words):
     for j, k in enumerate(keep):
         x, y = j % cols * w, y0 + j // cols * (2 * h + 8)
         for r, S in enumerate((T, O)):
-            im.paste(picture(S.F.get(k) if S else None, w, h), (x, y + r * h))
+            im.paste(picture(S.F.get(k) if S else None, w, h, bool(S) and k >= S.n), (x, y + r * h))
         t = f"{(k - LEAD) / FPS:.2f}"
         f = look._font(12)
         d.rectangle((x, y, x + d.textlength(t, font=f) + 8, y + 17), fill=(0, 0, 0))
@@ -902,11 +1015,23 @@ def zoom(e, T):
 
 def prove(e, checked):
     """the numbers, the settled still and the sheet of one effect. Theirs is read while ours is still being filmed"""
+    if DESK:                                                  # nothing is held while it waits; then a place to measure
+        e.done.wait()
+        if e.problem:
+            return None
+        checked.result()
+    with DESK.comparing() if DESK else contextlib.nullcontext():
+        return prove_(e, checked)
+
+
+def prove_(e, checked):
     tmp, t0 = Path(tempfile.mkdtemp(prefix="vsr_proof_")), time.time()
     try:
         dur = e.n / e.fps
         own = round(dur * FPS)
         total, T = LEAD + max(own, round((min(dur + 1., e.length) if e.length else dur) * FPS)), None       # theirs may be longer: a second of it shows how it goes on
+        if e.ref and e.length and e.length - dur > max(.25, .05 * e.length):
+            e.notes.append(f"WARNING: our clip is {dur:.1f} s, the channel's moment {e.length:.1f} s: the end of the effect is not seen. Make the demo as long as the moment")
         if e.ref:
             T = Side(e.ref, e.at, total, False, tmp / "theirs.mp4")
             if T.n < LEAD + 5:
@@ -1021,40 +1146,40 @@ def frames_only(e):
     print(f"  {e.id}: {len(ims)} frames of {e.ref.name} from {e.at:.2f} s -> {d}", flush=True)
 
 
-def main():
-    for s in (sys.stdout, sys.stderr):
-        s.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser(prog="compare.py prove", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("style", help="the style folder of the kit (the one with pack/)")
-    ap.add_argument("effects", nargs="*", metavar="ID[=REF.mp4@m:ss.s]", help="none: every effect that has a page")
-    ap.add_argument("--only", help="ids, comma separated (the same as naming them)")
-    ap.add_argument("--reap", help="default: the reap folder beside the style folder")
-    ap.add_argument("--jobs", type=int, default=0, help="effects measured at once (default 3); the filming finds its own number")
-    ap.add_argument("--frames-only", action="store_true", help="only the reference frames, into reap/style/zoom")
-    ap.add_argument("--again", action="store_true", help="film and measure also what did not change")
-    ap.add_argument("--no-look", action="store_true", help="without the look of the channel (style/look.json)")
-    a = ap.parse_args()
-    priority.apply()
-    try:
-        import clock
-        clock.auto("looking" if a.frames_only else "filming")
-    except (ImportError, AttributeError):
-        pass
-    t0, style = time.time(), Path(a.style).resolve()
-    if not (style / "pack").is_dir() and not (style / "style.json").is_file():
-        style = next((d for d in (style / "style", style.parent) if (d / "pack").is_dir()), None) or sys.exit(f"{a.style}: give the style folder of the kit (the one with pack/)")
-    reap = Path(a.reap).resolve() if a.reap else style.parent / "reap"
+def main(argv=None, cwd=None, no_gsap=None, times=False):
+    """argv, cwd, no_gsap, times: the order of a caller, in the server of the kit (proof_desk.py): there it runs in a thread beside others"""
+    if not DESK:
+        for s in (sys.stdout, sys.stderr):
+            s.reconfigure(encoding="utf-8", errors="replace")
+    a = proof_desk.parser(__doc__).parse_args(argv)
+    if not DESK:
+        priority.apply()
+        try:
+            import clock
+            clock.auto("looking" if a.frames_only else "filming")
+        except (ImportError, AttributeError):
+            pass
+    t0, cwd = time.time(), Path(cwd or ".")
+    style = proof_desk.kit(a.style, cwd) or sys.exit(f"{a.style}: give the style folder of the kit (the one with pack/)")
+    style = Path(style)
+    reap = (cwd / a.reap).resolve() if a.reap else style.parent / "reap"
     L = film_look.read(style / "look.json") if (style / "look.json").is_file() and not a.no_look else {}
     known = [d["id"] for d in (jload(style / "style.json", {}) or {}).get("devices") or []] + sorted(f.stem for f in (style / "parts").glob("*.json") if (jload(f, {}) or {}).get("id") == f.stem)
     paged = sorted({f.stem.split("_")[0].upper() for f in (style / "pack" / "compositions").glob("*.html")})
     ids = a.effects + [x.strip() for x in (a.only or "").split(",") if x.strip()] or [i for i in dict.fromkeys(known) if a.frames_only or i in paged] or paged
     todo, wrong, same = [], [], []
-    no_gsap = "" if a.frames_only else gsap_file.ensure(style / "pack" / "assets")
+    if no_gsap is None:                                       # in the server the caller has looked, with his own way to the net
+        no_gsap = "" if a.frames_only else gsap_file.ensure(style / "pack" / "assets")
+    if DESK:
+        DESK.order().times = times
+    if DESK and not a.frames_only:
+        DESK.hold(w.partition("=")[0] for w in ids)
     if no_gsap:
         print(f"MISSING: {no_gsap}")
     for w in dict.fromkeys(ids):
         try:
             e = Effect(style, w, film_look.stamp(L), reap)
+            e.cwd = cwd
             if a.frames_only:
                 todo.append(e.find_moment())
                 continue
@@ -1064,8 +1189,8 @@ def main():
         except (LookupError, SystemExit) as x:
             wrong.append(str(x))
     if a.frames_only:
-        with ThreadPoolExecutor(a.jobs or 3) as ex:
-            for e, x in [(e, ex.submit(frames_only, e)) for e in todo if e.ref or wrong.append(f"{e.id}: no moment written down")]:
+        with DESK.comparing() if DESK else contextlib.nullcontext(), ThreadPoolExecutor(a.jobs or 3) as ex:
+            for e, x in [(e, ex.submit(carry(frames_only), e)) for e in todo if e.ref or wrong.append(f"{e.id}: no moment written down")]:
                 try:
                     x.result()
                 except LookupError as y:
@@ -1074,19 +1199,23 @@ def main():
         sys.exit("NO FRAMES:\n  " + "\n  ".join(wrong) if wrong else 0)
     if same:
         print(f"unchanged since the last proof: {' '.join(e.id for e in same)}")
+        for x in [DESK.late(e.id) for e in same] if DESK else ():      # proven for a caller who was stopped: nobody has read it yet
+            if x:
+                print(x, flush=True)
     if todo:
         for e in todo:
             if not e.ref:
                 print(f"{e.id}: no reference moment found (say {e.id}=FILE.mp4@m:ss.s): only ours is on the sheet")
             if no_gsap and re.search(r"\bgsap\b", e.scene.src):
                 e.unseen = no_gsap
-        ex, page, probed = ThreadPoolExecutor(a.jobs or 3), ThreadPoolExecutor(1), threading.Event()
+        ex, page, probed = ThreadPoolExecutor(a.jobs or (len(todo) if DESK else 3)), ThreadPoolExecutor(1), threading.Event()      # in the server the camera gives out the places to measure
         new = [e for e in todo if a.again or not e.filmed()]
 
         def rules():
             probed.wait()
-            from_page(todo, style)
-        checked = page.submit(rules)
+            with DESK.checking() if DESK else contextlib.nullcontext():
+                from_page(todo, style)
+        checked = page.submit(carry(rules))
 
         def ready(e):
             r = jload(e.record, {}) or {}
@@ -1103,10 +1232,12 @@ def main():
                 say += [f"  FAULT {f['check']} at {f['t']:.2f} s: {f['what']}" for f in r["faults"]]
                 if r["reference"].get("begins_at"):
                     say.append(f"  their effect begins at {r['reference']['begins_at']:.2f} s of {e.ref.name}, not at {e.at:.2f}")
-                say += [f"  note: {x}" for x in e.notes if re.search(r"did not run|no pictures|ends |script error|font|not measured|not written|not told", x)]
+                say += [f"  {'' if x.startswith('WARNING') else 'note: '}{x}" for x in e.notes if re.search(r"^WARNING|did not run|no pictures|ends |script error|font|not measured|not written|not told", x)]
                 print("\n".join(say), flush=True)
+                if DESK:
+                    DESK.late(e.id, "\n".join(say))
             return r
-        jobs = [(e, ex.submit(one, e)) for e in todo]
+        jobs = [(e, ex.submit(carry(one), e)) for e in todo]
         for e in todo:
             if e not in new:
                 ready(e)

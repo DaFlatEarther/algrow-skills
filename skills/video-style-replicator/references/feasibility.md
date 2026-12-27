@@ -20,11 +20,15 @@ result before building.
 - Document / tweet / headline cards, website screenshots with scroll and zoom
 - Whip-pan, zoom, glitch and mask transitions
 - Simple 3D (three.js): rotating objects, globes, low-poly scenes
+- "How it works" films in 3D: machines and everyday objects cut open with filled faces, taken apart, running by their own rules, with names and sizes, on a furnished desk or in a hall ([3D, first section](3d.md#how-it-works-look-inside-a-thing)). The object is modelled in code or is a free model
+- Drawn animation in code: ink lines on flat colour, people of our own who walk, show things, react and pull faces, sets in perspective, jokes in the picture ([drawn animation](drawn-animation.md)). What stays simpler than an animator's work: hand poses, lip sync, fights and dances, cloth
+- Drawn people in 3D sets: the same flat people inside rooms and streets built in three.js, with sun, shadows and a blurred background ([drawn animation, 9](drawn-animation.md#9-drawn-people-in-3d-sets)). Simpler: a camera that circles round a person, a view from the ceiling, crowds who all act
 If a HyperFrames skill is installed, look in its registry: many devices exist as ready blocks to start from.
 
 ## T3: specialist tools (say so plainly)
-- 3D models are easy to get ([3D](3d.md)); animating, lighting and rendering them at the reference's quality is T3 (Blender), or a simpler T2 look in Three.js. Clay-style documentary scenes with simple figures are T2 and ready to use ([3D documentary](3d-documentary.md))
-- Photoreal or detailed 3D animation (Blender / Cinema 4D), character animation, hand-drawn animation
+- 3D models are easy to get ([3D](3d.md)); for hard things (machines, tools, vehicles) light, shadow, lens blur and motion blur come close in Three.js (T2); photoreal dirt, cloth, skin, animals and organs stay T3. Clay-style documentary scenes with simple figures are T2 and ready to use ([3D documentary](3d-documentary.md))
+- Photoreal living things and nature in 3D, simulations (cloth, splashing water, breaking), 3D characters who act and talk (code gives figures that walk, stand and hold things)
+- Animation drawn picture by picture (full body acting, brush or pencil texture that changes in every frame). The flat cartoon with ink lines is T2, see above
 - After Effects plug-in looks (Element 3D, Particular, Saber) at full quality
 - A live presenter, a studio set, drone shots, anything that needs a camera
 - AI-generated video (needs a paid model; disclose it)
@@ -40,5 +44,5 @@ Then propose the nearest look for every T3 element and let the user choose befor
 ## What usually decides how close it gets
 1. **B-roll coverage** for the topic ([broll sourcing](broll-sourcing.md)): niche or very recent topics get fewer real shots, so more graphics.
 2. Whether the style depends on a person on camera.
-3. Whether the style is built on custom illustration or 3D.
+3. What the custom pictures are: flat drawings with lines come close in code, with people and places of our own; 3D objects and machines come close too, 3D people only as simple figures; painted illustration only roughly.
 4. Fonts: a paid brand font becomes its closest free font.
