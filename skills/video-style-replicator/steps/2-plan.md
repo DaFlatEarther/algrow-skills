@@ -18,7 +18,7 @@ the pack, except `confirm spec` for this film), then `plan`.
 **The material starts now, not after the plan.** With subagents, hand out `assets/film_starter/MATERIAL.md` in the first minute: pages, downloads, photos and sounds are fetched from the script and
 `input/FACTS.md` while you plan. You plan with what `mat/pages.md`, `mat/videos.md` and `mat/clips_index.md` already show, and nobody waits for the last file.
 
-**A drawn channel**: script, voice and word times as below; `plan.json` says for every sentence place, who, action, joke, camera and what comes back ([drawn animation](../references/drawn-animation.md), 4), `python $S/drawn.py plan .` checks it. No shares of footage, no device from a photo.
+**A channel made in code**: script, voice and word times as below; `plan.json` says for every sentence place, who, action, joke, camera, `size` (far, whole, half, face, thing) and what comes back ([drawn animation](../references/drawn-animation.md), 4), `python $S/drawn.py plan .` checks it. No shares of footage, no device from a photo.
 
 ## Actions
 

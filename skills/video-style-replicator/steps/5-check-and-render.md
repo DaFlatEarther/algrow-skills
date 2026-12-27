@@ -11,7 +11,7 @@ before the render, one review after it and one fix pass.
 `review/motion/`, `review/fingerprint.json`, `review/BLIND.md`, `review/FRESH_REVIEW.md`, `review/BYEYE.md`, `review/FINISH_BYEYE.md`. `run.py` checks: `audit`, `render`, `recordings`, `fidelity`, `gate`,
 `motion`, `feel`, `byeye`.
 
-**A drawn channel**: `drawn.py check .` before the render, `toon.py render project`, the mix as in section 2, `drawn.py join . --audio build/mix.wav`, `drawn.py motion .`, then the fingerprint and the blind test (section 5) and one fresh reviewer on `review/REVIEW.md`, one round of repairs.
+**A channel made in code**: `drawn.py check .` before the render, the tool's own `render project` (`run.py status` prints the line), in parts, the mix as in section 2, `drawn.py join . --audio build/mix.wav`, `drawn.py motion .`, then the fingerprint and the blind test (section 5) and one fresh reviewer on `review/REVIEW.md`, one round of repairs.
 Its hero has another colour than the channel's on purpose: these two colour families of the fingerprint keep nothing open. Sections 1, 1b, 1c, 4 and 6 are not for it.
 
 ## 1. The stills check, before the render

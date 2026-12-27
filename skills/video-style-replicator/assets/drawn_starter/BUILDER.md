@@ -1,13 +1,13 @@
 # Brief of a builder of a drawn kit
 <!-- the lead fills the {{...}} once, and gives each builder this page with its own ids. One page: do not let it grow -->
-The channel is drawn: {{two sentences: what a viewer sees, how it feels}}. Your entries: **{{ids}}**. Your letter: {{X}}.
+The channel is made in code: {{two sentences: what a viewer sees, how it feels}}. Your entries: **{{ids}}**. Your letter: {{X}}.
 `export S=@SCRIPTS@` . Work from `@PACK@` (all paths here start there). The channel's clips and sheets: `@REAP@` . Other agents work beside you: write only the files named here.
 
-**Read, in this order:** `DNA.md`, your ids in `parts/`, `@SCRIPTS@/../references/drawn-animation.md` (sections 3 and 6), `toon/look.json`, `toon/cast/`, `toon/sets/`. One finished demo of another builder, when there is one. The engine is `@SCRIPTS@/../assets/toon/`; its examples in `examples/` may be copied and changed.
+**Read, in this order:** `DNA.md`, `match/beside.jpg` (how near we are, and what was decided), your ids in `parts/`, `@SCRIPTS@/../references/drawn-animation.md` (sections 3 and 6), `toon/look.json`, `toon/cast/`, `toon/sets/`. One finished demo of another builder, when there is one. The engine is `@SCRIPTS@/../assets/toon/`; its examples in `examples/` show how a thing is done, never how it should look.
 **First proof within 8 minutes**, with one entry that is not perfect yet.
 
 ## Work
-1. **Look** at `@REAP@/hd/<ID>.mp4` as pictures, large ones for the line (`ffmpeg -ss T -i FILE -frames:v 1`). Write down for yourself: how thick the line is at 1080p, on whom, on what not; where hatching lies; how many colours; how many things stand in front and behind;
+1. **Look** at `@REAP@/hd/<ID>.mp4` as pictures, large ones for the line (`ffmpeg -ss T -i FILE -frames:v 1`). Write down for yourself: how thick the line is at 1080p, on whom, on what not; how a shadow is made (nothing, a flat shape, hatching, a gradient); how many colours; how many things stand in front and behind;
    what the body does before, during and after the action, in pictures counted.
 2. **Decide what is ours.** The manner is theirs. The person, the place, the words on the signs and the joke are our own, on another subject. Write it into `ours` of the part before you draw. When a viewer of the channel would say "that is him", it is a copy.
 3. **Draw** `toon/shots/<name>.js`, one shot: `TOON.shot({ id: '<name>', dur: 5, draw(S, t, u) { ... } })`. New people go into `toon/cast/<name>.js`, places and things into `toon/sets/<name>.js`, so that a film can use them; the demo only calls them. Everything is computed from `t`.
@@ -25,6 +25,7 @@ The channel is drawn: {{two sentences: what a viewer sees, how it feels}}. Your 
 - **N sign**: it comes in, changes twice, and sits where it sits in every film.
 
 ## Faults that go before anybody sees them
+No shine, glow or gradient that theirs has not: on a drawing it reads as plastic. Bodies obey: hips on the seat, feet on the floor, fingers round the thing.
 Eyes whole and inside the head, both irises looking at the same thing. A foot on the floor stays where it is; a shadow under it. Arms keep their length, the hand touches what it holds. Lettering inside its board, never mirrored. Nothing lies over a face by accident. No figure that only stands.
 No large empty wall or floor. No picture that stands still for 1.5 s. No full white flash, no flat green ground over the whole picture, no black shapes instead of people.
 

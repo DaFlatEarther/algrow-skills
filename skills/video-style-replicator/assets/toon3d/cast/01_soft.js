@@ -1,9 +1,9 @@
-/* 00_soft.js - the clean pen of the cat, the hands and the props: even dark violet outline, soft gradients, long soft light strips, thin fold lines.
+/* 01_soft.js - the clean pen for big drawings and things: even outline in the ink of the look, soft gradients, long soft light strips, thin fold lines.
    Needs ink.js. Works on K (the pen of ink.js) but paints with the canvas itself. Units = the units of K. Pure functions. */
 (function (g) {
   const T = g.TOON = g.TOON || {}, { clamp, lerp } = T, PI = Math.PI;
   const S = T.soft = {};
-  S.INK = '#26106b'; S.LINE = '#4b3c86';
+  S.INK = (T.look || {}).ink || '#202020'; S.LINE = (T.look || {}).line2 || S.INK;
   const sm = S.sm = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
   // width of the outline in units. fixed in a close-up: K.softPx (pixels); else the measured rule of the team: 1.9 * s^.7 pixels
   S.lw = (K, w = 1) => { if (K.softPx) return K.softPx / K.ds * w; const over = K.over || 1, s = K.ds / over; return Math.max(1.1, 1.9 * Math.pow(s, .7)) * w * over / K.ds; };

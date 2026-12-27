@@ -1,0 +1,1 @@
+fonts/PatrickHandSC-Regular.ttf      Copyright 2012 The Patrick Hand Authors. SIL Open Font License 1.1, http://scripts.sil.org/OFL

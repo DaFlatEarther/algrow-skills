@@ -19,6 +19,8 @@ def shares(dna):
     if not part: sys.exit('DNA.md has no "## Materials" section: measure it on the reference first (step 1, section 2)')
     out = {}
     for name, value in re.findall(r"^\s*-\s*([a-z0-9]+)\s*:\s*([^\n(]+)", part[1], re.M | re.I):
+        if name.lower() == 'engine': continue                    # the tool of a channel made in code, no material (scripts/lib/engines.py)
+        name = {'code': 'drawn'}.get(name.lower(), name)
         n = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", value)]; out[name.lower()] = sum(n) / len(n) if n else 0.0
     return out
 

@@ -1,14 +1,16 @@
 # Drawn channels: a cartoon in code
 
 For channels whose people and places are DRAWN: flat colour, usually ink lines, characters who act, sets, jokes in the picture. No generated pictures, no 3D program, no accounts: everything is code on one canvas, a function of time.
+**The road is [code-made channels](code-made-channels.md)**: look, measure, choose the technique, one still beside theirs, then the film. Read that first. This page holds what is special about a DRAWN kit and film (list, plan, faults) and the two tools that draw: `toon` (6) and `toon3d` (9).
 What the user gets: the channel's manner with **our own** people, places and jokes. What never happens: its characters, its signs, its jokes again.
+**The look comes from the reference.** The tools are grey and even until you write what you measured. Hand-drawn stays hand-drawn: no gloss, no crescents of light on things, no cones of lamps, no glossy toys, unless theirs has them: on a drawing that reads as plastic. When the channel has changed its manner, the user sees one still of each and chooses.
 
 ## 1. Is it drawn?
 - `channel start` measures the first pictures and says so (`reap/drawn.json`, `reap/drawn.jpg`). It only proposes. Look at the sheets: people and places drawn = yes. Title cards, logos, a drawn map between footage = no.
 - Write under Materials in `DNA.md`: `- drawn: 95 %` (share of the time, counted on the sheets). **60 % or more: drawn mode.** 1 to 59 %: a mixed channel, everything as always; only its drawn parts are made with this page (`drawn.py init STYLE`, `toon/shots/<name>.js`, `drawn.py demo`), and in ASSETS.md they are `drawn`.
 - The user's word wins: `run.py mode --dir DIR drawn|normal --said "..."`. `run.py status` says the mode in its third line. Tell the user in one sentence which mode it is.
-- **Drawn people in 3D sets**: flat people with a dark line, no shading on them, in rooms and streets that are built in 3D (perspective floor, sun, shadows of furniture, blur behind). `channel start` says `DRAWN FIGURES`. This is the drawn mode with another kind of set: write a second line `- 3d: NN %` (share of the time in such places) and read [section 9](#9-drawn-people-in-3d-sets) before the list. 40 % or more switches it on; the user can say it too: `run.py mode drawn --sets 3d --said "..."`.
-- **A 3D cartoon is not this**: the people themselves are 3D, rounded bodies with shading, soft shadows, a camera round the people. It goes to `references/3d.md` and `3d-documentary.md`, and the user hears what is honest there: sets, light and camera come close, people only walk, stand and hold things; faces that act and talk do not come out of code in 3D. Offer the drawn mode as the other way.
+- **Drawn people in 3D sets**: flat people with a dark line, no shading on them, in rooms and streets that are built in 3D (perspective floor, sun, shadows of furniture, blur behind). `channel start` says `DRAWN FIGURES`. This is the drawn mode with another kind of set: write a second line `- 3d: NN %` (share of the time in such places; `- engine: toon3d` says the same) and read [section 9](#9-drawn-people-in-3d-sets) before the list. 40 % or more switches it on; the user can say it too: `run.py mode drawn --sets 3d --said "..."`.
+- **People who are 3D themselves are not this page.** Round bodies with ONE hard shadow shape, mostly a line: [3D with ink](cel-animation.md), `cel.py`. Soft shadows, light that bounces, no lines: [3D with real light](block-animation.md), `blox.py`. In both people act, sit, hold things and talk. Photoreal people: not in code, say so. Section 3, 4, 7 and 8 of this page (kit, film, faults) hold for them too.
 - A collage of cut-out photos that moves, a hand that draws on a board, simple shapes with faces: ask what carries it. Mostly drawn people and places: this page. Mostly photos: the normal way.
 
 ## 2. DNA.md of a drawn channel
@@ -19,7 +21,7 @@ Ten heads, each with what you counted on the sheets: `## Materials` (`- drawn: N
 which figures have an outline, how thick on near and far people, on things, on walls; hatching (length, distance, where); how many colours a scene has; how long a pull back, an action and a hold last; does the pose change on every picture or on every second one; does the line itself stay still.
 Measure the line on the sharpest pictures, never on small copies: which figures have an outline and which have none is the first thing everybody gets wrong. Often the hero has none and stands out by that.
 
-Starting values, measured on one flat cartoon of 16 minutes; your channel's own win:
+**What a finished measurement looks like**: the numbers of ONE flat cartoon of 16 minutes. They are an example of the form, no recommendation; never take them over, fill the same table with yours:
 
 | | |
 |---|---|
@@ -46,7 +48,7 @@ Sets and jokes change with every subject, so a kit of forty finished scenes woul
 | N | sign | 1 | 1 or 2 | the number sign, whatever stays or comes back |
 
 A channel without jokes, signs, props, transitions or camera moves: `- no jokes: why` in DNA.md. Look, cast, sets and moves are never waived.
-**Order:** the lead writes DNA.md and the list, `pack init`, measures `style/toon/look.json` (`"hero": "#rrggbb"`: another strong colour than the channel's hero, just as alone in the picture). Then one builder draws L and the hero **first**, everybody looks at that one picture, and only then the others start: cast, sets and props, moves and jokes, transitions with camera and signs. Four builders are enough.
+**Order:** the lead writes DNA.md and the list, `pack init`, measures `style/toon/look.json` (`"hero": "#rrggbb"`: another strong colour than the channel's hero, just as alone in the picture). Then one builder draws L and the hero **first**, lays the still beside theirs (`drawn.py beside`, [code-made channels](code-made-channels.md), 6) until a stranger cannot sort them, the user sees it, and only then the others start: cast, sets and props, moves and jokes, transitions with camera and signs. Four builders are enough.
 Each entry: `toon/shots/<name>.js`, filmed by `drawn.py demo STYLE IDs`, laid beside the channel's moment by `compare.py prove`. The content differs on purpose; the reviewer judges line, colour, fullness, acting and timing, and calls a copied person, sign or joke `different`. Reel, sheet, sounds, `finish`: as for every kit.
 
 ## 4. The film
@@ -80,7 +82,22 @@ Then `drawn.py check FILM`, `toon.py render project`, `drawn.py motion FILM`, on
 As for every film: real recordings only, the question about music is asked once, credits ready to paste. A cartoon wants more small sounds than a documentary: steps, paper, wood, a soft knock for the sign, each on its picture, under the voice. Never a sound for a joke itself (no slide whistle) unless the channel does it.
 
 ## 6. The engine, in one page
-`assets/toon/`: `ink.js` (line, fill, hatching), `stage.js` (space, camera, light), `actor.js` (people, animals, acting), `film.js` (shots, transitions, paper), `looks/`, `fonts/`, `examples/`. `scripts/toon.py`: `still`, `strip`, `render`, `check`. A film folder: `look.json`, `cast/`, `sets/`, `shots/`, `film.js`; a folder `engine/` in it wins over the common one.
+`assets/toon/`: `ink.js` (line, fill, hatching), `stage.js` (space, camera, light), `actor.js` (people, animals, acting), `film.js` (shots, transitions, paper), `looks/` (`plain` = grey, where everybody starts; `ink_paper` = one filled file, to see what a look can say), `fonts/`, `examples/` (three techniques in grey: a line, a walk, a light; to read, then to delete). `scripts/toon.py`: `still`, `strip`, `render`, `check`. A film folder: `look.json`, `cast/`, `sets/`, `shots/`, `film.js`; a folder `engine/` in it wins over the common one.
+- **`look.json`, where your numbers go**
+
+  | measured | field |
+  |---|---|
+  | width of the outline at 1080p on a near and on a far figure | `line.px` = the width when 1 cm of a figure is `line.ref` pixels long; `line.pow` 0 = the same width everywhere, 1 = grows with the figure; `min`, `max` |
+  | the line swells, trembles, overshoots at corners, is new in every drawing | `line.amp` and `wave`, `breathe`, `over`, `boil`; 0 = even. `things` = the line of things against that of people |
+  | colours, by names you use in code | `ink`, `pal`, `hero`; `greys` for a scene that loses its colour |
+  | colour and strength of a shadow on the ground, side the light comes from | `shadow`, `light.side` |
+  | paper, grain, specks, dark corners, a tint over everything | `grain`, `sheet`, `vignette`, `wash`: 0 when theirs has none |
+  | far things get paler, towards which colour, from which distance in cm | `haze` |
+  | lettering | `fonts`, `fontFiles`, `bold` (free licences only) |
+  | pictures a second; where all this was measured | `fps`, `measured` |
+  | shade lines on people and things; an edge of light on figures without a line | `hatch`: false = none anywhere, true = where the drawing asks for it; `rim`: false or a colour |
+
+  Everything else is given shape by shape (`shade`, `light`): whoever has none in the reference gets none here. All words for people, poses, faces, hands, stage and ink: `assets/toon/CALLS.md`.
 - **Space**: cm, x right, y up, z away from the camera, floor at 0. `S.camera({x,y,z, look:[x,y,z], fov, roll})`. `S.sky`, `S.floor`, `S.box`, `S.face` (a wall in perspective), `S.card(name,[x,y,z],fn(K,t))` (a drawing that stands there), `S.wire`, `S.light`, `S.night`, `S.air`, `S.over(fn)` (screen pixels).
   A card is drawn once and kept: what depends on `t` needs `still:false`, or what changes goes into its name.
 - **Ink**: on cards and people y goes down. `K.shape(points,{fill, shade, light, hatch, rim, line, seed})`, `K.stroke`, `K.ellipse`, `K.rect`, `K.marks`. `w` is a weight, the line gets thinner with distance by itself. Moving shapes need a `seed`, or the line jumps.
@@ -92,11 +109,11 @@ The two other pages of this engine: people in places that are built in 3D, [sect
 
 ## 7. Faults to hunt, most frequent first
 1. **It is only pretty.** People stand and look; the sentence is said, not shown. Look at the plan again, not at the drawing.
-2. **Clip art**: even line everywhere, no hatching, things centred and apart, bare walls. Overlap things, cut something by the frame, put ten small things on the shelves, let the line breathe.
+2. **Clip art**: things centred and apart, bare walls, a line more even than theirs. Overlap things, cut something by the frame, put as many small things on the shelves as they have, let the line do what theirs does.
 3. **Stiff**: everything starts and ends at the same moment, both arms alike, no pull back. Look at the strip: can you see the action in the third picture?
 4. **Eyes**: irises out of the white, looking past each other, a face without blinking. 5. **Feet**: sliding, floating, no shadow. 6. **Arms**: stretched to reach a thing; move the body closer.
 7. **Lettering** over its edge, mirrored on a turned card, wrong word. 8. **The hero lost** in a crowd, before a wall of his colour, or behind a prop. 9. **Copied**: a face, a hat, a sign you remember from the channel.
-10. A flash at a cut, a still end, a colour ground of one tone, black shapes instead of people, white over the whole picture.
+10. **One distance**: the same size of people in every shot, nothing near in front. 11. **No weight**: a body on a heap, a bed or a chair like a plank; the hips sink in, the back bends, something of it lies in front of the legs. 12. A flash at a cut, a still end, a colour ground of one tone, black shapes instead of people, white over the whole picture.
 
 `drawn.py check` measures errors, empty and still pictures, sliding feet, long arms, pupils outside the eye, a hero too small, a word that is not said in its shot, and whatever the drawing notes itself. It does not see an odd look, an ugly face, clip art or a joke that is not understood: that is what the sheets and the reviewer are for.
 
@@ -128,7 +145,7 @@ All calls of a set, a shot, the people, hands and materials: `assets/toon3d/CALL
 
 **Measure these too**, they go into DNA.md: under `## Materials` how much of the time is a 3D set with people, a set alone, a big drawn close-up, a plain ground. `## Light`: where the sun stands in each kind of place, how bright the room is at day and at night and how bright the faces stay, how dark and how soft the shadows are, what the floor mirrors. `## Line`: the width against the size of the head, not in pixels.
 
-**Starting values**, measured on one such channel (two films, picture by picture); your channel's own win:
+**What a finished measurement looks like**, one such channel (two films, picture by picture). An example of the form, never take it over:
 | | |
 |---|---|
 | line | 2 % of the width of the head: 3 px on a small figure, 13 px on a face that fills the picture; a very dark violet, never black. Things of the set have no line |

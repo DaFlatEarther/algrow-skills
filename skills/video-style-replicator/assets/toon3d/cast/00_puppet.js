@@ -7,7 +7,7 @@
   const V = (x, y) => [x, y], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k], sub = (a, b) => [a[0] - b[0], a[1] - b[1]], len = a => Math.hypot(a[0], a[1]), dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const nor = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l]; }, mixp = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)], rotp = (p, a) => { const c = Math.cos(a), s = Math.sin(a); return [p[0] * c - p[1] * s, p[0] * s + p[1] * c]; }, u2 = a => [Math.cos(a), Math.sin(a)];
   const near = (a, b) => { while (a - b > 180) a -= 360; while (a - b < -180) a += 360; return a; };                     // the same angle, as close to b as possible
-  const INK = '#220660', CAST = {}, PX = s => 1.9 * Math.pow(Math.max(s, .05), .7);
+  const LOOK = T.look || {}, INK = LOOK.ink || '#202020', SHADE = (LOOK.shadow || {}).colour || '#303030', CAST = {}, PX = s => 1.9 * Math.pow(Math.max(s, .05), .7);
   const mix = (a, b, k) => T.mix(a, b, clamp(k)), alpha = (c, a) => T.alpha(c, a);
   const PU = T.puppet = { INK, px: PX, cast: CAST };
 
@@ -15,7 +15,7 @@
   function pen(K, st) {
     const c = K.ctx, s = K.s, ov = K.over || 1, L = PX(s / ov) * ov / s * (st.line || 1), P = { K, c, L, s, det: s / ov };
     const lt = st.light, x0 = st._cx || 0, W = 34;                                                                          // light of the place: a colour becomes a soft run from the lit side to the far side
-    const flat = P.flat = (col, x) => { if (!lt || !lt.side) return col; const q = clamp((x - x0) / W * lt.side, -1, 1); return q > 0 ? (lt.warm ? mix(col, lt.warmTo || '#fff0c8', .3 * lt.warm * q) : col) : mix(col, lt.darkTo || '#3b2a86', -q * .42 * (lt.dark == null ? .6 : lt.dark)); };
+    const flat = P.flat = (col, x) => { if (!lt || !lt.side) return col; const q = clamp((x - x0) / W * lt.side, -1, 1); return q > 0 ? (lt.warm ? mix(col, lt.warmTo || '#fff0c8', .3 * lt.warm * q) : col) : mix(col, lt.darkTo || SHADE, -q * .42 * (lt.dark == null ? .6 : lt.dark)); };
     P.col = col => { if (!lt || !lt.side || typeof col !== 'string') return col; const G = c.createLinearGradient(x0 - W, 0, x0 + W, 0); for (const q of [-1, -.4, .25, 1]) G.addColorStop((q + 1) / 2, flat(col, x0 + q * W)); return G; };
     P.smooth = (pts, closed = true) => {                                                                                     // soft curve through points; [x,y,1] = a corner
       const n = pts.length, at = i => closed ? pts[(i + n) % n] : pts[clamp(i, 0, n - 1)]; c.moveTo(pts[0][0], pts[0][1]);
@@ -121,7 +121,7 @@
 
   /* ================= SPEC ================= */
   const DIM = { leg: 46, tor: 40, hw: 25, hh: 29, egg: .07, sw: 16, ws: 15, wh: 17.5, dep: .74, arm: 18.6, fore: 17.8, ar: 6.8, aw: 5.7, lr: 8.2, lw: 7, hip: 8.6, neck: 5, nk: 6.4, k: 1, hand: 1, head: 1 };
-  const tones = (b, dark, light) => ({ base: b, dark: dark || mix(b, '#2b1470', .34), light: light || mix(b, '#ffffff', .42) });
+  const tones = (b, dark, light) => ({ base: b, dark: dark || mix(b, SHADE, .34), light: light || mix(b, '#ffffff', .42) });
   PU.add = (name, sp) => {
     const s = { name, ...sp, dim: { ...DIM, ...(sp.dim || {}) } }, t = c => typeof c === 'string' ? tones(c) : { ...tones(c.base), ...c }; for (const k of ['skin', 'hairC', 'top', 'pants', 'shoe', 'shirt', 'tieC', 'cuffC', 'skirt', 'band']) if (s[k]) s[k] = t(s[k]); s.seed = T.hash(name) % 900; s.puppet = true; CAST[name] = s; if (PU.table) PU.table[name] = s; return s;
   };
@@ -301,7 +301,7 @@
       inside: () => {
         const G = c.createRadialGradient(P.ls * H.a * .22, -H.b * .3, H.a * .35, P.ls * H.a * .1, -H.b * .08, H.b * 1.12); G.addColorStop(0, alpha(S.light, .95)); G.addColorStop(.52, alpha(S.base, 0)); G.addColorStop(.8, alpha(S.dark, .28)); G.addColorStop(1, alpha(S.dark, .95)); c.fillStyle = G; c.fillRect(-H.a * 1.3, -H.b * 1.2, H.a * 2.6, H.b * 2.4);
         c.beginPath(); P.smooth(O); const O2 = O.map(p => [p[0] + P.ls * 2.6, p[1] - .6]); c.save(); P.smooth(O2); c.fillStyle = alpha(S.dark, .55); c.fill('evenodd'); c.restore();                // a clear crescent on the far side
-        if (st.light && st.light.side) { const q = st.light; P.glow(-q.side * H.a * 1.0, 0, H.a * 1.0, H.b * 1.3, q.darkTo || '#3b2a86', .34 * (q.dark == null ? .6 : q.dark)); if (q.warm) P.glow(q.side * H.a * 1.02, -H.b * .1, H.a * .5, H.b * 1.1, q.warmTo || '#fff0c8', .6 * q.warm); }
+        if (st.light && st.light.side) { const q = st.light; P.glow(-q.side * H.a * 1.0, 0, H.a * 1.0, H.b * 1.3, q.darkTo || SHADE, .34 * (q.dark == null ? .6 : q.dark)); if (q.warm) P.glow(q.side * H.a * 1.02, -H.b * .1, H.a * .5, H.b * 1.1, q.warmTo || '#fff0c8', .6 * q.warm); }
         if (s.beard) { const f = s.beard.f, th = H.th / D, p = []; for (let al = -90; al <= 90; al += 9) { const m = H.M(al - th, f(al - th), 1); p.push([m[0], m[1]]); } p.push([H.a * 1.3, H.b * 1.3], [-H.a * 1.3, H.b * 1.3]); P.shape(p, s.beardC || s.hairC.base, { w: .8, inside: () => P.glow(-P.ls * H.a * .7, H.b * .7, H.a, H.b * .8, s.hairC.dark, .7) }); }
         if (s.hair && s.hair.cap && !s.noHairShade && !s.hair.ring) { const p = capPath(H, s.hair.cap.f, 1.05).map(q => [q[0] - P.ls * .8, q[1] + 2.4]); c.beginPath(); P.smooth(p); c.fillStyle = alpha(S.dark, .7); c.fill(); }
         features(P, R, H, E, S);
@@ -324,7 +324,7 @@
         if (o > .03) {
           c.save(); c.beginPath(); c.moveTo(-9, yAt(-9)); c.lineTo(9, yAt(9)); c.lineTo(9, 20); c.lineTo(-9, 20); c.closePath(); c.clip(); if (E.low > .02) { c.beginPath(); c.moveTo(-10, -20); c.lineTo(10, -20); c.lineTo(10, low + 1.4); c.quadraticCurveTo(0, low - 1.4, -10, low + 1.4); c.closePath(); c.clip(); }
           if (s.sclera) { c.beginPath(); c.ellipse(0, cy, 6.1 * big, ry * 1.02, 0, 0, TAU); c.fillStyle = s.sclera; c.fill(); }
-          c.beginPath(); c.ellipse(gx, cy + gy, rx, ry, 0, 0, TAU); const G = c.createLinearGradient(0, cy - ry, 0, cy + ry); G.addColorStop(0, INK); G.addColorStop(.55, INK); G.addColorStop(1, s.iris || '#4a2ba0'); c.fillStyle = G; c.fill(); const hx = gx + P.ls * 1.5 + R.gx * .7, hy = lerp(Math.max(lid + 2.7, cy - 1), cy - ry * .42, wide); P.dot(hx, hy + gy * .4, lerp(1.15, 1.75, wide), lerp(1.15, 1.9, wide), '#fffaf4'); if (o > .4) P.dot(gx - P.ls * 1.7, cy + ry * .44 + gy, .75, .75, '#fffaf4', .9); c.restore();
+          c.beginPath(); c.ellipse(gx, cy + gy, rx, ry, 0, 0, TAU); const G = c.createLinearGradient(0, cy - ry, 0, cy + ry); G.addColorStop(0, INK); G.addColorStop(.55, INK); G.addColorStop(1, s.iris || SHADE); c.fillStyle = G; c.fill(); const hx = gx + P.ls * 1.5 + R.gx * .7, hy = lerp(Math.max(lid + 2.7, cy - 1), cy - ry * .42, wide); P.dot(hx, hy + gy * .4, lerp(1.15, 1.75, wide), lerp(1.15, 1.9, wide), '#fffaf4'); if (o > .4) P.dot(gx - P.ls * 1.7, cy + ry * .44 + gy, .75, .75, '#fffaf4', .9); c.restore();
           if (s.sclera && o > .3) { c.beginPath(); c.ellipse(0, cy, 6.1 * big, ry * 1.02, 0, .25, Math.PI - .25); c.lineWidth = .55; c.strokeStyle = alpha(INK, .55); c.stroke(); }
         }
         const wx = lerp(6.7, 4.9, wide) * lerp(1, .92, shut) * (s.sclera ? 1.06 : 1), dr = lerp(0, 3.6, wide), cv = shut * ct * 3.4, y0 = lerp(lid, cy + 1.6, shut), th = lerp(2.25, 1.5, wide) * lerp(1, .86, shut);
@@ -338,7 +338,7 @@
       const go = () => { c.moveTo(-w, ya); c.bezierCurveTo(-cx, ty(ya), -tx, top, 0, top); c.bezierCurveTo(tx, top, cx, ty(yb), w, yb); c.bezierCurveTo(dx, by(yb), bx, bot, 0, bot); c.bezierCurveTo(-bx, bot, -dx, by(ya), -w, ya); c.closePath(); };
       if (s.beard) { c.beginPath(); if (o < .25) { c.moveTo(-w, yl); c.bezierCurveTo(-w * .55, ym + .2, w * .3, ym + .4, w, yr); } else go(); c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = mix(S.base, '#c4545c', .35); c.stroke(); }
       if (o < .25) { c.beginPath(); c.moveTo(-w, yl); c.bezierCurveTo(-w * .55, ym + .2, w * .3, ym + .4, w, yr); c.lineWidth = 1.85; c.lineCap = 'round'; c.strokeStyle = INK; c.stroke(); }
-      else { c.beginPath(); go(); c.lineWidth = 1.75; c.lineJoin = 'round'; c.strokeStyle = INK; c.stroke(); c.fillStyle = '#3a0f5c'; c.fill(); if (o > 1.8) { c.save(); c.beginPath(); go(); c.clip(); if (E.teeth > .3 && o > 3) { c.beginPath(); c.ellipse(0, top - .6, w * .95, 1.9 + cu * .3, 0, 0, TAU); c.fillStyle = '#fffaf4'; c.fill(); } c.beginPath(); c.ellipse(.3, bot + o * .1, w * .72, o * .42, 0, 0, TAU); c.fillStyle = '#e4617c'; c.fill(); c.restore(); } }
+      else { c.beginPath(); go(); c.lineWidth = 1.75; c.lineJoin = 'round'; c.strokeStyle = INK; c.stroke(); c.fillStyle = SHADE; c.fill(); if (o > 1.8) { c.save(); c.beginPath(); go(); c.clip(); if (E.teeth > .3 && o > 3) { c.beginPath(); c.ellipse(0, top - .6, w * .95, 1.9 + cu * .3, 0, 0, TAU); c.fillStyle = '#fffaf4'; c.fill(); } c.beginPath(); c.ellipse(.3, bot + o * .1, w * .72, o * .42, 0, 0, TAU); c.fillStyle = '#e4617c'; c.fill(); c.restore(); } }
     });
     if (E.sweat > .05) onFace(P, H, 48, 18, () => { c.scale(k, k); P.shape(() => { c.moveTo(0, -4); c.quadraticCurveTo(3, .6, 0, 2.4); c.quadraticCurveTo(-3, .6, 0, -4); }, '#8fdcf4', { w: .55 }); });
     if (s.freckles) for (const q of [-1, 1]) onFace(P, H, q * 38, eyeLat - 19, () => { for (const [x, y] of [[-2.6, 0], [0, 1.4], [2.4, -.2]]) P.dot(x * k, y * k, .62 * k, .62 * k, mix(S.dark, '#b5533c', .5), .8); });
@@ -374,7 +374,7 @@
   const rnd = (i, k) => (T.hash((k * 7919 + i * 104729) + 'fur') % 9973) / 9973;
   function drawTorso(P, R) {
     const { s, v, sk, st } = R, d = s.dim, c = P.c, m = torsoMap(R), C = s.top, by = sk.by, hem = d.tor + (s.long || 3), front = Math.cos(by), E = m.E, fl = s.flare || 0;
-    const hairs = () => { const n = Math.round(26 * (st.hairs === true ? 1 : st.hairs)); for (let i = 0; i < n; i++) { const h = k => rnd(i, k), p = m.S(-78 + h(1) * 156, 8 + h(2) * (hem - 13)); if (p.z < .12) continue; const a = h(3) * TAU, l = 1.5 + h(4) * 1.7, b = (h(5) - .5) * 1.8, ca = Math.cos(a), sa = Math.sin(a); P.line([[p[0] - ca * l, p[1] - sa * l], [p[0] - sa * b, p[1] + ca * b], [p[0] + ca * l, p[1] + sa * l]], { cm: .42, colour: h(6) > .8 ? '#8f88ad' : '#4a4460', alpha: .95 }); } };
+    const hairs = () => { const n = Math.round(26 * (st.hairs === true ? 1 : st.hairs)); for (let i = 0; i < n; i++) { const h = k => rnd(i, k), p = m.S(-78 + h(1) * 156, 8 + h(2) * (hem - 13)); if (p.z < .12) continue; const a = h(3) * TAU, l = 1.5 + h(4) * 1.7, b = (h(5) - .5) * 1.8, ca = Math.cos(a), sa = Math.sin(a); P.line([[p[0] - ca * l, p[1] - sa * l], [p[0] - sa * b, p[1] + ca * b], [p[0] + ca * l, p[1] + sa * l]], { cm: .42, colour: h(6) > .8 ? '#8e8e8e' : '#494949', alpha: .95 }); } };
     // hips below the top
     if (s.skirt) skirt(P, R, m);
     const lift = v.up + v.br, sy = lift * .8, side = sg => [E(sg, -1.2, -d.ws * lerp(1, d.dep, Math.abs(Math.sin(by))) * .8 + 5.6), E(sg, 1.6 - sy, -5.4), E(sg, 6.5 - sy, -.6), E(sg, 15), E(sg, 27), E(sg, hem - 6, fl * .5 + .4), [...E(sg, hem, fl + (s.rib ? -1.2 : .3)), 1]];
@@ -385,7 +385,7 @@
         if (s.rib) { const y0 = hem - 5.4, q = [E(-1, y0, 4), E(-1, hem + 5, 4), E(1, hem + 5, 4), E(1, y0, 4)]; q.splice(4, 0, add(m.E(1, y0), [0, 0]), sk.U(0, sk.top + y0 + 1.7)); c.beginPath(); c.moveTo(...E(-1, y0, 4)); c.quadraticCurveTo(...sk.U(0, sk.top + y0 + 3), ...E(1, y0, 4)); c.lineTo(...E(1, hem + 6, 4)); c.lineTo(...E(-1, hem + 6, 4)); c.closePath(); c.fillStyle = alpha(C.dark, .5); c.fill(); c.beginPath(); c.moveTo(...E(-1, y0, 4)); c.quadraticCurveTo(...sk.U(0, sk.top + y0 + 3), ...E(1, y0, 4)); c.lineWidth = P.L * .75; c.strokeStyle = INK; c.stroke(); if (P.det > 2.2) for (let i = -80; i <= 80; i += 16) { const p = m.S(i - by / D, y0 + 2.6), q2 = m.S(i - by / D, hem - .6); if (Math.abs(i) < 78) P.line([p, q2], { cm: .6, colour: C.dark, alpha: .75, sharp: 1 }); } }
         if (s.dress) s.dress(P, R, m, hem);
         if (P.det > 1.6 && !s.plain) { const sg = -P.ls >= 0 ? 1 : -1, q = { w: .5, colour: mix(C.dark, INK, .4), alpha: .7 }; P.line([E(sg, 21, -1), E(sg, 24, -3.4), E(sg, 25.6, -7)], q); P.line([E(sg, 25.6, -1), E(sg, 27.4, -3.6)], q); P.line([E(-sg, hem - 9, -1), E(-sg, hem - 10.4, -4.8)], q); }
-        if (st.light && st.light.side) { const q = st.light; P.glow(...sk.U(-q.side * x, sk.top + 22), x * 1.1, 40, q.darkTo || '#3b2a86', .3 * (q.dark == null ? .6 : q.dark)); }
+        if (st.light && st.light.side) { const q = st.light; P.glow(...sk.U(-q.side * x, sk.top + 22), x * 1.1, 40, q.darkTo || SHADE, .3 * (q.dark == null ? .6 : q.dark)); }
       }
     });
     if (st.hairs) hairs();
@@ -401,7 +401,7 @@
     P.tube(a, C.base, { cap1: false }); P.shadeTube(a, C, { l0: .1, l1: .4 });
     if (P.det > 1.8) { const bend = 1 - clamp(dot(nor(sub(A.E, A.S)), nor(sub(A.W, A.E)))), n0 = nor(sub(add(A.S, A.W), [A.E[0] * 2, A.E[1] * 2])), kk = sm(.12, .6, bend); if (kk > .05) { const e = a.p[6], t1 = nor(sub(a.p[8], a.p[4])); P.line([add(add(e, n0, d.ar * .86), t1, -1.6), add(add(e, n0, d.ar * .3), t1, -.6)], { w: .5, colour: mix(C.dark, INK, .5), alpha: .85 * kk }); P.line([add(add(e, n0, d.ar * .8), t1, 1.6), add(add(e, n0, d.ar * .15), t1, 2.8)], { w: .5, colour: mix(C.dark, INK, .5), alpha: .85 * kk }); } }
     if (s.band) { const i = 3; const e = a.p[i], dd = nor(sub(a.p[i + 1], a.p[i])); }
-    if (st.hairs) { const n = Math.round(7 * (st.hairs === true ? 1 : st.hairs)); for (let i = 0; i < n; i++) { const h = j => rnd(i + (q === 'L' ? 50 : 90), j), j = 1 + Math.floor(h(1) * (a.p.length - 4)), e = a.p[j], t1 = nor(sub(a.p[j + 1], a.p[j - 1])), y = (h(2) - .5) * 1.5 * a.r[j], g0 = [e[0] - t1[1] * y, e[1] + t1[0] * y], an = h(3) * TAU, l = 1.4 + h(4) * 1.5; P.line([add(g0, u2(an), -l), add(g0, u2(an + 1.57), (h(5) - .5) * 1.8), add(g0, u2(an), l)], { cm: .42, colour: '#4a4460', alpha: .95 }); } }
+    if (st.hairs) { const n = Math.round(7 * (st.hairs === true ? 1 : st.hairs)); for (let i = 0; i < n; i++) { const h = j => rnd(i + (q === 'L' ? 50 : 90), j), j = 1 + Math.floor(h(1) * (a.p.length - 4)), e = a.p[j], t1 = nor(sub(a.p[j + 1], a.p[j - 1])), y = (h(2) - .5) * 1.5 * a.r[j], g0 = [e[0] - t1[1] * y, e[1] + t1[0] * y], an = h(3) * TAU, l = 1.4 + h(4) * 1.5; P.line([add(g0, u2(an), -l), add(g0, u2(an + 1.57), (h(5) - .5) * 1.8), add(g0, u2(an), l)], { cm: .42, colour: '#494949', alpha: .95 }); } }
     if (s.cuff !== false) { const cc = s.cuffC || C, cw = d.aw + .7, l = s.cuffL || 5.2, n = [-dirA[1], dirA[0]], p0 = add(w, dirA, -l * .62), p1 = add(w, dirA, l * .38), Q = (o, y) => add(o, n, y); P.shape(() => { const e = 1.3; c.moveTo(...Q(p0, -cw)); c.quadraticCurveTo(...add(Q(p0, -cw - .9), dirA, l * .5), ...Q(p1, -cw + .3)); c.quadraticCurveTo(...add(p1, dirA, e), ...Q(p1, cw - .3)); c.quadraticCurveTo(...add(Q(p0, cw + .9), dirA, l * .5), ...Q(p0, cw)); c.quadraticCurveTo(...add(p0, dirA, e), ...Q(p0, -cw)); }, cc.base, { inside: () => { const g1 = add(add(p0, dirA, l * .5), n, dot(n, [P.ls, -.7]) > 0 ? -cw * .8 : cw * .8); P.glow(g1[0], g1[1], cw, cw, cc.dark, .75); if (P.det > 2.2 && s.ribs !== false) for (const y of [-.66, -.33, 0, .33, .66]) P.line([add(Q(p0, cw * y), dirA, .9), add(Q(p1, cw * y), dirA, .2)], { cm: .55, colour: cc.dark, alpha: .85, sharp: 1 }); } }); }
     if (ha.name === 'none') return; const H = st.hold && st.hold[q], top = item && H && H.over; drawHand(P, { h: ha.hand, c: A.C, a: ha.ha * D, fy: ha.fl * (q === 'L' ? -1 : 1), k }, s, top ? null : item); if (top) item();
   }

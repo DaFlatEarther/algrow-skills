@@ -1,0 +1,46 @@
+{
+ "measured": false,
+ "name": "plain",
+ "about": "The neutral look of the tool: grey, nobody's style. Write what drawn.py study measured: `ink` = colour of the line, `line.k` = its width beside this tool's 1, `day` = { shade: colour the light parts are multiplied with in the shadow, rim, rimW, rimK 0 = none, bg, haze, vig, bloom }",
+ "ink": "#202020",
+ "day": {
+  "shade": "#a0a0a0",
+  "rimK": 0,
+  "bloom": 0,
+  "vig": 0
+ },
+ "line": {
+  "px": 5.2,
+  "ref": 3.6,
+  "pow": 0.55,
+  "min": 1.6,
+  "max": 11,
+  "amp": 0,
+  "wave": 64,
+  "breathe": 0,
+  "over": 0,
+  "boil": 0,
+  "things": 1,
+  "k": 1
+ },
+ "light": {
+  "side": "l"
+ },
+ "fonts": {
+  "sign": "'Toon Sign'",
+  "hand": "'Toon Hand'"
+ },
+ "fontFiles": {
+  "Toon Sign": "PatrickHandSC-Regular.ttf",
+  "Toon Hand": "PatrickHandSC-Regular.ttf"
+ },
+ "bold": {
+  "sign": 6,
+  "hand": 0
+ },
+ "shadow": {
+  "colour": "#2f2f2f",
+  "amount": 0.3
+ },
+ "pal": {}
+}

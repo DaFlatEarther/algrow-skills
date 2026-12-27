@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""toon.py - films that are DRAWN: characters, sets and props in code, on one canvas (read references/drawn-animation.md first).
+"""toon.py - films that are DRAWN: characters, sets and props in code, on one canvas. A tool without a style: line, colours and bodies are measured on the reference
+(references/code-made-channels.md, then references/drawn-animation.md, 6).
 
-  toon.py new    DIR [--look ink_paper]               a film folder: look.json, fonts, cast/, sets/, film.js (a starter you can render at once)
+  toon.py new    DIR [--look plain|FILE] [--empty]    a film folder: look.json (grey, nobody's style), cast/, sets/, shots/, film.js with three examples: a line, a walk, a light. Delete them; --empty leaves them out
   toon.py still  DIR 3,8,14 [--out NAME]         pictures at these seconds, full size, and a sheet in review/
   toon.py strip  DIR 12-14 [--fps 10]            motion: every picture of that stretch side by side (look at every action like this)
   toon.py render DIR [--dur S] [--parts 4] [--at-once 2] [--from S --to S] [--only 2,5]   -> render/film.mp4 (no sound), parts are kept
@@ -176,6 +177,7 @@ def new(a):
     if not f: sys.exit(f"no look called {a.look}")
     if not (d / "look.json").exists(): shutil.copy2(f, d / "look.json")
     ex = ENGINE / "examples"
+    if a.empty and not (d / "film.js").exists(): (d / "film.js").write_text("TOON.film({ look: TOON.look, shots: [{ id: 's01', t0: 0, t1: 4, draw(S, t, u) { S.camera({}); S.sky({}); S.floor({}); } }] });\n", encoding="utf-8")
     if ex.exists() and not (d / "film.js").exists():
         for k in ("cast", "sets", "shots"):
             for x in (ex / k).glob("*.js"): shutil.copy2(x, d / k / x.name)
@@ -184,7 +186,7 @@ def new(a):
 
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest="cmd", required=True)
-x = s.add_parser("new"); x.add_argument("dir"); x.add_argument("--look", default="ink_paper")
+x = s.add_parser("new"); x.add_argument("dir"); x.add_argument("--look", default="plain"); x.add_argument("--empty", action="store_true")
 x = s.add_parser("still"); x.add_argument("dir"); x.add_argument("times"); x.add_argument("--out", default="still")
 x = s.add_parser("strip"); x.add_argument("dir"); x.add_argument("span"); x.add_argument("--fps", type=float, default=10); x.add_argument("--out", default="strip")
 x = s.add_parser("render"); x.add_argument("dir"); x.add_argument("--dur", type=float); x.add_argument("--parts", type=int, default=4); x.add_argument("--at-once", type=int, default=2); x.add_argument("--only", default=""); x.add_argument("--from", dest="t0", type=float); x.add_argument("--to", dest="t1", type=float); x.add_argument("--crf", type=int, default=16)

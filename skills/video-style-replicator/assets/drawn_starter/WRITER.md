@@ -21,7 +21,9 @@ TOON.shot({ id: 's03', cut: 'cut', draw(S, t, u) {
 3. **Every action**: a pull back (3 to 5 pictures), the action (4 to 8), a little too far, settling. The head leads, the hand follows. Large gestures read, small ones do not.
 4. **The hero is found at once**: free around the head, nobody else in his colour, larger than 86 px of height in the widest picture.
 5. **The picture is full but clear**: something near and cut by the frame, the action in the middle ground, the place behind it, paler with distance. The words on signs are short, correct and funny.
-6. Everything comes from `t`. No random, no clock, nothing remembered from the picture before.
-7. Look: `python $S/toon.py still {{project}} T1,T2` first, then `toon.py strip {{project}} T1-T2` for **every** action. Repair, look again. A shot nobody looked at in motion is not finished.
+6. **Not the distance of the shot before** (`size` in the plan: far, whole, half, face, thing; never three alike in a row). Your place needs at least one very wide picture and one close-up of a hand or a thing.
+7. **Bodies have weight**: who sits or lies sinks into the thing (hips lower than its surface, back bent, knee up), and something of it lies in front of the legs.
+8. Everything comes from `t`. No random, no clock, nothing remembered from the picture before.
+9. Look: `python $S/toon.py still {{project}} T1,T2` first, then `toon.py strip {{project}} T1-T2` for **every** action. Repair, look again. A shot nobody looked at in motion is not finished.
 
 Hand back: the shot ids, what you looked at, the weakest moment with its second.

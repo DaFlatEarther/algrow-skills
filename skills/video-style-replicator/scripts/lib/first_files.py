@@ -263,7 +263,7 @@ def own_way(run, jobs, proxies):
 
 
 def drawn(run):
-    """a cartoon? Said before the list is written, because a drawn channel gets another kind of kit (lib/drawn_look.py). Other channels hear nothing"""
+    """made in code? Said before the list is written, because such a channel gets another kind of kit (lib/drawn_look.py). One line for the others: lit 3D cannot be measured, so somebody has to look"""
     try:
         import drawn_look
         words = drawn_look.of_reap(run.out)

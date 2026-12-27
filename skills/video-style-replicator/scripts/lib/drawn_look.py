@@ -1,16 +1,20 @@
-"""drawn_look.py - is this channel DRAWN? A measure from its first pictures; the agent's eye checks it and the user's word wins.
+"""drawn_look.py - are the pictures of this channel MADE IN CODE, and with which technique? A measure from its first pictures. It proposes; the agent's eye and the user's word decide.
 
-    python drawn.py measure FILE ...            about 24 pictures of each video -> share of drawn pictures, and a sheet to look at
+    python drawn.py measure FILE ...            about 24 pictures of each video -> the shares, and a sheet to look at
     python drawn.py measure --reap reap         the same on the small copies `channel start` brought (it does this by itself) -> reap/drawn.json, reap/drawn.jpg
 
-Four kinds of picture are told apart:
+What is counted, in % of the pictures:
     ink     dark thin strokes all over the picture, with calm lit areas on both sides of them, and several colours: a cartoon with outlines
     flat    calm coloured areas and hard edges without strokes: perhaps a cartoon without outlines, perhaps a title card or a logo. Look
-    people  none of the two, but a light round shape closed in by one dark line: a drawn face, hand or coat in a place that is shaded, so perhaps drawn people in 3D sets
-    other   footage, photos, pages of text, 3D
-Tried on 13 films: two cartoons with outlines had 79 and 92 % ink, the eleven others 0 to 12 %. Two cartoons without outlines had 46 and 50 % flat, all others 12 at most.
-The closed shapes, on 28 other films: drawn people in 3D sets 46 to 75 % of the pictures (six videos of one channel), three flat cartoons 33 to 38, nineteen films of footage, pages and 3D 0 to 8.
-A 3D cartoon without lines is `other`: it has shading and soft edges. What it is, the eye says."""
+    people  a light round shape closed in by one dark line: a drawn face, hand or coat
+    edge    beside a dark line, a hard edge between two calm tones of one colour with no line on it: a shadow that was drawn or computed with one step
+
+What it was tried on (24 pictures of each film). These are few channels, so it is a first guess, not a law:
+    flat cartoons with outlines, 4 films         ink 66 to 92, everything else 8 to 25 (one film made with cel.py: 50)
+    drawn people in 3D places, 8 films           people 46 to 83; flat cartoons 33 to 54, 3D with an ink line 8 to 41, footage 0 to 8
+    3D with one hard shadow and ink, 8 films     edge 29 to 88; footage, pages and lit 3D 0 to 17
+    cartoons without outlines, 2 films           flat 46 and 50, all others 41 at most
+    3D with real light (blocks, toys, clay)      CANNOT be told from footage by any of these numbers: the sheet is there to be looked at"""
 import json
 import subprocess
 import sys
@@ -21,7 +25,8 @@ import cv2
 import numpy as np
 
 W, H, PICTURES = 640, 360, 24
-INK, FLAT, PEOPLE = 50, 40, 35                              # from this share of the pictures on it is said
+INK, FLAT, PEOPLE, EDGE = 50, 40, 35, 25                    # from this share of the pictures on it is said
+PLACES = 45                                                 # so many closed figures without ink all over: rather flat people in built places than round people with a line
 
 
 def disc(n):
@@ -69,6 +74,36 @@ def closed(im):
     return n
 
 
+def moved(a, dx, dy):
+    return np.roll(a, (dy, dx), (0, 1))
+
+
+def edge(im):
+    """beside dark strokes: how long are the hard edges between two calm tones of one colour, without a line on them? In half circumferences of the picture"""
+    s = cv2.medianBlur(cv2.resize(im, (W, H), interpolation=cv2.INTER_AREA), 3)
+    lab, g = cv2.cvtColor(s, cv2.COLOR_BGR2LAB).astype(np.float32), cv2.cvtColor(s, cv2.COLOR_BGR2GRAY)
+    lab[..., 0] *= 100 / 255
+    ink = ((cv2.morphologyEx(g, cv2.MORPH_CLOSE, disc(9)).astype(int) - g > 40) & (g < 85)).astype(np.uint8)
+    n, lb, st, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    long = np.maximum(st[:, 2], st[:, 3]) >= 28
+    long[0] = False
+    ink = long[lb].astype(np.uint8)
+    if ink.mean() <= .004:
+        return 0.0
+    L = lab[..., 0]
+    m = cv2.blur(L, (5, 5))
+    calm = (np.sqrt(np.maximum(cv2.blur(L * L, (5, 5)) - m * m, 0)) < 1) & (L > 12) & (cv2.dilate(ink, disc(5)) == 0)
+    hit = np.zeros(L.shape, bool)
+    for dx, dy in ((5, 0), (0, 5), (4, 4), (4, -4)):
+        A, B = moved(lab, dx, dy), moved(lab, -dx, -dy)
+        d, lo, hi = np.abs(A[..., 0] - B[..., 0]), np.minimum(A[..., 0], B[..., 0]), np.maximum(A[..., 0], B[..., 0])
+        hit |= moved(calm, dx, dy) & moved(calm, -dx, -dy) & (d > 6) & (d < 30) & (np.hypot(A[..., 1] - B[..., 1], A[..., 2] - B[..., 2]) < 16) & (L > lo - 2.5) & (L < hi + 2.5)
+    hit = cv2.morphologyEx((hit & (cv2.dilate(ink, disc(61)) > 0)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    st = cv2.connectedComponentsWithStats(hit, connectivity=8)[2][1:]
+    z = np.maximum(st[:, 2], st[:, 3])
+    return float(z[z >= 14].sum() / (W + H))
+
+
 def kind(s):
     if s["ink"] >= .022 and s["reach"] >= .4 and s["calm"] >= .36 and s["hard"] >= .36 and s["colours"] >= 9:
         return "ink"
@@ -97,39 +132,67 @@ def pictures(f, n=PICTURES):
         return [x for x in ex.map(one, [d * (.02 + .96 * (k + .5) / n) for k in range(n)]) if x] if d else []
 
 
+def proposal(m):
+    """the shares -> (says, the technique to try first or "", sure?, why). Never sure of more than flat drawing"""
+    ink, flat, people, edges = (m.get(k, 0) for k in ("ink", "flat", "people", "edge"))
+    if ink >= INK:
+        return "drawn", "toon", ink >= INK + 10, f"{ink} % of the pictures are ink lines on flat colour"
+    if people >= PLACES:
+        return "people", "toon3d", False, f"{people} % hold a figure closed in by a line, but the places round them are not ink on flat colour"
+    if people >= PEOPLE or edges >= EDGE:
+        return "people", "cel", False, f"{max(people, edges)} % hold a figure with a dark line, {edges} % a shadow with one hard edge, but the pictures are not flat"
+    if ink + flat >= FLAT:
+        return "perhaps", "toon", False, f"{ink + flat} % are flat coloured shapes without lines. It can also be title cards"
+    return "", "", False, "no lines, no flat colour, no hard shadow"
+
+
 def measure(files, sheet=None):
-    """-> {videos: {file: {ink, flat, people, pictures}}, ink, flat, people (shares of all pictures, %; people counts every picture with a closed shape), says}"""
-    out, tiles = {}, []
+    """-> {videos: {file: {ink, flat, people, edge, pictures}}, the same as shares of all pictures in %, says, engine, sure, why}"""
+    out, tiles, SHARES = {}, [], ("ink", "flat", "people", "edge")
     for f in map(Path, files):
-        ks = [(t, im, kind(signs(im)), closed(im)) for t, im in pictures(f)]
+        ks = []
+        for t, im in pictures(f):
+            k, c, e = kind(signs(im)), closed(im) > 0, edge(im) >= .03
+            ks.append((t, im, dict(ink=k == "ink", flat=k == "flat", people=c, edge=e)))
         if ks:
-            out[f.name] = {k: round(100 * sum(q[2] == k for q in ks) / len(ks)) for k in ("ink", "flat")} | dict(people=round(100 * sum(q[3] > 0 for q in ks) / len(ks)), pictures=len(ks))
-        for t, im, k in [(q[0], q[1], "people" if q[2] == "other" and q[3] else q[2]) for q in ks[::2][:12]] if sheet else []:
+            out[f.name] = {k: round(100 * sum(q[2][k] for q in ks) / len(ks)) for k in SHARES} | dict(pictures=len(ks))
+        for t, im, q in ks[::2][:12] if sheet else []:
+            k = next((k for k in ("ink", "people", "flat", "edge") if q[k]), "other")
             im = cv2.resize(im, (320, 180), interpolation=cv2.INTER_AREA)
             cv2.rectangle(im, (0, 0), (110, 18), (20, 20, 20), -1)
-            cv2.putText(im, f"{int(t // 60)}:{t % 60:02.0f} {k}", (4, 13), cv2.FONT_HERSHEY_SIMPLEX, .42, {"ink": (90, 230, 90), "flat": (60, 200, 255), "people": (255, 190, 90)}.get(k, (200, 200, 200)), 1, cv2.LINE_AA)
+            cv2.putText(im, f"{int(t // 60)}:{t % 60:02.0f} {k}", (4, 13), cv2.FONT_HERSHEY_SIMPLEX, .42, {"ink": (90, 230, 90), "flat": (60, 200, 255), "people": (255, 190, 90), "edge": (200, 140, 255)}.get(k, (200, 200, 200)), 1, cv2.LINE_AA)
             tiles.append(im)
     if tiles:
         tiles += [np.zeros_like(tiles[0])] * (-len(tiles) % 6)
         cv2.imwrite(str(sheet), np.vstack([np.hstack(tiles[i:i + 6]) for i in range(0, len(tiles), 6)]), [cv2.IMWRITE_JPEG_QUALITY, 86])
     n = sum(v["pictures"] for v in out.values()) or 1
-    ink, flat, people = (round(sum(v[k] * v["pictures"] for v in out.values()) / n) for k in ("ink", "flat", "people"))
-    return dict(videos=out, ink=ink, flat=flat, people=people, says="drawn" if ink >= INK else "people" if people >= PEOPLE else "perhaps" if ink + flat >= FLAT else "")
+    m = {k: round(sum(v[k] * v["pictures"] for v in out.values()) / n) for k in SHARES}
+    says, engine, sure, why = proposal(m)
+    return dict(videos=out, **m, says=says, engine=engine, sure=sure, why=why)
+
+
+QUESTIONS = ("Look at three pictures of it: a face close up, a person who turns, a wide place. "
+             "1. Everything flat, no light that falls: `toon`. 2. Flat people, but a place with depth, sun and soft shadows: `toon3d`. 3. Round people with a line and ONE hard edge of shadow: `cel`. "
+             "4. No lines, soft shadows, light that bounces (blocks, toys, clay): `blox`. 5. Things cut open, no actors: `explainer`. 6. None of them, or a mix: references/code-made-channels.md, 4")
 
 
 def words(m, sheet="the sheets"):
-    """the line for the agent; nothing at all for a channel of footage"""
-    if m.get("says") == "drawn":
-        return (f"THIS CHANNEL LOOKS DRAWN: {m['ink']} % of its pictures are ink lines on flat colour. Look at {sheet}. When your eye agrees, write `- drawn: NN %` under Materials in DNA.md and follow "
-                "references/drawn-animation.md: a drawn kit and drawn films, no search for footage. The user's word wins (`run.py mode`)")
-    if m.get("says") == "people":
-        return (f"DRAWN FIGURES: {m['people']} % of the pictures hold a drawn figure closed in by a line, but the rest of the picture is not ink on flat colour. Look at {sheet}, above all at the places. Built in 3D (sun, shadows, "
-                "a floor in perspective) = `- drawn: NN %` and `- 3d: NN %` under Materials in DNA.md; drawn flat like the people = `- drawn: NN %` alone. Both follow references/drawn-animation.md: no search for "
-                "footage. Photos or footage with a drawn line round a person = nothing changes. The user's word wins (`run.py mode`)")
-    if m.get("says") == "perhaps":
-        return (f"PERHAPS A CARTOON WITHOUT OUTLINES: {m['ink'] + m['flat']} % of the pictures are flat coloured shapes. It can also be title cards. Look at {sheet}: people and places drawn = "
-                "references/drawn-animation.md; else nothing changes")
-    return ""
+    """the lines for the agent; nothing at all for a channel without any sign"""
+    if not m.get("says"):
+        return ""
+    says, engine, sure, why = proposal(m) if m.get("engine") is None else (m["says"], m["engine"], m["sure"], m["why"])
+    says = m["says"]
+    head = {"drawn": f"THIS CHANNEL LOOKS DRAWN: {m['ink']} % of its pictures are ink lines on flat colour.", "people": f"DRAWN FIGURES: {why}.",
+            "perhaps": f"PERHAPS A CARTOON WITHOUT OUTLINES: {why}."}[says]
+    return (f"{head} Look at {sheet}. Technique to try first: `{engine}`{'' if sure else ', NOT SURE'}. " + ("" if sure else QUESTIONS + ". Still unsure: show the user the three pictures and ask. ")
+            + "When your eye agrees, write `- drawn: NN %` and `- engine: NAME` under Materials in DNA.md (`- 3d: NN %` still means drawn people in 3D places) and follow references/code-made-channels.md: "
+              "the look is measured on this channel, there is no search for footage. Photos or footage with a line round a person = nothing changes. The user's word wins (`run.py mode`)")
+
+
+def eye(sheet):
+    """what is said when nothing was found: 3D with real light looks like footage to every number here"""
+    return (f"Not drawn, as far as it can be measured (no lines, no flat colour). 3D figures with real light, clay or toys cannot be measured: look at {sheet}. Made by a program? Then "
+            "`- drawn: NN %` and `- engine: blox` in DNA.md, references/code-made-channels.md. Footage and photos: nothing changes")
 
 
 def of_reap(reap):
@@ -144,9 +207,7 @@ def of_reap(reap):
         return ""
     m = measure(files, reap / "drawn.jpg")
     (reap / "drawn.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
-    if not m["says"]:
-        (reap / "drawn.jpg").unlink(missing_ok=True)
-    return words(m, f"{reap.name}/drawn.jpg")
+    return words(m, f"{reap.name}/drawn.jpg") or eye(f"{reap.name}/drawn.jpg")
 
 
 if __name__ == "__main__":

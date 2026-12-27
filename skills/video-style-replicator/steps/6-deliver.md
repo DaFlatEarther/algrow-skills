@@ -36,7 +36,7 @@ everything.
    A track without author, address or licence, or with one that forbids a monetised video (NC, ND, personal use), stops the finish: take another one and mix again.
    The user's own tracks count under their own licence: no credit is made up for them.
    Was nobody there to say whether they want music? The report starts with that line: repeat it to the user.
-   A film with drawn people: say in the message that people, places and jokes are the user's own, and what is simpler than the channel's animation.
+   A film with people made in code: say in the message that people, places and jokes are the user's own, and what is simpler than the channel's animation.
 4. **Finish `TIMES.md`**: how long each step took, and what was left out for lack of time.
 5. **If you rented a render host, stop it** (`python $S/pod_pipeline.py down --state <slug>`), and confirm it is gone.
 6. **Keep the pack.** `run.py finish` writes the film into the kit (`films.json`) with the effects made for it. They join the kit with

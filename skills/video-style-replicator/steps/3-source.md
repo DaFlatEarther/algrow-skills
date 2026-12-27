@@ -9,7 +9,7 @@
 **You leave behind** `project/assets/` (one file per use, named after its shot), `build/picks.json`, `ASSETS.md`,
 `CREDITS.md`. `run.py` checks: `sourcing`.
 
-**A drawn channel** has no such step: nothing is searched but facts, music and sounds. `CREDITS.md` names these and the fonts.
+**A channel made in code** has no such step: nothing is searched but facts, music and sounds. `CREDITS.md` names these and the fonts.
 
 ## The short way: whole batches
 

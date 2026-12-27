@@ -98,6 +98,7 @@ def moments(a, key):
 def new(a):
     d = Path(a.dir).resolve(); [(d / x).mkdir(parents=True, exist_ok=True) for x in ("sets", "shots", "cast")]
     if not (d / "film.json").exists(): shutil.copy2(HERE / "film.json", d / "film.json")
+    if not (d / "look.json").exists(): shutil.copy2(HERE / "look.json", d / "look.json")
     if not list((d / "shots").glob("*.js")): shutil.copy2(HERE / "starter_shot.js", d / "shots/s01.js")
     for k in ("cast", "sets"):
         for f in sorted((HERE / k).glob("*.js")):                # ready people, hands, props and materials: change them, they are yours

@@ -63,8 +63,9 @@ python $S/lib/film_look.py measure style          # -> style/look.json and style
 The film takes that file (`--look`), plain footage gets its corners from it. Builders do not draw again what it lays over everything. Run it **once more when the effects are filmed**: it compares each one with its original and takes off what
 they shade themselves, so that nothing comes twice. Look at the sheet: the right column may not be darker than the left one.
 
-**Drawn?** `channel start` says `THIS CHANNEL LOOKS DRAWN` when most of its pictures are ink on flat colour. Look at `reap/drawn.jpg`. Yes: write `- drawn: NN %` under Materials and take the list, the DNA page, the look file and the builders' page from
-[drawn animation](../references/drawn-animation.md): 24 to 30 entries of nine kinds (look, cast, sets, props, moves, jokes, transitions, camera, sign), `drawn.py init`, `drawn.py demo`, then `compare.py prove`, review, reel and `finish` as below. Drawn parts of a channel of footage: the normal list, `drawn.py demo` for those. It says `DRAWN FIGURES` when the people are drawn but the rest is not flat: look at the places; built in 3D = also `- 3d: NN %` under Materials, then [section 9](../references/drawn-animation.md#9-drawn-people-in-3d-sets) of the same page.
+**Made in code?** (a cartoon, 3D figures, toys, paper: pictures that are made, not filmed) `channel start` says so when it can measure it and proposes a technique with its reason; 3D with soft light it cannot measure, so look at `reap/drawn.jpg` yourself. Yes: read
+[code-made channels](../references/code-made-channels.md) and follow it: `- drawn: NN %` and `- engine: NAME` under Materials, `drawn.py study` for the numbers, `drawn.py init`, one still beside theirs, then four, the user sees them. Then the list of [drawn animation](../references/drawn-animation.md), 3: 24 to 30 entries of nine kinds (look, cast, sets, props, moves, jokes, transitions, camera, sign), `drawn.py demo`, `compare.py prove`,
+review, reel and `finish` as below. Only some parts of a channel of footage are made: the normal list, `drawn.py demo` for those.
 
 ## 2. The channel on one page (`style/DNA.md`)
 

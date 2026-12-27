@@ -38,7 +38,7 @@ The lead's part of it: the last card says what the last line says; a return to a
 
 Scenes are written while the devices are still being polished: they call the devices by their arguments, and one command builds everything again at the end. Only the last join needs both to be finished.
 
-**A drawn channel** has no material, no clips and no shared camera: kit and film follow the tables in [drawn animation](../references/drawn-animation.md), 3 and 4. One picture of the hero in one place is looked at before anybody else starts; 4 builders, then 2 or 3 writers, one place each.
+**A channel made in code** has no material, no clips and no shared camera: kit and film follow the tables in [drawn animation](../references/drawn-animation.md), 3 and 4. One picture of the hero in one place lies beside one of theirs ([code-made channels](../references/code-made-channels.md), 6) and is seen by the user before anybody else starts; 4 builders, then 2 or 3 writers, one place each.
 
 ## How to hand out work
 

@@ -1,6 +1,6 @@
 ---
 name: video-style-replicator
-description: Replicate the visual and editing style of a reference video or channel on new content. Use for style transfer, reverse-engineering edits, matching a channel, creating reusable HyperFrames style packs and demos, or sourcing licensed b-roll for a faceless film. Also drawn channels: flat cartoons with characters who act, drawn in code. Analyze local files or public links for pacing, camera motion, typography, graphics, transitions, grade and sound cues. Build original scenes with cleared assets, compare rendered motion with the reference and check delivery quality. Excludes voice cloning.
+description: Replicate the visual and editing style of a reference video or channel on new content. Use for style transfer, reverse-engineering edits, matching a channel, creating reusable HyperFrames style packs and demos, or sourcing licensed b-roll for a faceless film. Also ANY channel whose pictures are made in code or could be (flat cartoons, inked 3D, block or toy people, cut-open machines, paper, pixels): the look is measured on the reference and rebuilt with our own characters and places, no preset styles. Analyze local files or public links for pacing, camera motion, typography, graphics, transitions, grade and sound cues. Build original scenes with cleared assets, compare rendered motion with the reference and check delivery quality. Excludes voice cloning.
 ---
 
 # Video Style Replicator
@@ -54,11 +54,14 @@ before anyone sees the film, and when time is left, the weakest effects get it. 
 | a new video in a channel's style | the `pack` job if no finished pack exists, then the `film` job: steps 2 to 6 |
 | another video in a style that already has a finished pack | the `film` job only, pointed at that pack |
 | more effects of the channel in a finished pack | no new job: `run.py more`, see [step 1, More effects later](steps/1-pack.md#more-effects-later) |
-| a channel that is **drawn** (a cartoon: ink lines, flat colours, characters who act), or a video in such a style | the same jobs in **drawn mode**: [drawn animation](references/drawn-animation.md) replaces sourcing, devices and footage rules. `channel start` says when the pictures look drawn, `run.py status` which mode holds, `run.py mode drawn --said "..."` sets it |
-| a channel of **drawn people in places built in 3D** (flat figures with a line, rooms with sun and shadows) | the drawn mode with 3D sets: `- drawn: NN %` and `- 3d: NN %` in DNA.md, [drawn animation, section 9](references/drawn-animation.md#9-drawn-people-in-3d-sets). Allowed only for such a channel (R21) |
+| a channel whose pictures are **made, not filmed**, known or never seen before (cartoon, 3D cartoon, blocks, toys, paper, pixels ...), or a video in such a manner | the same jobs, and **first [code-made channels](references/code-made-channels.md)**: look, measure, choose the technique, one still beside theirs, then the film. It replaces sourcing, devices and footage rules. `channel start` proposes a technique with its reason, `run.py mode` shows the tools and what holds, `run.py mode drawn --engine NAME --said "..."` sets it |
 | a channel **made in 3D** that opens things up and shows how they work, or a video in such a style | the same jobs; the scenes are built with `scene3d.py new DIR --explainer` (cuts, exploded views, gears, name tags): [3D, first section](references/3d.md#how-it-works-look-inside-a-thing). Real events told in small 3D scenes: [3D documentary](references/3d-documentary.md). Never for other channels (R21) |
 | several channels | one pack and one film per channel, each watchable alone |
 | one passage or one effect compared side by side | no job: `compare.py prove`, or `compare.py device` and `diff`, see [comparing](references/comparing.md) |
+
+**Tools for pictures made in code** (techniques, none has a look of its own; each only for a channel that is made like that, R21): `toon` flat drawing, also the list, plan and faults of every made kit: [drawn animation](references/drawn-animation.md);
+`toon3d` drawn people in places built in 3D: [the same page, section 9](references/drawn-animation.md#9-drawn-people-in-3d-sets); `cel` 3D with a hard shadow and an ink line: [3D with ink](references/cel-animation.md); `blox` 3D with soft light, blocks, toys: [3D with real light](references/block-animation.md);
+`own` a small one written for this channel: [the method, 4](references/code-made-channels.md#4-choose-the-technique).
 
 The film is not **rendered** on a partial pack. When devices are missing, the film repeats the few that exist, and viewers notice
 that before anything else. Its plan, sources, sound and scenes do start early: `run.py start --job both` runs the two halves side by
@@ -93,7 +96,7 @@ python $S/run.py check STEP --dir DIR      # one step in detail
 python $S/run.py finish --dir DIR          # prints FINISHED only when every step has its evidence
 python $S/run.py music --dir DIR no --said "..."   # does the user want music: yes, no, or their own files; without an answer it shows the one that holds
 python $S/run.py more --dir KIT            # a finished pack: what is in it, what waits; `--effects 10` adds the next ones, at any time
-python $S/run.py mode --dir DIR            # is the channel drawn animation? shows the mode; `drawn` or `normal` with --said "..." sets the user's word
+python $S/run.py mode --dir DIR            # are the pictures made in code? shows the mode and the tools; `drawn --engine NAME` or `normal` with --said "..." sets the user's word
 python $S/lib/priority.py power light      # the user says the computer is slow: at once, also for what already runs; `power normal` / `full` when they have left
 ```
 
@@ -120,8 +123,8 @@ Read this file and the step you are on. A step sends you to a reference only for
 | 5 Check and render | one check on stills, one render, the motion check, the fingerprint and the blind test, one end review, one fix pass | [steps/5-check-and-render.md](steps/5-check-and-render.md) | `out/final.mp4`; every blocker of `out/qa_gate/qa_gate.json` fixed or dismissed; `review/BYEYE.md`, `review/FINISH_BYEYE.md` |
 | 6 Deliver | hand over the film, its credits and an honest report | [steps/6-deliver.md](steps/6-deliver.md) | FINISHED for the film job |
 
-**A drawn channel** (`Mode: DRAWN ANIMATION` in `status`) takes the same steps with other contents: the kit holds the look, a cast of our own, sets, moves and kinds of jokes; the plan gives every sentence a drawn idea; step 3 falls away; `scripts/drawn.py` and `scripts/toon.py`
-replace the shot book. All of it: [drawn animation](references/drawn-animation.md). When its people stand in places built in 3D, `scripts/toon3d.py` films them instead of `toon.py`. A channel with only some drawn parts stays on the path above.
+**A channel made in code** (`Mode: DRAWN ANIMATION` or `MADE IN CODE` in `status`) goes by [code-made channels](references/code-made-channels.md) and takes the same steps with other contents: the look measured on the reference, never a preset; the kit holds that look, a cast of our own, sets, moves and kinds of jokes; the plan gives every sentence a drawn idea; step 3 falls away; `scripts/drawn.py` and the tool of its technique
+(`toon.py`, `toon3d.py`, `cel.py`, `blox.py`, or one of the kit's own) replace the shot book. List, plan and faults: [drawn animation](references/drawn-animation.md). Four stills beside theirs, seen by the user, come before any render. A channel with only some drawn parts stays on the path above.
 
 This path builds the film as a **shot book**: every shot is a small HyperFrames composition paired with one measured moment of the reference, 1920x1080 only. For a vertical film, a style of only cuts and captions, or a long film that is mostly
 footage with standard titles: [other routes](references/other-routes.md) (`render_edl.py`, `hf_build.py --size 1080x1920`; tell the user that the kit's landscape devices must be adapted first).

@@ -1,12 +1,13 @@
 # The calls of toon3d.py: drawn people in 3D sets
-Read section 9 of `references/drawn-animation.md` first. A folder = `film.json`, `look.json`, `sets/`, `cast/`, `shots/`, `times.json`. The people, the cat and the rooms named here are ready examples: a film draws its own.
+A tool without a style: how a set, a light, a figure and a hand are made. How they look is measured on the reference (`references/code-made-channels.md`), then section 9 of `references/drawn-animation.md`. A folder = `film.json`, `look.json`, `sets/`, `cast/`, `shots/`, `times.json`.
+`new` gives one grey figure in one grey room: an example, delete it.
 
 ## Units
 1 three.js unit = 1 m, y up, floor y = 0, the camera looks roughly along -z. Drawings: cm, y down (up = negative), origin = floor between the feet. The stage converts.
 
 ## A set (`sets/NAME.js`) - ES module, `import * as THREE from 'three'`; materials from `./mats.js`
 ```js
-export const name = 'flat';
+export const name = 'NAME';
 export function build(G, opts) {            // runs once per opts; G = helpers below
   const group = new THREE.Group();
   // ... meshes. Everything that never moves is joined by material by the stage (fast): build with as many small meshes as you like,
@@ -47,12 +48,12 @@ SHOTS.push({ id:'s05', set:'office', opts:{}, time:'morning', cut:'cut' | {type:
   look: { expo:1.1 },                      // laid over the look of the time (deep). Or look(t,u) => ({...})
   draw(S, t, u) {                          // t = seconds since the shot began, u = 0..1, S.time = seconds of the film
     const st = go(t);                      // go = TOON.act(...) made outside of draw
-    S.actor('hero', [x + st.x/100, 0, z], st, { });
+    S.actor('NAME', [x + st.x/100, 0, z], st, { });
     S.card('mug', [x,.74,z], K => { ... }, { w:14, h:12 });
     S.part('chair').rotation.y = ...; S.lamp('bed', S.ease(t, .5, .1));
   }, words(S,t){ S.over(K => ...) } });
 ```
-- `S.actor(name, [x,y,z], state, {scale:1, flip:false, turn, shadow:1, contact:1, lit:1, tint, reflect:1, alpha:1, up:0 (cm off the floor), front:0 (m nearer in sorting only), pad:12, blur})`. It asks `TOON.actor(name, state)` -> `{draw(K), bounds:[x0,y0,x1,y1] (cm), points}` (as in assets/toon/actor.js; the cat is an actor named `chat`). **state.x is not added for you.**
+- `S.actor(name, [x,y,z], state, {scale:1, flip:false, turn, shadow:1, contact:1, lit:1, tint, reflect:1, alpha:1, up:0 (cm off the floor), front:0 (m nearer in sorting only), pad:12, blur})`. It asks `TOON.actor(name, state)` -> `{draw(K), bounds:[x0,y0,x1,y1] (cm), points}` (as in assets/toon/actor.js). **state.x is not added for you.**
 - `S.card(name, [x,y,z], draw(K, ctx), {w,h (cm) or bounds:[x0,y0,x1,y1], face:'camera'|'fixed', rot:[rx,ry,rz], lie:true (flat on a table top; up of the drawing = away from the camera), still:true (drawn once, name = key), shadow, contact, lit, scale})`. Origin of the drawing = the point given.
 - `S.insert(draw(K, ctx, S), {blur:1 (0..1.5), dim:0..1, tint, zoom, unit:1})`: a BIG drawing over the set of the shot, strongly blurred. Coordinates: pixels of the 1920x1080 picture, **origin in the middle of the picture**, y down; `unit:4` = 1 unit is 4 px. The set, `time` and `cam` of the shot still count for the background. `S.insert` twice = two layers.
 - A table top seen in first person is a normal 3D shot: camera above the table, `S.card(..., {lie:true})` for what lies on it, the hands as a standing card or as an insert layer over it.
@@ -65,41 +66,35 @@ SHOTS.push({ id:'s05', set:'office', opts:{}, time:'morning', cut:'cut' | {type:
 
 ## Good to know
 - Pictures of one shot, in a folder with `times.json`: `toon3d.py still DIR s05` (three of it), `still DIR s05+.4,s05+1.2 --out NAME`, `strip DIR s05 --fps 12` (the whole movement). In a film the begin and the end come from `times.json`: write no `dur`; `S.time` = seconds of the film, for a beat that two shots share.
-- **Walking**: `S.actor('hero', S.walk([-1.1, 0, -2.5], [1, 0, 0], st.x), st)` = start, direction in the room, cm walked. The feet hold, also when the camera looks slanting at the way.
+- **Walking**: `S.actor('NAME', S.walk([-1.1, 0, -2.5], [1, 0, 0], st.x), st)` = start, direction in the room, cm walked. The feet hold, also when the camera looks slanting at the way.
 - Focus pull: `cam: (t, u, S) => ({ ...CAM.push('bed')(t, u, S), ap: .02, focus: 1 + 2 * S.ease(t, 1.4, .35) })` (metres from the camera, or a point). Black: `S.over(K => { K.ctx.fillStyle = '#000'; K.ctx.fillRect(0, 0, 1920, 1080); })`.
 - Without `times.json` the shots follow each other in the order of the files, `dur` seconds each. With it the times count, and shots that are not in it are left out unless they have `dur`.
 - An actor that is not in the cast stands there as a grey dummy. An error in one shot file makes a card with its message of that shot; the others go on.
-- **Light on figures** is small on purpose: their own colours, a tint never under .85, a thin bright edge and a soft dark one, a warm shadow spot under each foot (`look.figure.contact` 0..1).
+- **Light on figures** (`look.figure`): tint, shade side, bright edge, shadow spot under each foot (`contact` 0..1). A flat figure lit as strongly as its room looks like a sticker with a stain: measure how far the faces of the channel follow the light of the room.
 - Window shapes on the floor want much sun and little fill: `sun.i 1.75, fill.i .56, sky.i .3`.
 - Between two looks: `time: t => ['night','lamp', CAM.soft((t-.6)/.15)]`.
 - `check DIR --only s05,s07` looks at these shots only. A drawing that is bigger than its `bounds` is reported as `cut off` (the picture shows a straight cut edge): give a bigger box.
 - `check` knows: foot-slide, hero-lost, face-covered, dead (nothing moves for 1.5 s), empty, white, error, and what is in `TOON.notes`.
 - A thin bright line in the corner of two walls: the light comes through where they only touch. Put a post (.3 x 3 x .3) outside behind each corner, in `shell`.
 
-## People (`cast/00_puppet.js`, `cast/10_people.js`)
+## People (`cast/00_puppet.js`)
+There are no ready people. A person is a list of measures and colours, written for THIS film from what you measured on the reference; the body, the joints, the walk and the faces are the tool's.
 ```js
-const go = TOON.act('hero', [{t:.2, do:'walk', to:120}, {t:1.6, ex:'browup', look:[200,-120]}, {t:2, do:'explain', say:1.4}], {ex:'neutral', dir:1, x:0});   // once, outside draw. 25 pictures a second, never on twos
-const st = go(t);  const A = TOON.actor('hero', st);  A.draw(K);  A.points; A.bounds      // cm, origin = floor between the feet, up = negative. ADD st.x (cm) to the place, else the feet slide
+TOON.puppet.add('NAME', { hero:true, skin:'#..', hairC:'#..', top:'#..', pants:'#..', shoe:'#..',      // a colour, or { base, dark, light } when the channel shades it
+  dim:{ hw, hh, egg, leg, tor, sw, ws, wh, arm, fore, ar, aw, lr, lw, hip, neck, nk, hand, head },     // half width and height of the head, leg, body, shoulders, arms, limbs, in cm: all standard values are DIM in the file
+  dress(P, R, m, hem) {}, over(P, R, m) {}, hair:{ cap, blobs, ring }, eye, eyeLat, mouthLat, browT, ear, blush });      // clothes and hair are small painters that lie on the body: P.shape, P.line, P.glow, m.S(degrees round, cm below the neck)
+const go = TOON.act('NAME', [{t:.2, do:'walk', to:120}, {t:1.6, ex:'browup', look:[200,-120]}, {t:2, do:'explain', say:1.4}], {ex:'neutral', dir:1, x:0});   // once, outside draw. {twos:true} = a new pose on every second picture
+const st = go(t);  const A = TOON.actor('NAME', st);  A.draw(K);  A.points; A.bounds      // cm, origin = floor between the feet, up = negative. ADD st.x (cm) to the place, else the feet slide
 ```
-- **Names**: `hero partner` · colleagues `omar lise hugo mei bruno vera` · shareholders `sh1 sh2 sh3`. Heights: hero 150, partner 152 (with hair 160).
-- **State** (all optional): `t pose o face:{ex, talk:0..1, mouth:'M|A|E|O|F', blink, lids, brow} look:[x,y] (cm from the actor's place, up = negative) dir:1|-1 yaw (body, degrees: 0 front, 90 looks right, 180 back) turn (head, degrees, -180..180, absolute) tilt nod lean arms:{L|R:{to:[x,y], hand, rot, front:true}} hold:{L|R|both: fn(K)} light:{side:-1..1, warm, dark} tie:false shoes:false (socks) blanket no alpha`. L and R = left and right on the SCREEN when the figure faces us (seen from behind they are swapped, like a real body).
-- **Poses** (`do:` / `pose:`): stand hips point explain shrug crossed folder paper mug laser clap think facepalm wave reach hang lean sit desk type bed sleep roll push walk tiptoe run back overshoulder crouch offer phone. Written looking right; `dir:-1` mirrors.
-- **Faces** (`ex:`): neutral bored browup surprised worried smug happy asleep annoyed thinking laughing shocked sad suspicious proud tired. Deadpan = `neutral`.
+- **Line**: the colour is `ink` of look.json. Its width = `TOON.puppet.px(s)` with s = pixels per cm on the SCREEN: change that function to what you measured on small, middle and large figures of the reference. Into a bigger texture: `K.over = texture pixels per screen pixel` before `draw`.
+- **State** (all optional): `t pose o face:{ex, talk:0..1, mouth:'M|A|E|O|F', blink, lids, brow} look:[x,y] (cm from the actor's place, up = negative) dir:1|-1 yaw (body, degrees: 0 front, 90 looks right, 180 back) turn (head, degrees, -180..180, absolute) tilt nod lean arms:{L|R:{to:[x,y], hand, rot, front:true}} hold:{L|R|both: fn(K)} light:{side:-1..1, warm, dark} shoes:false blanket no alpha`. L and R = left and right on the SCREEN when the figure faces us (seen from behind they are swapped, like a real body).
+- **Poses** (`do:` / `pose:`): stand hips point explain shrug crossed folder paper mug laser clap think facepalm wave reach hang lean sit desk type bed sleep roll push walk tiptoe run back overshoulder crouch offer phone. Written looking right; `dir:-1` mirrors. How large and how quick they are is the channel's: measure it (`drawn.py study VIDEO --motion`), and look at a strip of ours.
+- **Faces** (`ex:`): neutral bored browup surprised worried smug happy asleep annoyed thinking laughing shocked sad suspicious proud tired.
 - **Hands**: rest open flat point fist grip pinch thumb spread palm tuck. Four fingers and a thumb, palm on a circle.
-- **Colours for inserts**: line `#26106b`; HERO skin `#ffeedd` shade `#dcc9ee`, sweater `#ffc21a` dark `#e89a06` light `#ffd95e`, collar `#ffffff`, trousers `#2f3157`, socks `#e8553d` and `#3aa79b`; PARTNER skin `#b87650` shade `#8a4f56`, jacket `#2f9e6b` dark `#1f7657`.
-- **Line**: pixels at 1080p = `TOON.puppet.px(s)` = `1.9 * s^0.7` with s = pixels per cm on the SCREEN (a figure 335 px high 3.3, 690 px 5, close 8.5, very close 10). Into a bigger texture: `K.over = texture pixels per screen pixel` before `draw`.
-## Cat, hands, things (`cast/01_soft.js 20_cat.js 30_hands.js 40_props.js`)
-```js
-TOON.actor('cat', { t, pose:'sit', view:30, look:[-20,5] })   // also 'chat'. -> {draw(K), bounds, points:{head,headR,eyeL,eyeR,mouth,pawL,pawR,rump,feet}} cm, origin = floor under the middle of the cat
-const go = TOON.cat.act([{t:0, pose:'sit', view:0}, {t:1.2, look:[40,0], dur:.8}, {t:2, pose:'stand', view:90, dur:.9}, {t:2.9, do:'walk', to:160}, {t:4, slow:1}]);  const st = go(t);   // st.x (cm) = how far it walked: add it to the place
-```
-- **State** (all optional, everything blends): `pose` or `mix:{sit:.4, stand:.6}` · `view` = way the BODY faces in degrees: 0 us, 90 screen right, 180 back, -90 left (turn it slowly = the chair) · `look:[yaw,pitch]` head on top of the body (yaw + = to its screen right, pitch + = up) or `aim:[yaw,pitch]` = head in degrees of the SCREEN, whatever the body does (`aim:[0,0]` = always looks at us) · `eyes:[-1..1,-1..1]` pupils · `lid` 0 open..1 shut (rest .46) · `slow:0..1` slow blink · `pupil` 0 slit..1 huge black (rest .22) · `ears` 1 up, 0 aside, -1 flat back; or `ears:[l,r]`, `earTurn:[l,r]` degrees · `tail:{flick:0..1, curl, swing}` · `tie:true` · `carry:fn(K)` in the mouth · `claws:0..1` · `breath`.
-- **Poses**: `sit` (62 high) `chair` (sits on a seat, `seat:45` = height of it, origin stays on the floor; paws on the arm of nothing, hidden by the desk) `loaf` `sleep` (`roll:0..1` = from one side over the back to the other) `stand` (back 33, head 45) `walk` (`walk:{dist}`) `trot` (`walk:{dist}`) `crouch` (`wiggle:0..1`) `leap` (`k:0..1`, `rot` follows the flight; you move x and lift) `hang` (`climb:{dist}` cm, back to us, claws out) `reach` (`reach:{to:[x,y], k}` one front paw goes there) `lick` (`k:0..1` one lick).
-- **Colours**: fur `#575268` light `#7d7893` shade `#35304a`, white `#fbf9ff` shade `#cdc2ec`, eye `#f4a62a`, tie `#8c1f45`, nose and ears `#d9899f`.
-- **Inserts**, unit = 10 px of 1080p (use `S.insert(fn, {unit:10})`), origin in the middle of the picture, picture = x -96..96, y -54..54:
-  `TOON.push(S.time, 'report'|'bowl')` (seconds of the FILM; beats in `TOON.push.report`, `TOON.push.bowl`) -> `{come, hover, press, spread, claw, slide 0..1, nudge, rock, tip, fall, over, gone}` ONE timing for both pushes · `TOON.insert.push(K, {what:'report'|'bowl', by:'paw'|'finger', p:TOON.push(S.time, what), t, table:'desk'|'kitchen', cat:{...state}, under:fn(K), over:fn(K)})` the whole insert, unit 10 (cat at `insert.CAT`, table edge at `insert.EDGE`) · alone: `insert.table`, `insert.report`, `insert.bowl`, `insert.at(X, depth 0..1, height)` -> [x, y]; paw and finger alone = `hands.paw`, `hands.finger`.
-  `TOON.hands.sheet(K,{y, bend, draw(K)})` both hands hold a sheet · `.lamp(K,{press})` · `.laser(K,{x,y,press,aim})` · `.finger(K,{x,y,press,curl})` · `.palm(K,{x,y,open,give:fn})` · `.paw(K,{x,y,press,claws,curl})`; option `who:'hero'|'partner'`.
-- **Props** `TOON.prop.*(K,o)`, flat, in cm, origin in the middle of what they stand on: `report({w:21})` `clock({time:'5:00', glow:0..1})` `switch({on})` `plate({w:26, old:true})` `bowl({w:24, fill:0..1, shake})` `mouse({cable:[[x,y],...]})` `laser({on})` `mug({colour})` `laptop({open, screen:fn})` `tie({swing})` `badge({name})` `phone({screen:fn})`.
+## Hands as big close-ups (`cast/02_hands.js`, drawn with the pen of `cast/01_soft.js`)
+Unit = 10 px of 1080p (`S.insert(fn, {unit:10})`), origin in the middle of the picture, x -96..96, y -54..54. They are grey until you say whose they are: `TOON.hands.who('NAME', {skin, light, shade, deep, blush, line, nail, nailL, cloth, clothL, clothD, clothX})`, then `{who:'NAME'}`.
+`TOON.hands.finger(K,{x,y,press,curl})` · `.palm(K,{x,y,open,give:fn})` · `.sheet(K,{y, bend, draw(K)})` both hands hold a sheet · `.laser(K,{x,y,press,aim})` · `.lamp(K,{press})`.
+Animals and things that are held: your own drawings with `K`, as an actor (`{draw(K), points, bounds}`) or with `S.card`. Letters on a paper: set them letter by letter on the surface, or they swim.
 ## Materials and small builders (`sets/mats.js`)
 ```js
 import * as T from './mats.js';
@@ -112,4 +107,4 @@ export function build(G) { const group = new THREE.Group(), M = T.mats(), K = ne
 - **Shapes**: `box cyl(mat,col,x,y,z,r,h,{rt}) rod(mat,col,[a],[b],r) tube(mat,col,pts,r) lathe(mat,col,x,y,z,[[r,y]..],{smooth}) poly(mat,col,outline,thick,x,y,z,{ry,rx,rz,bev,smooth}) ball pillow(mat,col,x,y,z,w,h,d,{k:2 cushion..8 mattress, pipe:colour}) plane(material,x,y,z,w,h)`.
 - **Room** (wall frame: x along the wall, y up, room on +z; turn it with `K.in`): `T.wall(K,{w,h,holes:[[x0,y0,x1,y1]],color,dado,dadoH,dadoKind:'boards'|'panels'|'none',skirt,crown})`, `T.windowIn(K,hole,{leaves,bars})`, `T.doorIn(K,hole,{open,leaf,glass})`, `T.floorBoards(K,x0,z0,x1,z1,{color,bw,len,along})`, `T.tiles(K,x0,y0,x1,y1,{size,color|checker,lie,bond})`, `T.frame`, `T.curtain(K,{x,top,z,w,h,folds,color,stripe,tie}) -> {set(t, wind)}`, `T.curtainRod`, `T.radiator`, `T.socket`, `T.lightSwitch`, `T.cable(K,pts)`.
 - **View out of a window**: `v = T.view(K, {x, y, w, h, kinds:['morning','afternoon','evening','night']}); v.show('evening')` three layers at real distances (sky, far roofs, houses with shutters and trees).
-- **Things**: `T.plant(K,'big'|'snake'|'cactus'|'trail'|'fern',x,y,z,size,{potColor,seed})`, `T.pot`, `T.books(K,x,y,z,w)`, `T.bookPile`, `T.jar mug plate bowl bottle`, `T.lamp(K,'table'|'floor'|'pendant',x,y,z,{shade,base}) -> {bulb, set(k)}` (shade glows; the light itself is a lamp of the look), `T.hang(K,'fish'|'cat'|'hills'|'shapes'|'paw'|'leaf'|'moon'|draw,x,y,w,h)` framed picture, `T.sheet(K,draw,x,y,w,h)` paper on a wall, `T.ART`, `T.tint(hex,k)`, `T.rng(seed)`, `T.drape(K,mat,col,x,y,z,w,[[z,y]..side view],{folds})` cloth over a chair back, `T.fluff` cat hair.
+- **Things**: `T.plant(K,'big'|'snake'|'cactus'|'trail'|'fern',x,y,z,size,{potColor,seed})`, `T.pot`, `T.books(K,x,y,z,w)`, `T.bookPile`, `T.jar mug plate bowl bottle`, `T.lamp(K,'table'|'floor'|'pendant',x,y,z,{shade,base}) -> {bulb, set(k)}` (shade glows; the light itself is a lamp of the look), `T.hang(K,'fish'|'cat'|'hills'|'shapes'|'paw'|'leaf'|'moon'|draw,x,y,w,h)` framed picture, `T.sheet(K,draw,x,y,w,h)` paper on a wall, `T.ART`, `T.tint(hex,k)`, `T.rng(seed)`, `T.drape(K,mat,col,x,y,z,w,[[z,y]..side view],{folds})` cloth over a chair back, `T.fluff` hair and dust.

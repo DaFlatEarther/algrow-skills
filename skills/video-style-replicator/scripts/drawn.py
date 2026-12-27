@@ -1,18 +1,20 @@
-#!/usr/bin/env python3
-"""drawn.py - everything a DRAWN channel needs besides the drawing itself (toon.py films, this file prepares, checks and joins). Read references/drawn-animation.md.
+"""drawn.py - everything a channel MADE IN CODE needs besides the picture itself: it measures theirs, prepares, compares, checks and joins. The picture comes from the tool the job uses
+(`run.py mode`: toon, toon3d, cel, blox, or a small one of the kit's own; lib/engines.py). First references/code-made-channels.md.
 
-  is the channel drawn?
-  drawn.py measure --reap reap | FILE ...      share of drawn pictures; `channel start` does it by itself -> reap/drawn.json, reap/drawn.jpg
+  what is theirs made of?
+  drawn.py measure --reap reap | FILE ...      made in code, and with which technique? `channel start` does it by itself -> reap/drawn.json, reap/drawn.jpg. It proposes, you look
+  drawn.py study  VIDEO@1:12,2:40 PICTURE ... [--out DIR]    line, colours, shadow, light in numbers, and crops at full size -> study.jpg, STUDY.json
+  drawn.py study  VIDEO --motion 1:10-1:40     new drawings a second, camera, length of a shot
   drawn.py cuts FILM [--fixed .02,.02,.24,.2] [--out DIR]    its shots a minute: other counters take each new pose for a cut (lib/drawn_cuts.py)
   the kit
-  drawn.py init   STYLE [--reap reap]          style/toon (look.json, fonts, cast/, sets/, shots/) and the builders' page. What is there stays
+  drawn.py init   STYLE [--reap reap]          style/toon (a neutral look.json, cast/, sets/, shots/) and the builders' page. What is there stays
+  drawn.py beside STYLE --theirs A,B,C,D --ours a,b,c,d      our stills beside theirs, and the test for a stranger -> style/match/
   drawn.py demo   STYLE [ID,ID]                toon/shots/<name>.js -> pack/compositions/<name>.html, one page with everything in it, for `compare.py prove`
   the film (FILM = the job's folder)
   drawn.py plan   FILM                         build/plan.json: an idea for every sentence, jokes, places, what comes back -> build/PLAN_CHECK.md
-  drawn.py start  FILM                         project/ from the kit: look, fonts, cast, sets, the seconds of every shot and word (shots/00_times.js), film.js
-  drawn.py check  FILM [--every .25]           toon.py check, and what the drawing itself noted -> project/check/CHECK.json
+  drawn.py start  FILM                         project/ from the kit: look, fonts, cast, sets, the seconds of every shot and word
+  drawn.py check  FILM [--every .25]           the check of the tool, and what the drawing itself noted -> project/check/CHECK.json
   drawn.py join   FILM --audio build/mix.wav   project/render/film.mp4 + sound -> out/final.mp4
-  Drawn people in 3D sets (`- drawn:` and `- 3d:` in DNA.md): the same commands; the places are three.js sets and toon3d.py films instead of toon.py (references/drawn-animation.md, 9)
   drawn.py motion FILM                         the finished film: dead stretches, flashes, empty pictures -> review/motion/, and review/REVIEW.md for the reviewer
 """
 import argparse
@@ -32,12 +34,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
 import drawn_look  # noqa: E402
 import drawn_mode as D  # noqa: E402
+import engines  # noqa: E402
 try:
     import priority  # noqa: E402  (shared level, hidden windows)
     priority.apply()
 except Exception:                                                # noqa: BLE001
     pass
-
 
 
 def files():
@@ -77,8 +79,9 @@ def write(p, t):
         Path(p).write_text(t, encoding="utf-8", newline="\n")
 
 
-def clock_js(times=None, words=None):
-    return CLOCK.replace("@TIMES@", json.dumps(times or {})).replace("@WORDS@", json.dumps(words or []))
+def clock_js(times=None, words=None, own=False):
+    """own: the tool has its seconds from times.json already, this file only adds the words"""
+    return CLOCK.replace("@TIMES@", "g.TIMES || {}" if own else json.dumps(times or {})).replace("@WORDS@", json.dumps(words or []))
 
 
 def words_of(build):
@@ -89,13 +92,13 @@ def words_of(build):
 # ------------------------------------------------------------------------------------------------------------- the kit
 def init(a):
     new = D.starter(Path(a.style), a.reap)
-    toon = Path(a.style) / "toon"
-    if not (toon / "shots" / "00_times.js").exists():
+    toon, e = Path(a.style) / "toon", D.tool(a.style)
+    if e["clock"] == "film.js" and not (toon / "shots" / "00_times.js").exists():
         write(toon / "shots" / "00_times.js", clock_js())
         write(toon / "film.js", FILM_JS)
         new.append("toon/film.js")
-    say(f"{toon}: {', '.join(new) if new else 'nothing new'}. Next: measure the channel's line and colours into toon/look.json (with \"hero\": \"#rrggbb\", another colour than its hero), then the cast, "
-        "then one demo for each entry of the list")
+    say(f"{toon}: {', '.join(new) if new else 'nothing new'}. It has no people, no places and a grey look: this tool ({D.technique(a.style)}: {e['name']}) has no style. Next: `drawn.py study` on the channel's pictures, "
+        "what it says goes into toon/look.json (with \"hero\": \"#rrggbb\", another colour than its hero, and \"measured\": the pictures it comes from), then one still beside theirs, then the cast, then one demo for each entry of the list")
 
 
 def engine_text():
@@ -106,9 +109,15 @@ def engine_text():
     return [(eng / f).read_text(encoding="utf-8") for f in files() if (eng / f).exists()]
 
 
+def tool_files(name):
+    """the code of a tool, so that a demo is filmed again when the tool itself changed"""
+    root = engines.assets(name)
+    return [f for k in (("src",) if name == "toon3d" else ("src", "pen", "people", "fx")) for f in sorted((root / k).glob("*.js"))] if root else []
+
+
 def demo_page_3d(style, name):
-    """the page of a demo in a 3D set. The scene needs its bundle and a graphics card, so toon3d.py films it; this page shows that film and changes when any of its sources changes"""
-    toon = Path(style) / "toon"
+    """the page of a demo that another tool than toon.py films (a 3D scene needs its bundle and a graphics card): it shows that film and changes when any of its sources changes"""
+    toon, e = Path(style) / "toon", D.technique(style)
     shot = toon / "shots" / f"{name}.js"
     if not shot.exists():
         return f"no {shot.relative_to(style).as_posix()}: SHOTS.push({{ id: '{name}', set, time, cam, dur: 6, draw(S, t, u) {{ ... }} }})"
@@ -119,14 +128,14 @@ def demo_page_3d(style, name):
         return f"{shot.name} has no SHOTS.push with id '{name}'"
     durs = [float(x) for x in re.findall(r"\bdur\s*:\s*(\d+(?:\.\d+)?)", code)]
     sec, h = durs[0] if durs else 6.0, hashlib.sha1()
-    for f in [*(toon / x for x in ("look.json", "film.json")), *(f for k in ("cast", "sets") for f in sorted((toon / k).glob("*.js"))), *sorted((D.engine().parent / "toon3d" / "src").glob("*.js")), shot]:
+    for f in [*(toon / x for x in ("look.json", "film.json", *(engines.OWN if e == "own" else ()))), *(f for k in ("cast", "people", "sets") for f in sorted((toon / k).glob("*.js"))), *tool_files(e), shot]:
         h.update(f.read_bytes() if f.is_file() else b"")
     i = next((d["id"] for d in (D.jload(Path(style) / "style.json") or {}).get("devices", []) if d.get("name") == name), name)
     return f"""<template id="{name}-template">
 <div id="{name}-film" data-composition-id="{name}" data-width="1920" data-height="1080" data-duration="{sec:.8f}" style="position:absolute;inset:0;overflow:hidden;background:#000">
 <div class="sc"><video data-part="drawing" muted src="../../proof/{i}/ours/clip.mp4" width="1920" height="1080" style="position:absolute;left:0;top:0"></video></div>
 </div>
-<script>/* made by drawn.py demo, filmed by toon3d.py from toon/ (sources {h.hexdigest()}): change those files, not this page */
+<script>/* made by drawn.py demo, filmed by {engines.E[e]["script"]} from toon/ (sources {h.hexdigest()}): change those files, not this page */
 window.__timelines = window.__timelines || {{}};
 window.__timelines["{name}"] = gsap.timeline({{ paused: true }}).to({{}}, {{ duration: {sec:.8f} }}, 0);
 </script>
@@ -136,7 +145,7 @@ window.__timelines["{name}"] = gsap.timeline({{ paused: true }}).to({{}}, {{ dur
 
 def demo_page(style, name, only=None):
     """one page that carries the engine, the look, the cast, the sets and ONE demo: it changes when any of them changes, so the proof is always of the kit as it is"""
-    if D.sets3d(style):
+    if D.technique(style) != "toon":
         return demo_page_3d(style, name)
     toon = Path(style) / "toon"
     shot = toon / "shots" / f"{name}.js"
@@ -199,27 +208,40 @@ def film_demo(style, i, name):
     e.open()
     if e.filmed():
         return ""
-    toon = style / "toon"
+    toon, sec = style / "toon", e.n / e.fps
     with tempfile.TemporaryDirectory(prefix="vsr_toon_", ignore_cleanup_errors=True) as tmp:
         t = Path(tmp)
-        for k in ("cast", "sets", "fonts"):
-            shutil.copytree(toon / k, t / k)
+        for k in ("cast", "sets", "fonts", "people", "tex"):
+            if (toon / k).is_dir():
+                shutil.copytree(toon / k, t / k)
         (t / "shots").mkdir()
         shutil.copy2(toon / "shots" / f"{name}.js", t / "shots")
-        write(t / "shots" / "00_times.js", clock_js())
-        if D.sets3d(style):
-            shutil.copy2(toon / "film.json", t / "film.json") if (toon / "film.json").is_file() else write(t / "film.json", '{"people": [], "sets": []}')
-        else:
+        for f in sorted((toon / "shots").glob("[A-Z]_*.js")):    # what all shots of a kit share
+            shutil.copy2(f, t / "shots")
+        k = D.technique(style)
+        if k == "toon":
+            write(t / "shots" / "00_times.js", clock_js())
             write(t / "film.js", f"TOON.film({{ look: TOON.look, shots: TOON.timed().filter(s => s.id === '{name}').map(s => Object.assign({{}}, s, {{ t1: s.t1 - s.t0, t0: 0 }})), over: window.OVER }});\n")
+        else:
+            write(t / "film.json", D.text(toon / "film.json") or '{"people": [], "sets": []}')
+        for n in engines.OWN if k == "own" else ():
+            if (toon / n).is_file():
+                shutil.copy2(toon / n, t / n)
+        if k in ("cel", "blox", "own"):
+            D.dump(t / "times.json", {name: [0.0, round(sec, 5)]})
         D.dump(t / "look.json", dict(D.jload(toon / "look.json"), fps=e.fps))
-        r = subprocess.run([sys.executable, str(toon_py(style)), "render", str(t), "--parts", "1", "--at-once", "1", "--dur", f"{e.n / e.fps:.5f}", "--crf", "14"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           stdin=subprocess.DEVNULL, timeout=300)
+        more = [] if engines.E[k]["shots"] else ["--parts", "1", "--at-once", "1", "--dur", f"{sec:.5f}", "--crf", "14"]
+        r = subprocess.run([sys.executable, str(toon_py(style)), "render", str(t), *more], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=600)
         got = t / "render" / "film.mp4"
         if r.returncode or not got.exists():
             return " ".join((r.stdout + r.stderr).split())[-400:]
         n = frames(got)[0]
-        if n != e.n:
-            return f"{n} pictures instead of {e.n}"
+        if n != e.n:                                             # a tool with a clock of its own (30 a second) beside a film of 24 or 25: the same seconds, the nearest pictures
+            again = t / "render" / "again.mp4"
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(got), "-vf", f"fps={e.fps:g}:round=near,tpad=stop=3:stop_mode=clone", "-frames:v", str(e.n), "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-an", str(again)], stdin=subprocess.DEVNULL)
+            if not again.exists() or frames(again)[0] != e.n or abs(n / e.n - 1) > .35:
+                return f"{n} pictures instead of {e.n}"
+            got = again
         e.clip.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(got, e.clip)
     D.dump(e.record, dict(project=e.pack.as_posix(), scene=dict(id=name, rel=f"compositions/{name}.html", width=1920, height=1080, duration=e.n / e.fps), scene_sha1=prove_sha(e.file), dur_s=e.n / e.fps, fps=e.fps, frames=e.n,
@@ -280,35 +302,42 @@ def start(a):
     P, src, new = J["project"], J["style"] / "toon", []
     if not (src / "look.json").exists():
         sys.exit(f"{src} has no look.json: this kit is not a drawn one")
-    for k in ("cast", "sets", "shots", "fonts"):
+    if (src / "look.json").exists() and (D.jload(src / "look.json") or {}).get("measured") is False:
+        sys.exit(f"{src / 'look.json'} is still the neutral look of the tool: measure the channel first (references/code-made-channels.md, 2 to 6). Nobody's film is grey")
+    name, e = D.technique(J["style"]), D.tool(J["style"])
+    for k in ("cast", "sets", "shots", "fonts", *(k for k in ("people", "tex") if (src / k).is_dir())):
         (P / k).mkdir(parents=True, exist_ok=True)
-        for f in sorted((src / k).glob("*")) if k != "shots" else []:
+        for f in sorted((src / k).glob("*") if k != "shots" else (src / k).glob("[A-Z]_*.js")):                    # A_common.js: what all shots share
             if f.is_file() and not (P / k / f.name).exists():
                 shutil.copy2(f, P / k / f.name)
                 new.append(f"{k}/{f.name}")
-    built = D.sets3d(J["style"])
-    for n, t in (("look.json", D.text(src / "look.json")), ("film.json", D.text(src / "film.json") or '{"people": [], "sets": []}\n') if built else ("film.js", FILM_JS)):
-        if not (P / n).exists():
+    own_clock = e["clock"] == "times.json"
+    for n, t in (("look.json", D.text(src / "look.json")), ("film.json", D.text(src / "film.json") or '{"people": [], "sets": []}\n') if own_clock else ("film.js", FILM_JS), *((n, D.text(src / n)) for n in engines.OWN if name == "own")):
+        if t and not (P / n).exists():
             write(P / n, t)
             new.append(n)
     tl = D.jload(J["build"] / "timeline.json") or {}
     times = {s["id"]: [round(float(s["start"]), 4), round(float(s["end"]), 4)] for s in tl.get("shots", []) if s.get("id") and s.get("end") is not None}
-    write(P / "shots" / "00_times.js", clock_js(times, words_of(J["build"])))
-    if built:
+    said = words_of(J["build"])
+    if name != "blox":                                           # TOON.word('s03', 'plague') in every shot; blox reads sound/words.json by itself
+        write(P / "shots" / "00_times.js", clock_js(times, said, own_clock))
+    if own_clock:
         write(P / "times.json", json.dumps(times))
+        write(P / "sound" / "words.json", json.dumps([dict(w=w, t0=a0, t1=b0) for w, a0, b0 in said]))
     brief = D.text(HERE.parent / "assets" / "drawn_starter" / "WRITER.md")
-    brief = (D.for_sets3d(brief) if built else brief).replace("@SCRIPTS@", HERE.as_posix()).replace("{{project}}", P.as_posix())
+    brief = D.for_engine(brief, name).replace("@SCRIPTS@", HERE.as_posix()).replace("{{project}}", P.as_posix())
     if brief and not (J["build"] / "WRITER.md").exists():
         write(J["build"] / "WRITER.md", brief)
-    say(f"{P}: {len(new)} new files, {len(times)} shots timed. The writers' page is build/WRITER.md: one file shots/NN_name.js each. Then {D.maker(J['style'])} still {P} 1,3,5")
+    say(f"{P}: {len(new)} new files, {len(times)} shots timed. The writers' page is build/WRITER.md: one file shots/NN_name.js each. Then {D.camera(J['style'], HERE.as_posix())} still {P} 1,3,5")
 
 
 def toon_py(style=None):
-    """the camera of this kit: toon.py, or toon3d.py for drawn people in 3D sets"""
-    f = HERE / (D.maker(style) if style else "toon.py")
+    """the camera of this kit: toon.py, or the tool its technique names (lib/engines.py)"""
+    k = D.technique(style) if style and D.of(style) else "toon"
+    f = engines.script(k, style)
     if f.exists():
         return f
-    sys.exit(f"{f} is missing")
+    sys.exit(f"{f} is missing: " + ("a tool of the kit's own answers to `still DIR 1,2.5`, `strip DIR 3-5`, `render DIR [--dur S]`, `check DIR` (references/code-made-channels.md, 4)" if k == "own" else f"this copy of the skill has no `{k}` yet"))
 
 
 def probe(project, hero="hero"):
@@ -327,17 +356,17 @@ def check(a):
     J = job(a.film)
     P = J["project"] if (J["project"] / "look.json").exists() else J["dir"]
     before = D.sha(P)
-    built = D.sets3d(J["style"])
+    flat = D.technique(J["style"]) == "toon" or not D.of(J["style"])
     r = subprocess.run([sys.executable, str(toon_py(J["style"])), "check", str(P), "--every", f"{a.every:g}"], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
     out = r.stdout + r.stderr
     pl = D.jload(J["build"] / "plan.json")
-    more = [] if built else probe(P, pl.get("hero") or "hero" if isinstance(pl, dict) else "hero")     # toon3d.py check looks at eyes, feet and hero itself
+    more = [] if not flat else probe(P, pl.get("hero") or "hero" if isinstance(pl, dict) else "hero")     # the 3D tools look at their figures themselves
     out += "\n".join(["", *more])
     rows = [D.fault_of(x) for x in out.splitlines() if x.startswith("  - ")]
     if "of memory free" in out and not re.search(r"pictures?[:,]", out):       # the computer was full: no fault of the film, the last check stays
         sys.exit(f"not checked: {out.strip()[-200:]}. Close something, or wait for the other work, then the same line again")
     if not re.search(r"pictures?[:,]", out):                                   # it did not come to the pictures
-        rows.append(dict(check="error", shot="", t=0.0, what=" ".join(out.split())[-300:] or "toon.py check said nothing"))
+        rows.append(dict(check="error", shot="", t=0.0, what=" ".join(out.split())[-300:] or f"{toon_py(J['style']).name} check said nothing"))
     tl = {s.get("id"): s for s in (D.jload(J["build"] / "timeline.json") or {}).get("shots", [])}
     for q in rows:                                               # a time of the film gets its shot, the time of a shot becomes one of the film
         if not q["shot"]:
@@ -361,7 +390,7 @@ def join(a):
     J = job(a.film)
     f = J["project"] / "render" / "film.mp4"
     if not f.exists():
-        sys.exit(f"{f} missing: {D.maker(J['style'])} render {J['project']}")
+        sys.exit(f"{f} missing: {D.camera(J['style'], HERE.as_posix())} render {J['project']}")
     n, fps = frames(f)
     D.dump(J["project"] / "parts.json", dict(fps=fps, parts=[dict(part=1, t0=0, t1=n / fps, pre=0)]))
     cmd = [sys.executable, str(HERE / "finish_film.py"), str(J["project"]), "--renders", str(f.parent), "--pattern", "film.mp4", "--out", str(J["final"]), "--fade", f"{a.fade:g}", "--black", f"{a.black:g}", "--threads", "2",
@@ -481,11 +510,32 @@ def motion(a):
 
 def measure(a):
     if a.reap:
-        say(drawn_look.of_reap(a.reap) or f"not drawn: {json.dumps({k: v for k, v in (D.jload(Path(a.reap) / 'drawn.json') or {}).items() if k != 'videos'})}")
+        say(drawn_look.of_reap(a.reap) or "no videos in that folder yet")
     else:
         m = drawn_look.measure(a.files, a.sheet)
         say(json.dumps(m, indent=1))
-        say(drawn_look.words(m, a.sheet or "the pictures") or "not drawn")
+        say(drawn_look.words(m, a.sheet or "the pictures") or drawn_look.eye(a.sheet or "the pictures"))
+
+
+def study(a):
+    import study as S
+    if a.motion:
+        x, y = (S.second(q) for q in a.motion.split("-"))
+        m = S.motion(a.files[0], x, y)
+        say(S.motion_words(m))
+        if a.out:
+            D.dump(Path(a.out) / "MOTION.json", m)
+        return
+    out = Path(a.out) if a.out else None
+    say(S.words(S.study(a.files, out)))
+    if out:
+        say(f"{out / 'study.jpg'}: LOOK at it: each picture, its line, its shadow and its ground at full size, its colours. The numbers go into look.json, what no number says goes into DNA.md")
+
+
+def beside(a):
+    import study as S
+    out = S.beside(Path(a.style), a.theirs.split(",") if "@" not in a.theirs else a.theirs.split(";"), a.ours.split(","))
+    say(f"{out / 'beside.jpg'}, {out / 'MATCH.md'}: look, then one answer a cell. {out / 'stranger.jpg'}: for an agent that has not seen the build. Keep style/match for yourself: it holds pictures of the channel")
 
 
 def cuts(a):
@@ -499,6 +549,8 @@ def main():
     s = ap.add_subparsers(dest="cmd", required=True)
     x = s.add_parser("measure"); x.add_argument("files", nargs="*"); x.add_argument("--reap"); x.add_argument("--sheet")
     x = s.add_parser("cuts"); x.add_argument("film"); x.add_argument("--fixed"); x.add_argument("--out")
+    x = s.add_parser("study"); x.add_argument("files", nargs="+", help="VIDEO@1:12,2:40 or pictures"); x.add_argument("--out"); x.add_argument("--motion", help="1:10-1:40")
+    x = s.add_parser("beside"); x.add_argument("style"); x.add_argument("--theirs", required=True, help="pictures with commas between, or VIDEO@1:12,2:40;VIDEO2@0:30"); x.add_argument("--ours", required=True)
     x = s.add_parser("init"); x.add_argument("style"); x.add_argument("--reap")
     x = s.add_parser("demo"); x.add_argument("style"); x.add_argument("ids", nargs="*"); x.add_argument("--no-film", action="store_true", help="only write the pages")
     x = s.add_parser("plan"); x.add_argument("film")
@@ -508,7 +560,7 @@ def main():
     x = s.add_parser("motion"); x.add_argument("film"); x.add_argument("--per-s", type=float, default=4, help="pictures a second on the sheets")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    {"measure": measure, "cuts": cuts, "init": init, "demo": demo, "plan": plan, "start": start, "check": check, "join": join, "motion": motion}[a.cmd](a)
+    {"measure": measure, "study": study, "beside": beside, "cuts": cuts, "init": init, "demo": demo, "plan": plan, "start": start, "check": check, "join": join, "motion": motion}[a.cmd](a)
 
 
 if __name__ == "__main__":

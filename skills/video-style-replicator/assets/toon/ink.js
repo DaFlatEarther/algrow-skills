@@ -157,7 +157,7 @@
       if (o.shade) { const h = o.shade === true ? {} : typeof o.shade === 'string' ? { side: o.shade } : o.shade; tone(subs, h.side || OPP[LS], h.share || .28, h.colour || T.dark(f0, h.k || .22), bb = bb || box(subs)); }
       if (o.light) { const h = o.light === true ? {} : typeof o.light === 'string' ? { side: o.light } : o.light; tone(subs, h.side || LS, h.share || .14, h.colour || T.pale(f0, h.k || .3), bb = bb || box(subs)); }
       if (o.inside) { ctx.save(); trace(subs); ctx.clip(); o.inside(K); ctx.restore(); }                        // draw inside the shape only (pattern, stripes, face)
-      const lc = lineOf(o, o.fill !== undefined); if (o.hatch) hatch(subs, o.hatch, sd, (typeof o.hatch === 'object' && o.hatch.colour) || lc || (K.look.ink || '#1a1838'));
+      const lc = lineOf(o, o.fill !== undefined); if (o.hatch && (K.look.hatch !== false || o.hatch.always)) hatch(subs, o.hatch, sd, (typeof o.hatch === 'object' && o.hatch.colour) || lc || (K.look.ink || '#1a1838'));
       if (lc) outline(subs, lc, o.w || 1, sd, o); if (o.alpha != null) ctx.restore(); K.s = s00; return subs;
     };
     K.stroke = (pts, o = {}) => { let subs = T.path(pts, { ...o, closed: o.closed || false }); const s00 = K.s; if (K.map) { subs = space(subs); if (!subs.length) { K.s = s00; K.n++; return; } } if (o.alpha != null) { ctx.save(); ctx.globalAlpha *= o.alpha; } const sd = seedOf(o); if (o.cm && o.edge) outline(subs, o.edge === true ? lineOf({ line: true, fill: o.colour }) : o.edge, 1, sd, { ...o, cm: o.cm + 2 * K.px(o.ew || 1) / K.s }); outline(subs, o.colour || lineOf({ line: true }), o.w || 1, sd, o); if (o.alpha != null) ctx.restore(); K.s = s00; };

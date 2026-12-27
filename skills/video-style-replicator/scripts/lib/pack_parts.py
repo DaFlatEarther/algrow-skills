@@ -427,7 +427,7 @@ def init(a):
     s = merge(out, reap)
     print(f"kit -> {out}: {len(listed)} effects in the list, {len(added)} new parts{' (' + ', '.join(added[:12]) + (' ...' if len(added) > 12 else '') + ')' if added else ''}. "
           + (f"New seconds from the list: {', '.join(other)}. " if other else "") + (f"No longer in the list, moved to parts/out: {', '.join(gone)}. " if gone else "")
-          + (f"Next: measure toon/look.json (line, colours, `\"hero\"`), draw L01 and the hero first and look at that picture, then each builder draws toon/shots/<name>.js and writes parts/<ID>.json (BUILDER.md). " if drawn else
+          + (f"Next: `drawn.py study` on the channel, write toon/look.json (line, colours, shadow, light, `\"hero\"`, `\"measured\"`), draw L01 and the hero first and lay that still beside theirs (`drawn.py beside`), show the user, then each builder draws toon/shots/<name>.js and writes parts/<ID>.json (BUILDER.md). " if drawn else
              "Next: correct pack/devices/kit.json, then each builder writes parts/<ID>.json and its page. ") + f"{len(s['open'])} still to build.")
 
 

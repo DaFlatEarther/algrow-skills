@@ -70,6 +70,7 @@ sys.path.insert(0, str(SCRIPTS / "lib"))
 import awake
 import clock
 import drawn_mode
+import engines
 import film_fidelity
 import more_effects
 import music_answer
@@ -1022,10 +1023,10 @@ def k_list(st):
 
 def k_build(st):
     if drawn(st):
-        s, cam = P(st, "style"), drawn_mode.maker(P(st, "style"))
+        s, cam = P(st, "style"), drawn_mode.camera(P(st, "style"), S)
         return more_effects.guard(st, s) + pack_gates.c_build(kit_of(st), bool(st.get("waived", {}).get("backlog"))), \
             [f"L01 and the hero first, everybody looks at that picture; then up to four builders with {s / 'BUILDER.md'}: cast, sets and props, moves and jokes, transitions with camera and signs",
-             f"each entry: {s.name}/toon/shots/<name>.js (`{S}/{cam} still {s / 'toon'} 1,3` while drawing), {s.name}/parts/<ID>.json, then `{S}/drawn.py demo {s} <ID>,<ID>` and `{S}/compare.py prove {s} --only <ID>,<ID>`"]
+             f"each entry: {s.name}/toon/shots/<name>.js (`{cam} still {s / 'toon'} 1,3` while drawing), {s.name}/parts/<ID>.json, then `{S}/drawn.py demo {s} <ID>,<ID>` and `{S}/compare.py prove {s} --only <ID>,<ID>`"]
     return more_effects.guard(st, P(st, "style")) + pack_gates.c_build(kit_of(st), bool(st.get("waived", {}).get("backlog"))), \
         [f"build the page from its reference with real pictures, and fill {P(st, 'style').name}/parts/<ID>.json (steps/1-pack.md). No other file is written by hand"]
 
@@ -1458,7 +1459,7 @@ def d_plan(st):
     b = P(st, "build")
     miss = [f"no word timings in {b} (words.json / transcript.json)"] if not any((b / n).exists() for n in ("words.json", "transcript.json")) else []
     miss += [f"{b / n} missing" for n in ("plan.json", "timeline.json") if not (b / n).exists()]
-    todo = ["steps/2-plan.md, the row for drawn channels; references/drawn-animation.md, 4: place, who, action, joke, camera, what comes back",
+    todo = ["steps/2-plan.md, the row for channels made in code; references/drawn-animation.md, 4: place, who, action, joke, camera, what comes back",
             f"{S}/analyze.py VOICE --transcribe", f"{S}/build_timeline.py ...", f"{S}/drawn.py plan {st['dir']}"]
     plan = jload(b / "plan.json")
     if plan is None:
@@ -1474,11 +1475,11 @@ def d_cast(st):
     pr, plan = P(st, "project"), jload(P(st, "build") / "plan.json")
     if not plan:
         return ["waits for plan: it says who and what is needed"], []
-    miss = drawn_mode.toon_rows(pr, read(P(st, "style") / "DNA.md"), drawn_mode.sets3d(P(st, "style")))
+    miss = drawn_mode.toon_rows(pr, read(P(st, "style") / "DNA.md"), drawn_mode.built(P(st, "style")), drawn_mode.technique(P(st, "style")))
     if miss:
         return miss, [f"{S}/drawn.py start {st['dir']}"]
     return drawn_mode.cast_rows(plan, pr, P(st, "review") / "CAST.md"), \
-        [f"{S}/{drawn_mode.maker(P(st, 'style'))} still {pr} 1,3,5   (a sheet of all people side by side, one picture of each place)",
+        [f"{drawn_mode.camera(P(st, 'style'), S)} still {pr} 1,3,5   (a sheet of all people side by side, one picture of each place)",
          "review/CAST.md: `- hero: what you saw, front, side and from behind (cast_1.jpg)`, one line for each person and each place"]
 
 
@@ -1488,7 +1489,7 @@ def d_build(st):
     if not ids:
         return ["waits for plan: no timed shots yet"], []
     return drawn_mode.build_rows(ids, pr), [f"{S}/drawn.py start {st['dir']}   (the seconds of the shots, after every change of the timeline)",
-                                            "writers in parallel, one file shots/NN_name.js each (assets/drawn_starter/WRITER.md)", f"{S}/{drawn_mode.maker(P(st, 'style'))} strip {pr} 3-6   (look at every action like this)"]
+                                            "writers in parallel, one file shots/NN_name.js each (assets/drawn_starter/WRITER.md)", f"{drawn_mode.camera(P(st, 'style'), S)} strip {pr} 3-6   (look at every action like this)"]
 
 
 def d_check(st):
@@ -1507,12 +1508,12 @@ def d_check(st):
 
 def d_render(st):
     f, pr, miss = P(st, "final"), P(st, "project"), []
-    todo = [f"{S}/{drawn_mode.maker(P(st, 'style'))} render {pr}", f"{S}/mix_audio.py mix ...   (steps/5-check-and-render.md)", f"{S}/drawn.py join {st['dir']} --audio build/mix.wav"]
+    todo = [f"{drawn_mode.camera(P(st, 'style'), S)} render {pr}", f"{S}/mix_audio.py mix ...   (steps/5-check-and-render.md)", f"{S}/drawn.py join {st['dir']} --audio build/mix.wav"]
     if not f.exists():
         return [f"{f} missing"], todo
     made = min(mtime(f), mtime(pr / "render" / "film.mp4") or mtime(f))
     if made < max((changed_at(st, p) for p in drawn_mode.sources(pr)), default=0) - 1:
-        miss.append(f"the film is older than the drawing: render again ({drawn_mode.maker(P(st, 'style'))} render --from --to draws a stretch alone), then join")
+        miss.append(f"the film is older than the drawing: render again ({drawn_mode.maker(P(st, 'style'))} render {'--only s06,s10 makes these shots' if drawn_mode.tool(P(st, 'style'))['shots'] else '--from --to draws a stretch'} alone), then join")
     elif mtime(f) < mtime(pr / "render" / "film.mp4") - 1:
         miss.append("the picture was rendered again after the film was joined: drawn.py join")
     tl = jload(P(st, "build") / "timeline.json") or {}
@@ -2058,15 +2059,21 @@ def cmd_wait(a):
 
 
 def cmd_mode(a):
-    """the user's word: is this channel drawn or not? Kept in the kit, for every film made with it"""
+    """the user's word: are the pictures of this channel made in code or not, and with which tool? Kept in the kit, for every film made with it"""
     st = load(a.dir)
+    engine = (getattr(a, "engine", None) or "").lower()
+    if engine and engine not in engines.E:
+        sys.exit(f"no tool called {engine}. The tools make a technique, none of them a style:\n{engines.table()}")
     if a.mode:
         if len((a.said or "").split()) < 2:
             sys.exit("quote what the user said: run.py mode drawn --said \"...\"")
-        drawn_mode.say(P(st, "style"), a.mode, a.said, getattr(a, "sets", None) or "")
-        if a.mode == "drawn" and (P(st, "style") / "style.json").exists():
+        drawn_mode.say(P(st, "style"), "drawn" if a.mode == "code" else a.mode, a.said, getattr(a, "sets", None) or "", engine)
+        if drawn_mode.of(P(st, "style")) == "drawn" and (P(st, "style") / "style.json").exists():
             drawn_mode.starter(P(st, "style"), P(st, "reap"))
-    print(drawn_mode.line(P(st, "style"), P(st, "reap")) or "Mode: normal (neither the first pictures nor DNA.md say drawn). Is it a cartoon all the same? The user's word is enough: `run.py mode drawn --said \"...\"`, with `--sets 3d` when drawn people stand in places built in 3D")
+    elif engine:
+        sys.exit(f"run.py mode drawn --engine {engine} --said \"what the user said\"")
+    print(drawn_mode.line(P(st, "style"), P(st, "reap")) or "Mode: normal (neither the first pictures nor DNA.md say that they are made in code). Are they all the same? The user's word is enough: `run.py mode drawn --engine NAME --said \"...\"`. "
+          f"The tools:\n{engines.table()}")
 
 
 def cmd_confirm(a):
@@ -2313,9 +2320,10 @@ def main():
     u.add_argument("--dir", default=".", help="the film's folder, or the kit's")
     u.add_argument("--said", metavar="WORDS", help="the user's words")
     u.add_argument("--this-film", action="store_true", help="for this film alone; the kit keeps its answer")
-    q = sub.add_parser("mode", help="is the channel drawn animation? The user's word wins over the measure and DNA.md")
-    q.add_argument("mode", nargs="?", choices=["drawn", "normal"], help="nothing: show the mode that holds")
-    q.add_argument("--sets", choices=["3d", "drawn"], help="drawn channels: the places behind the people are built in 3D, or drawn like them (without it DNA.md says it: `- 3d: 90 %%`)")
+    q = sub.add_parser("mode", help="are the pictures of the channel made in code (drawn, or built in 3D), and with which tool? The user's word wins over the measure and DNA.md")
+    q.add_argument("mode", nargs="?", choices=["drawn", "code", "normal"], help="drawn (or code, the same): made in code. Nothing: show the mode that holds, or the tools")
+    q.add_argument("--engine", metavar="NAME", help=f"the tool that films: {', '.join(engines.E)}. A technique, never a style (references/code-made-channels.md, 4). DNA.md says it too: `- engine: NAME`")
+    q.add_argument("--sets", choices=["3d", "drawn"], help="the older word: 3d = --engine toon3d, drawn = --engine toon")
     q.add_argument("--dir", default=".")
     q.add_argument("--said", metavar="WORDS", help="the user's words")
     c = sub.add_parser("check")
