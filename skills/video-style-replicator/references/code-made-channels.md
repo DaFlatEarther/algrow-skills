@@ -144,6 +144,7 @@ Something out of reach carries half of the channel? Say so, and propose what you
 6. **One idea a picture**, readable in half a second; what matters is the brightest, or the only one of its colour.
 7. **Nothing dead**: no empty wall over half the picture, no second and a half without any movement, no flash at a cut.
 8. **Where the channel is weak, be better.** Its frozen faces and empty corners are not part of the manner.
+9. **Who speaks on screen moves the mouth on the words.** A still does not show when it stays shut: draw a strip of one long word for every speaking shot, before the render (a whole film of ours went out with still lips).
 
 ## 11. Keep it: the next video starts here
 The kit keeps what was found: `look.json` with its measured moments, `match/` (the four pairs and the verdicts), people and places in `toon/`, shared shot code as `toon/shots/A_*.js`, an own tool, `DNA.md` with the five sentences. A technique that was new goes on as a tool; the look stays in this kit and never becomes a preset for another channel. Later videos: new people and places, `drawn.py start`, and one check that the four pairs still hold. When the user corrects something, change the look file or the body, not only the shot, and write the reason in one line into DNA.md under `## Never`.

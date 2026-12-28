@@ -15,7 +15,7 @@ export function groups(words) {
   out.forEach((g, i) => { const n = out[i + 1]; g.a = g.t0 - CFG.lead; g.b = n ? Math.min(n.t0 - CFG.lead, g.t1 + (n.t0 - g.t1 < .45 ? .45 : CFG.hold)) : g.t1 + CFG.hold; }); return out;
 }
 export function captions(S, K, c, o = {}) {
-  const src = o.words || WORDS; if (!G0 || FROM !== src) { FROM = src; G0 = groups(src); } const T = S.time, sh = S.shot || {}; if (sh.caps === false) return; let g = null; for (const x of G0) { if (x.a <= T + 1e-6) g = x; else break; } if (!g || T >= g.b) return;
+  const src = o.words || WORDS; if (!G0 || FROM !== src) { FROM = src; G0 = groups(src); } const T = S.time, sh = S.shot || {}; if (sh.caps === false) return; let g = null; for (const x of G0) { if (x.a <= T + 1e-6) g = x; else break; } if (!g || T >= g.b || (S.t != null && g.t1 <= T - S.t)) return;   // held for reading, but never over a cut
   const A = T - g.a, e = cl(A / .1), pop = 1 + .09 * Math.pow(1 - cl(A / .13), 2) - .0 , size = o.size || CFG.size, x = o.x || sh.capX || 960; let y = o.y || sh.capY || CFG.y;
   c.save(); c.font = `${CFG.weight} ${size}px Figtree, Arial`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.letterSpacing = '-0.3px'; c.fontKerning = 'normal'; const w = c.measureText(g.text).width;
   // a face behind the words: they go down, softly, just under the chin
@@ -23,4 +23,12 @@ export function captions(S, K, c, o = {}) {
   c.translate(x, y - size * .33); c.scale(pop, pop); c.translate(0, size * .33); c.globalAlpha = .25 + .75 * e; c.lineJoin = 'round';
   c.shadowColor = 'rgba(0,0,0,.62)'; c.shadowBlur = size * .30; c.shadowOffsetY = size * .05; c.strokeStyle = CFG.edge; c.lineWidth = size * .155; c.strokeText(g.text, 0, 0); c.shadowBlur = size * .12; c.lineWidth = size * .12; c.strokeText(g.text, 0, 0); c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0; c.fillStyle = CFG.color; c.fillText(g.text, 0, 0); c.restore();
 }
-captions.groups = groups; captions.config = CFG; window.captions = captions;
+// the mouth of one person on the words: face: { mood: 'bored', ...say(S, 'ANNA') }, last in the face. Shut between the words. No words of that person: `blox.py check` says so
+let BY = null, OF = null;
+export function say(S, who, k = 1) {
+  if (OF !== WORDS) { OF = WORDS; BY = [].concat(WORDS.words || WORDS).map(x => ({ w: String(x.w ?? x.word ?? x.text ?? '').trim(), t0: +(x.t0 ?? x.start ?? 0), t1: +(x.t1 ?? x.end ?? 0), who: x.who })); }
+  if (!BY.some(x => x.who === who)) { const N = window.TOON.notes = window.TOON.notes || [], x = `say: no words of "${who}" in sound/words.json, that mouth stays shut`; if (!N.includes(x)) N.push(x); return { talk: 0 }; }
+  const w = BY.find(x => x.who === who && x.t0 <= S.time && S.time < x.t1 + .03); if (!w) return { talk: 0 };
+  return { mouth: 'talk', talk: k * (.25 + .65 * Math.abs(Math.sin((S.time - w.t0) / Math.max(.05, w.t1 - w.t0) * Math.PI * Math.max(1, Math.round(w.w.length / 3))))) };
+}
+captions.groups = groups; captions.config = CFG; window.captions = captions; window.say = say;

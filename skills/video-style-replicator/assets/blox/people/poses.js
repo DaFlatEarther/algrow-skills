@@ -35,7 +35,7 @@ const ACT = {
   },
   sit(B, st, T, P) {
     const S = B.S, seat = st.seat ?? S.legH * .72, hy = seat + S.legD * .5, a = B.lL.a, sh = B.lL.L - a, foot = hy - sh - S.footH, x = B.legX + (st.wide || 0) * S.legH * .4; P.hip = [0, hy - S.legH, 0]; P.sit = hy; const sw = i => foot > .02 ? sin(T * 2.1 + i * 2.4) * .05 * (st.dangle ?? 1) : 0;
-    for (const [k, sg, i] of [['fL', 1, 0], ['fR', -1, 1]]) P[k] = foot > .02 ? { p: [sg * x, foot, a + sw(i)], pitch: -sw(i) * 260 + 8, yaw: sg * 4, knee: [0, 1, .4] } : { p: [sg * x, 0, a + sqrt(max(0, sh * sh - (hy - S.footH) ** 2)) * (st.feet ?? 1) + (i ? .02 : -.02)], pitch: 0, yaw: sg * 6, knee: [0, 1, .3] };
+    for (const [k, sg, i] of [['fL', 1, 0], ['fR', -1, 1]]) P[k] = foot > .02 ? { p: [sg * x, foot + sh * (1 - cos(cl(sw(i) / sh, -1.2, 1.2))), a + sh * sin(cl(sw(i) / sh, -1.2, 1.2))], pitch: -sw(i) * 260 + 8, yaw: sg * 4, knee: [0, 1, .4] } : { p: [sg * x, 0, a + sqrt(max(0, sh * sh - (hy - S.footH) ** 2)) * (st.feet ?? 1) + (i ? .02 : -.02)], pitch: 0, yaw: sg * 6, knee: [0, 1, .3] };
     const hand = sg => ({ to: [sg * (x + S.torW * .12), hy + S.legD * .5 + S.armD * .42, a * .86], elbow: [.3, -.5, -.85] }); P.aL = hand(1); P.aR = hand(-1); P.ch = [st.slump ?? 6, 0, 0];
   },
   crouch(B, st, T, P) { const S = B.S, k = st.low ?? .55; ACT.stand(B, { wide: .06, split: .12, ...st }, T, P); P.hip = [0, -S.legH * k * .72, -S.legH * k * .22]; P.hr = [26 * k, 0, 0]; P.ch = [24 * k, 0, 0]; P.hd = [0, -34 * k, 0]; P.aL = { up: 62 * k, out: 6, roll: 10, bend: 40 }; P.aR = { up: 62 * k, out: 6, roll: 10, bend: 40 }; P.low = 1; },
