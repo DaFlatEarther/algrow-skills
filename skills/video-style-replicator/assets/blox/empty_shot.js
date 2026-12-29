@@ -1,0 +1,4 @@
+// one plain body and a ball in the two example places. Times: seconds since the shot began, places: metres
+SHOTS.push({ id: 's01', set: 'outside', time: 'day', dur: 4, cam: CAM.push('wide', { to: .92 }), draw(S, t) { S.actor('person', [0, 0, .1], { act: 'stand', face: { mood: 'calm' } }, { ry: -.3 }); S.actor('test_ball', [.95, 0, .5], {}); } });
+SHOTS.push({ id: 's02', set: 'room', time: 'day', dur: 2, cam: CAM.push('table', { to: .94 }), draw(S, t) { const p = S.place('seat'); S.actor('person', [p[0], 0, p[2]], { act: 'sit', seat: p[1], armL: { reach: [.30, .775, -.10], elbow: [.7, -.7, -.2] }, armR: { reach: [-.33, .775, -.12], elbow: [.7, -.7, -.2] }, face: { mood: 'calm' } }); } });
+SHOTS.push({ id: 's03', set: 'room', time: 'night', dur: 2, cam: CAM.push('wide', { to: .94 }), draw(S, t) { S.actor('person', [-1.35, 0, .5], { act: 'stand', arms: 'cross', face: { mood: 'calm' } }, { ry: .5 }); } });

@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>film</title><link rel="icon" href="data:,"><style>__FONTS__
+html,body{margin:0;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:auto}</style></head><body><canvas id="c" width="1920" height="1080"></canvas>
+<script>window.TOON={look:__LOOK__};window.ERR=[];window.BROKEN=[];window.TIMES=__TIMES__;window.SHOTS=[];
+// an error in one shot file must not stop the others: that shot becomes a card with its name and the message
+addEventListener('error',e=>{const f=(e.filename||'').split('?')[0],m=e.message+' '+f.split('/').pop()+':'+e.lineno,q=((e.error&&e.error.stack||'')+f).match(/\/shots\/([^?:]+)/);if(q){BROKEN.push(q[1]+': '+m);console.log('BROKEN SHOT '+m);e.preventDefault()}else ERR.push(m)});</script>
+__SCRIPTS__
+<script>
+const cv=document.getElementById('c');
+window.ready=(async()=>{await Promise.all([...document.fonts].map(f=>f.load()));try{T3.start({samples:__SAMPLES__})}catch(e){ERR.push(e.message)}return ERR})();
+// pictures f0..f1 -> posted in order; the encoder works while the next picture is drawn
+window.film=async(f0,f1,fps,url,q)=>{const busy=[],t0=performance.now();for(let f=f0;f<f1;f++){draw(f/fps);const b=new Promise(r=>cv.toBlob(r,'image/jpeg',q)).then(b=>fetch(url+'&f='+f,{method:'POST',body:b}));busy.push(b);if(busy.length>2)await busy.shift();}await Promise.all(busy);return (performance.now()-t0)/(f1-f0)};
+window.pic=async(t,w)=>{const a=performance.now();draw(t);const c=new OffscreenCanvas(w||1920,Math.round((w||1920)*9/16)),x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cv,0,0,c.width,c.height);x.getImageData(0,0,1,1);const ms=performance.now()-a,b=await c.convertToBlob(w?{type:'image/jpeg',quality:.93}:{type:'image/png'});return [ms,await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(b)})]};
+if(new URLSearchParams(location.search).has('play')){let s=performance.now();ready.then(()=>{(function go(){draw(((performance.now()-s)/1000)%DURATION);requestAnimationFrame(go)})()})}
+</script></body></html>

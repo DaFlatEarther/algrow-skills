@@ -5,7 +5,9 @@ Find and download licensed b-roll for every shot of a plan.
     python source.py stock PLAN.json --out BROLL_DIR [--providers mixkit,coverr,commons,openverse,nasa,archive,loc,nara,youtube]
                            [--orientation landscape|portrait|square] [--min-height 1080]
                            [--per-query 3] [--kind auto|video|photo] [--dry-run]
-                           [--allow-portrait-prints] [--style STYLE.md|style.json] [--originals]
+                           [--allow-portrait-prints] [--style STYLE.md|style.json] [--originals] [--picture-check]
+                           [--measure 12] [--seconds 90]
+    python source.py stock --licence https://mixkit.co/free-stock-video/...        what the page of a clip found by hand allows
 
 PLAN.json: a list (or {"shots": [...]}) of shots. Shots that need b-roll have a "query":
     {"id": "s014", "query": "container ship port aerial", "dur": 2.3, "kind": "video"}
@@ -29,23 +31,31 @@ seconds, no cookies, optional proxies in BROLL_PROXIES / BROLL_PROXIES_FILE; Cre
 connection (Cloudflare bot check) it falls back to the Library of Congress copies on Wikimedia Commons, template
 LOC-image) | nara (US National Archives catalog API v2 with a free key in NARA_API_KEY; without a key, the NARA copies on
 Wikimedia Commons, template NARA-image-full: public domain US government records, no key)
-| mixkit, coverr (free stock video libraries, no key). Generic stock comes from the stock libraries first; YouTube is for
+| mixkit, coverr (free stock video libraries, no key). Mixkit mixes clips that are free for any use with clips for personal use only
+("Mixkit Restricted License") on one page: the page of every clip is read once before it is offered, restricted clips and pages that
+cannot be read are left out, the licence stands in the record. Generic stock comes from the stock libraries first; YouTube is for
 specific / official footage only. Blocked sources (never used): Dailymotion, Pexels, Pixabay.
 Wikimedia: photos come as standard thumbnail sizes (1280 / 1920 px wide, enough for a 1080p frame and a push) instead of
 the originals (often 20-100 MB scans); --originals gets the full files. A 429 (too many requests) waits Retry-After or
 2, 4, 8, 16 s and retries.
-Every clip passes two automatic checks before it is kept: source.py clean (logos, burnt-in text and captions, slides,
-graphics, dark, soft, low resolution) and source.py subject (SigLIP: does the picture show the query, with the strict
-threshold for stock, and no talking head / presenter). Shots run in parallel (4 at once without YouTube), at below-
-normal priority (BROLL_PRIORITY=normal to keep the normal priority). Run it AT THE SAME TIME as source.py library: different hosts, and
+How it works: the search pages of all shots at once; then the small preview of the best clips (1 MB, not 10 to 50) is measured, 12 in all (--measure; at
+least two a shot); the full file comes only for what is kept, named after the clip (coverr_3751.mp4), so a name never means two clips. After --seconds 90 it
+ends with what it has and names the shots that got nothing: run it again, answers (7 days) and measured clips are kept for the whole computer in
+~/.cache/video-style-replicator/stock.sqlite. What an earlier run kept stays in the manifest.
+Order: how many words of the query and the subject the title has, then length, size and library. Every clip passes source.py clean before it is
+kept (logos, burnt-in text and captions, slides, graphics, dark, soft, low resolution), and at the end BROLL_DIR/_sheets shows three frames of each:
+LOOK AT IT, a title does not say what the picture shows. --picture-check also lets a picture model judge the subject (source.py subject: SigLIP, about
+4 GB of memory and half a minute to load). Shots run in parallel (4 at once without YouTube), at normal
+priority (BROLL_PRIORITY=below: behind everything else). Run it AT THE SAME TIME as source.py library: different hosts, and
 the YouTube downloads only need the network while these checks need the CPU.
 Real first: run source.py real before this script. A shot that already has --real-enough (default 2) real or official
 candidates in the manifest is skipped (stock only comes when nothing real fits); --also-generic searches anyway.
-Candidates already in the manifest (real assets, post cards) are kept; this script only replaces its own (tier generic).
-Writes BROLL_DIR/<shot id>/<provider>_<n>.<ext> and BROLL_DIR/manifest.json (provider, page URL, author, licence,
+Candidates already in the manifest are kept.
+Writes BROLL_DIR/<shot id>/<provider>_<number of the clip>.<ext> and BROLL_DIR/manifest.json (provider, page URL, author, licence,
 size, duration): it is the source ledger, keep it with the project. Nothing is ever burnt into the picture as a credit.
 """
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -53,14 +63,15 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-import requests
+BORN = time.time()                       # the clock of --seconds counts the loading of the picture tools too
+import requests  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clean_check  # noqa: E402
-import subject_check  # noqa: E402
 import yt_fast  # noqa: E402
 import sources  # noqa: E402
 import threading  # noqa: E402
@@ -174,7 +185,7 @@ BLOCKED_HOSTS = ("dailymotion.com", "dai.ly", "pexels.com", "pixabay.com")
 
 def blocked_source(c):
     u = f"{c.get('url') or ''} {c.get('page') or ''}".lower()
-    return any(h in u for h in BLOCKED_HOSTS)
+    return any(h in u for h in BLOCKED_HOSTS) or bool(sources.generated(c.get("url"), c.get("page"), c.get("title"), c.get("author")))
 
 
 def commons(q, kind, orientation, min_h, n, extra="", provider="commons", via=None):
@@ -190,7 +201,7 @@ def commons(q, kind, orientation, min_h, n, extra="", provider="commons", via=No
         ii = (p.get("imageinfo") or [{}])[0]
         meta = ii.get("extmetadata") or {}
         lic = (meta.get("LicenseShortName") or {}).get("value", "")
-        if not lic or "fair use" in lic.lower() or "non-free" in lic.lower():
+        if not lic or "fair use" in lic.lower() or "non-free" in lic.lower() or sources.generated((meta.get("ImageDescription") or {}).get("value"), (meta.get("Categories") or {}).get("value")):
             continue
         w, h = ii.get("width"), ii.get("height")
         if kind == "photo" and h and not size_ok(w, h, min_h, kind):
@@ -203,7 +214,7 @@ def commons(q, kind, orientation, min_h, n, extra="", provider="commons", via=No
         artist = re.sub("<[^>]+>", "", html.unescape((meta.get("Artist") or {}).get("value", ""))).strip()
         url = ii.get("url")
         ext = url.split("?")[0].rsplit(".", 1)[-1].lower() if url else "jpg"
-        c = {"provider": provider, "kind": kind, "url": url, "page": ii.get("descriptionurl"),
+        c = {"provider": provider, "kind": kind, "url": url, "page": ii.get("descriptionurl"), "title": title,
              "author": artist or None, "licence": lic,
              "licence_url": (meta.get("LicenseUrl") or {}).get("value"),
              "attribution_required": (meta.get("AttributionRequired") or {}).get("value") == "true",
@@ -395,7 +406,7 @@ def openverse(q, kind, orientation, min_h, n):
         if w and hh and not size_ok(w, hh, min_h, "photo"):
             continue
         lic = f"CC {(h.get('license') or '').upper()} {h.get('license_version') or ''}".strip()
-        out.append({"provider": "openverse", "kind": "photo", "url": h.get("url"), "page": h.get("foreign_landing_url"),
+        out.append({"provider": "openverse", "kind": "photo", "url": h.get("url"), "page": h.get("foreign_landing_url"), "title": h.get("title"),
                     "author": h.get("creator"), "licence": lic, "licence_url": h.get("license_url"),
                     "attribution_required": (h.get("license") or "") not in ("cc0", "pdm"),
                     "width": w, "height": hh, "ext": (h.get("filetype") or "jpg").lower()})
@@ -422,7 +433,7 @@ def nasa(q, kind, orientation, min_h, n):
         if not pick:
             continue
         out.append({"provider": "nasa", "kind": kind, "url": pick.replace("http://", "https://"),
-                    "page": f"https://images.nasa.gov/details/{d.get('nasa_id')}", "author": d.get("center") or "NASA",
+                    "page": f"https://images.nasa.gov/details/{d.get('nasa_id')}", "author": d.get("center") or "NASA", "title": d.get("title"),
                     "licence": "Public domain (NASA media guidelines)", "ext": pick.rsplit(".", 1)[-1].lower(),
                     "width": None, "height": None, "segment": mt == "video"})
     return out
@@ -448,7 +459,7 @@ def archive(q, kind, orientation, min_h, n):
         if not mp4s:
             continue
         f = max(mp4s, key=lambda f: int(f.get("height") or 0) or int(f.get("size") or 0))
-        out.append({"provider": "archive", "kind": "video", "page": f"https://archive.org/details/{d['identifier']}",
+        out.append({"provider": "archive", "kind": "video", "page": f"https://archive.org/details/{d['identifier']}", "title": str(d.get("title") or ""),
                     "url": f"https://archive.org/download/{d['identifier']}/{requests.utils.quote(f['name'])}",
                     "author": d.get("creator") if isinstance(d.get("creator"), str) else None,
                     "licence": d.get("licenseurl") or "see page", "licence_url": d.get("licenseurl"),
@@ -457,26 +468,79 @@ def archive(q, kind, orientation, min_h, n):
     return out
 
 
-def mixkit(q, kind, orientation, min_h, n):
-    """Mixkit free stock video (mixkit.co): no key, no account, direct 1080p mp4s. Mixkit Stock Video Free License
-    (free for commercial use, no attribution required). Its search page is read once per query (polite: one page)."""
+def shorter(queries, subject=""):
+    """single words to search with when the whole phrases found nothing: the stock libraries match titles, and "people waiting in line" finds
+    nothing where "queue" finds three. Words that the subject names too come first; general words are left out; 3 at most"""
+    plain = {"people", "person", "man", "woman", "men", "women", "using", "sitting", "standing", "waiting", "holding", "looking", "someone", "footage", "video", "clip", "home", "outside", "inside"}
+    ws = [w for q in queries for w in re.findall(r"[a-z]{4,}", q.lower()) if w not in STOP and w not in plain]
+    named = set(re.findall(r"[a-z]{4,}", str(subject).lower()))
+    return sorted(dict.fromkeys(ws), key=lambda w: w not in named)[:3]
+
+
+def mixkit_licence(page):
+    """what the page of a Mixkit clip says: {"free": True | False, "licence", "licence_url", "duration"}, or None when it says nothing. The link beside
+    the download button decides; the "license" in the page's data always names the free one, so it is not asked"""
+    named = set(re.findall(r'data-license="(video\w+)"', page)) | {{"Free": "videoFree"}.get(x, "videoRestricted") for x in re.findall(r'"copyrightNotice"\s*:\s*"([^"]+)"', page)}
+    if not named & {"videoFree", "videoRestricted"}:
+        return None
+    m = re.search(r'"duration"\s*:\s*"PT(?:(\d+)M)?(?:([\d.]+)S)?"', page)
+    free = named == {"videoFree"}
+    return {"free": free, "licence": "Mixkit Stock Video Free License" if free else "Mixkit Restricted License (personal use only)",
+            "licence_url": "https://mixkit.co/license/#" + ("videoFree" if free else "videoRestricted"),
+            "duration": (int(m[1] or 0) * 60 + float(m[2] or 0) or None) if m else None}
+
+
+def read_page(url):
+    """a page through source_queue.py: two at a time, a second apart, kept for good. Asked faster, Mixkit answers with an empty page. None = not read"""
+    sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
+    import source_queue
+    try:
+        r = source_queue.call({"kind": "fetch", "url": url})
+        return Path(r["result"]["path"]).read_text(encoding="utf-8", errors="replace") if r.get("ok") else None
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def mixkit_says(url):
+    """mixkit_licence() of a clip's page; a page without a word about it (Mixkit's answer to too many questions) is asked for once more"""
+    page = read_page(url)
+    if page and not mixkit_licence(page):
+        time.sleep(2)
+        page = read_page(url + "?again=1")
+    return mixkit_licence(page or "")
+
+
+def mixkit(q, kind, orientation, min_h, n, ask=True):
+    """Mixkit free stock video (mixkit.co): no key, no account, direct 1080p mp4s. Only clips whose own page names the Mixkit Stock Video Free
+    License (free for commercial use, no attribution required). Its search page is read once per query (polite: one page). ask=False: the page of a
+    clip is not read yet, settle() does it for the few clips that are wanted (a page a second is all the site gives)."""
     if kind != "video" or orientation != "landscape":
         return []
     slug = "-".join(re.findall(r"[a-z0-9]+", q.lower()))
-    try:
-        r = requests.get(f"https://mixkit.co/free-stock-video/discover/{slug}/", headers=UA, timeout=30)
-    except requests.RequestException:
+    text = read_page(f"https://mixkit.co/free-stock-video/discover/{slug}/")
+    if not text:
         return []
-    if r.status_code != 200:
-        return []
-    out, seen = [], set()
-    for path, title, vid in re.findall(r'href="(/free-stock-video/(([a-z0-9-]+?))-(\d{3,6})/)"', r.text) and \
-            [(m.group(1), m.group(2), m.group(3)) for m in re.finditer(r'href="(/free-stock-video/([a-z0-9-]+?)-(\d{3,6})/)"', r.text)]:
+    out, seen, left = [], set(), {"for personal use only": 0, "whose page could not be read": 0}
+    shut = {i for i, note in re.findall(r'-(\d{3,6})/#video"[^{}]*?"copyrightNotice"\s*:\s*"([^"]+)"', text) if note != "Free"}      # the search page says it of its first few
+    for path, title, vid in re.findall(r'href="(/free-stock-video/([a-z0-9-]+?)-(\d{3,6})/)"', text):
         if vid in seen:
             continue
         seen.add(vid)
         t = title.replace("-", " ")
         if relevant(t, q) < 0.34:
+            continue
+        if not ask:
+            if vid not in shut:
+                out.append({"provider": "mixkit", "kind": "video", "url": f"https://assets.mixkit.co/videos/{vid}/{vid}-1080.mp4", "preview": f"https://assets.mixkit.co/videos/{vid}/{vid}-360.mp4",
+                            "page": "https://mixkit.co" + path, "title": t, "author": "Mixkit", "id": vid, "width": 1920, "height": 1080, "ext": "mp4", "segment": True, "ask": True})
+            if len(out) >= n * 4:
+                break
+            continue
+        says = {"free": False} if vid in shut else mixkit_says("https://mixkit.co" + path)
+        if not says or not says["free"]:
+            left["for personal use only" if says else "whose page could not be read"] += 1
+            if sum(left.values()) >= 4 * n:
+                break
             continue
         url, w, h = f"https://assets.mixkit.co/videos/{vid}/{vid}-1080.mp4", 1920, 1080
         try:                                           # some clips have no 1080p file: take the 720p one
@@ -487,11 +551,35 @@ def mixkit(q, kind, orientation, min_h, n):
             pass                                       # keep the 1080p link; the downloader falls back to 720p
         out.append({"provider": "mixkit", "kind": "video", "url": url,
                     "page": "https://mixkit.co" + path, "title": t, "author": "Mixkit",
-                    "licence": "Mixkit Stock Video Free License (free, no attribution required)",
+                    "licence": says["licence"] + " (free, no attribution required)", "licence_url": says["licence_url"],
+                    "licence_read": time.strftime("%Y-%m-%d") + " on the clip's page", "duration": says["duration"],
                     "width": w, "height": h, "ext": "mp4", "segment": True})
         if len(out) >= n * 2:
             break
+    if any(left.values()):
+        print(f"  mixkit '{q}': left out " + ", ".join(f"{v} {k}" for k, v in left.items() if v))
     return out
+
+
+def settle(c):
+    """what was left open when the clip was found: its licence and its file. None = it may be used, else why not"""
+    if not c.get("ask"):
+        return None
+    says = mixkit_says(c["page"])
+    if not says or not says["free"]:
+        return "for personal use only" if says else "its page could not be read"
+    c.update(licence=says["licence"] + " (free, no attribution required)", licence_url=says["licence_url"], licence_read=time.strftime("%Y-%m-%d") + " on the clip's page", duration=says["duration"])
+    try:                                           # some clips have no 1080p file: take the 720p one
+        for url, w, h in ((c["url"], 1920, 1080), (c["url"].replace("-1080.mp4", "-720.mp4"), 1280, 720)):
+            if requests.get(url, headers=dict(UA, Range="bytes=0-0"), timeout=15).status_code in (200, 206):    # (HEAD is refused by the CDN)
+                c.update(url=url, width=w, height=h)
+                break
+        else:
+            return "without a file to load"
+    except requests.RequestException:
+        pass
+    del c["ask"]
+    return None
 
 
 def coverr(q, kind, orientation, min_h, n):
@@ -506,15 +594,20 @@ def coverr(q, kind, orientation, min_h, n):
     if r.status_code != 200:
         return []
     out, seen = [], set()
-    for m in re.finditer(r'class="video-link" title="([^"]+)" href="(/videos/[^"]+)".{0,3000}?(https://cdn\.coverr\.co/videos/[a-z0-9-]+)/thumbnail',
-                         r.text, re.S):
-        title, page, base = m.group(1), m.group(2), m.group(3)
+    for card in re.split(r'(?=class="video-link")', r.text)[1:]:        # one card, one clip: a clip without a file of its own must not get the next one's
+        m = re.search(r'class="video-link" title="([^"]+)" href="(/videos/[^"]+)"', card)
+        f = re.search(r"https://cdn\.coverr\.co/videos/[a-z0-9-]+", card)
+        if not m or not f:
+            continue
+        title, page, base = html.unescape(m[1]).strip(), m[2], f[0]
         if base in seen or "premium" in base:           # Coverr+ premium clips carry a watermark: never used
+            continue
+        if "ai-badge" in card or re.search(r'"isAiGenerated":true,"slug":"%s"' % re.escape(page.split("/")[-1]), r.text) or sources.generated(base):      # generated clips stand between the real ones
             continue
         seen.add(base)
         if relevant(title, q) < 0.34:
             continue
-        out.append({"provider": "coverr", "kind": "video", "url": base + "/1080p.mp4", "page": "https://coverr.co" + page,
+        out.append({"provider": "coverr", "kind": "video", "url": base + "/1080p.mp4", "preview": base + "/360p.mp4", "page": "https://coverr.co" + page, "id": (re.findall(r"-(\d+)$", base) or [None])[0],
                     "title": title, "author": "Coverr", "licence": "Coverr License (free, no attribution required)",
                     "width": 1920, "height": 1080, "ext": "mp4", "segment": True})
         if len(out) >= n * 2:
@@ -566,7 +659,7 @@ def grab_segment(c, dest, dur):
         cmd = ["ffmpeg", "-v", "error", "-y", "-user_agent", UA["User-Agent"], "-ss", f"{start:.2f}", "-i", c["url"].split("?")[0], "-t", f"{length:.2f}",
                "-an", "-vf", "scale=-2:'min(1080,ih)'", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(tmp)]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240, env=dict(os.environ, VSR_GATE_CLASS="back"))
     except subprocess.TimeoutExpired:
         return False
     got = next(iter(sorted(dest.parent.glob(tmp.stem + "*"))), None)
@@ -596,8 +689,9 @@ def grab_segment(c, dest, dur):
     return True
 
 
-def score(c, dur, min_h, orientation):
-    s = 0.0
+def score(c, dur, min_h, orientation, words=()):
+    """words = the query and the subject: what the title has of them counts most"""
+    s = sum(k * relevant(str(c.get("title") or ""), w) for k, w in zip((4, 2), words) if w)
     w0, h0 = c.get("original_size") or (c.get("width"), c.get("height"))   # a thumbnail is chosen to fit the frame
     h = min(w0 or 0, h0 or 0)
     if prints_on() and c.get("kind") == "photo":
@@ -615,7 +709,7 @@ def score(c, dur, min_h, orientation):
 def download(url, dest):
     if dest.exists() and dest.stat().st_size > 0:
         return True
-    tmp = dest.with_suffix(dest.suffix + ".part")
+    tmp = dest.with_suffix(f"{dest.suffix}.{os.getpid()}.part")
     with http_get(url, stream=True, timeout=60) as r:          # waits and retries on 429 (Wikimedia)
         if r.status_code != 200:
             return False
@@ -626,10 +720,180 @@ def download(url, dest):
     return True
 
 
+# ---------------------------------------------------------------- what this computer knows already
+STORE = Path(os.environ.get("VSR_STOCK_CACHE") or Path.home() / ".cache" / "video-style-replicator" / "stock.sqlite")
+MEASURED = "1"            # raised when a clip is measured in another way
+ANSWER_S = 7 * 86400
+WHOLE_BYTES = 60e6        # a clip in one take up to this size comes whole; of a larger one, or one with cuts, only the stretch
+
+
+class Known:
+    """search answers (7 days) and what was measured of a clip (for good), by address, for every film of this computer. Without a disk it knows nothing"""
+
+    def __init__(self, path=None):
+        self.lock, self.db = threading.Lock(), None
+        try:
+            import sqlite3
+            path = Path(path or STORE)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.db = sqlite3.connect(str(path), check_same_thread=False, timeout=10)
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, val TEXT, t REAL)")
+        except Exception:                                    # noqa: BLE001
+            self.db = None
+
+    def get(self, key, ttl=None):
+        try:
+            with self.lock:
+                row = self.db.execute("SELECT val, t FROM kv WHERE key=?", (key,)).fetchone()
+            return json.loads(row[0]) if row and not (ttl and time.time() - row[1] > ttl) else None
+        except Exception:                                    # noqa: BLE001
+            return None
+
+    def put(self, key, val):
+        try:
+            with self.lock:
+                self.db.execute("INSERT OR REPLACE INTO kv VALUES (?,?,?)", (key, json.dumps(val, ensure_ascii=False), time.time()))
+                self.db.commit()
+        except Exception:                                    # noqa: BLE001
+            pass
+
+    def close(self):
+        with self.lock:
+            if self.db:
+                self.db.close()
+            self.db = None
+
+
+def side_by_side(work, n, end):
+    """n helpers that call work() until it says False or the clock is out. Nobody waits for one that hangs in the network"""
+    def go():
+        while time.time() < end:
+            try:
+                if not work():
+                    return
+            except Exception as e:                           # noqa: BLE001
+                print(f"  {type(e).__name__}: {str(e)[:120]}")
+    T = [threading.Thread(target=go, daemon=True) for _ in range(n)]
+    for x in T:
+        x.start()
+    for x in T:
+        x.join(max(0.0, end - time.time()))
+
+
+def file_name(c):
+    """a name that belongs to this clip alone: a second search can never put another clip under it"""
+    return f"{c['provider']}_{c.get('id') or hashlib.sha1(str(c['url']).encode()).hexdigest()[:7]}.{c['ext']}"
+
+
+def pic_of(frames):
+    """256 bits of the picture in the middle: the same footage uploaded twice gives nearly the same"""
+    if not frames:
+        return None
+    import cv2
+    g = cv2.resize(cv2.cvtColor(frames[len(frames) // 2], cv2.COLOR_BGR2GRAY), (17, 16), interpolation=cv2.INTER_AREA).astype(int)
+    return "".join("1" if v else "0" for v in (g[:, 1:] > g[:, :-1]).flatten())
+
+
+def read_preview(path):
+    """a preview read once, in this program: eight pictures for the check of logos and texts, and (length, seconds of hard cuts and black pictures). Five
+    programs did that before, and on a full machine every program waits seconds for its start. None: it could not be read"""
+    import cv2
+    import numpy as np
+    cap = cv2.VideoCapture(str(path))
+    fps, w, h = cap.get(cv2.CAP_PROP_FPS) or 25.0, int(cap.get(3)), int(cap.get(4))
+    n, k, some, d, last, bad = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0), 0, [], [], None, []
+    at = {round((n - 1) * (i + .5) / 8) for i in range(8)}
+    while k < 60 * fps:                                              # a minute is enough of any stock clip
+        ok, f = cap.read()
+        if not ok:
+            break
+        g = cv2.resize(f, (64, 36), interpolation=cv2.INTER_AREA).mean(axis=2)
+        d.append(0.0 if last is None else float(np.abs(g - last).mean()))
+        if g.max() < 24:
+            bad.append(k / fps)
+        if k in at:
+            some.append(cv2.resize(f, (480, int(h * 480 / w) // 2 * 2)))
+        last, k = g, k + 1
+    cap.release()
+    if k < 10 or not some:
+        return None
+    for i in range(1, k):                                            # a jump that stands out from the pictures round it
+        near = sorted(d[max(0, i - 6):i] + d[i + 1:i + 7])
+        if d[i] > 14 and d[i] > 3 * near[len(near) // 2]:
+            bad.append(i / fps)
+    clean_check._FCACHE[(str(path), 8, 480, Path(path).stat().st_mtime)] = (some, (w, h))
+    return (max(n, k) / fps, sorted(round(b, 3) for b in bad))
+
+
+def measure(path, small=False):
+    """everything the choice needs from one clip or picture; small: the file is a preview, its size and its sharpness say nothing about the clip"""
+    path = Path(path)
+    seen = read_preview(path) if small else None
+    r = clean_check.check(path)
+    v = {k: r.get(k) or [] for k in ("flags", "soft", "text", "scene_text", "size")}
+    if "unreadable" in v["flags"]:
+        return v
+    v["pic"] = pic_of(clean_check.frames_of(path)[0])
+    if small:
+        v["maybe_soft"] = "soft" in v["flags"]
+        v["flags"] = [f for f in v["flags"] if f not in ("lowres", "soft")]
+    if seen:
+        v["len"], v["bad"] = seen
+    elif path.suffix.lower() not in clean_check.IMAGE:
+        import clean_window
+        v["len"], v["bad"] = clean_window.duration(path), [round(float(x), 3) for x in clean_window.bad_times_in(path)]
+    return v
+
+
+def stretch(v, need):
+    """the first second of one take long enough for the shot, or None"""
+    import clean_window
+    if not v.get("bad"):
+        return 0.0
+    return clean_window.find_clean(v["bad"], 0.0, min(need, v["len"]), 0.0, v["len"], pre=0.0, search=v["len"])
+
+
+def weight(url):
+    """bytes of a file on the web, or 0"""
+    try:
+        with requests.get(url, headers=dict(UA, Range="bytes=0-0"), timeout=15, stream=True) as r:
+            return int((r.headers.get("Content-Range") or "/0").rsplit("/", 1)[-1])
+    except (requests.RequestException, ValueError):
+        return 0
+
+
+def take(c, v, dest, need):
+    """the file itself, now that the clip is chosen from its preview"""
+    s = stretch(v, need)
+    if s is None:
+        return False
+    big = 0 if v.get("bad") else weight(c["url"])
+    if 0 < big <= WHOLE_BYTES and download(c["url"], dest):
+        c["segment_from"] = 0.0
+        return True
+    tmp = dest.with_suffix(f".{os.getpid()}.part.mp4")
+    try:
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-user_agent", UA["User-Agent"], "-ss", f"{s:.2f}", "-i", c["url"], "-t", f"{need + .6:.2f}", "-an", "-vf", "scale=-2:'min(1080,ih)'",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(tmp)], capture_output=True, stdin=subprocess.DEVNULL, timeout=120, env=dict(os.environ, VSR_GATE_CLASS="back"))
+        if r.returncode or tmp.stat().st_size < 10000:
+            return False
+        tmp.replace(dest)
+        c["segment_from"] = round(s, 2)
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("plan")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("plan", nargs="?")
+    ap.add_argument("--out")
+    ap.add_argument("--licence", nargs="+", metavar="URL", help="only say what the pages of these Mixkit clips allow")
+    ap.add_argument("--picture-check", action="store_true", help="a picture model judges the subject of every clip too (about 4 GB of memory)")
+    ap.add_argument("--no-sheet", action="store_true", help="no contact sheet at the end")
     # No per-shot YouTube by default: specific / official footage comes from the library (library.py, one lookup per
     # VIDEO); add ",youtube" to --providers (or BROLL_PER_SHOT_YT=1) for the old per-shot YouTube pass.
     ap.add_argument("--providers", default=FREE + (",youtube" if os.environ.get("BROLL_PER_SHOT_YT") == "1" else ""))
@@ -640,6 +904,8 @@ def main():
     ap.add_argument("--orientation", default="landscape", choices=["landscape", "portrait", "square"])
     ap.add_argument("--min-height", type=int, default=1080, help="min short side in px")
     ap.add_argument("--per-query", type=int, default=3)
+    ap.add_argument("--measure", type=int, default=12, help="clips looked at in this run, all shots together (never less than two a shot)")
+    ap.add_argument("--seconds", type=float, default=90, help="after this time it ends with what it has")
     ap.add_argument("--kind", default="auto", choices=["auto", "video", "photo"])
     ap.add_argument("--dry-run", action="store_true", help="search only, no downloads")
     ap.add_argument("--no-check", action="store_true", help="skip the automatic clean check (clean_check.py)")
@@ -654,8 +920,20 @@ def main():
                     help='only the generic lines ("real": false, or "src" S / P, or "source" stock / generic): the run '
                          'library.py starts next to the YouTube downloads; the specific lines wait for the library')
     a = ap.parse_args()
+    if a.licence:
+        said = [mixkit_says(u) if re.match(r"https://mixkit\.co/", u) else None for u in a.licence]
+        for u, x in zip(a.licence, said):
+            print(f"{'free      ' if x and x['free'] else 'DO NOT USE'}  {u}  {x['licence'] if x else 'its licence could not be read'}")
+        return 0 if all(x and x["free"] for x in said) else 1
+    if not a.plan or not a.out:
+        ap.error("give PLAN.json and --out DIR")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)          # a run that is stopped has said how far it came
+    os.environ.setdefault("VSR_GATE_CLASS", "work")   # behind the short jobs of the writers; the previews are half a second of work each. Encoding a stretch is "back"
+    t0 = BORN if __name__ == "__main__" else time.time()
+    end = max(time.time() + 10, t0 + a.seconds)
     import priority                                   # the checks (SigLIP, OCR) are CPU-heavy: keep the PC usable
-    priority.apply("normal" if os.environ.get("BROLL_PRIORITY") == "normal" else None)
+    priority.apply(None if os.environ.get("BROLL_PRIORITY") == "below" else "normal")      # a dozen previews are half a minute of work; below normal it got none of a full machine
     OPTS.originals = a.originals
     OPTS.prints = a.allow_portrait_prints or bool(a.style and style_wants_prints(a.style))
     if OPTS.prints:
@@ -691,29 +969,28 @@ def main():
         print(f"youtube lanes: {', '.join(ln.name for ln in pool.lanes)}")
     print(f"{len(todo)} shots need b-roll")
     lock, used = threading.Lock(), set()
-    if not a.no_check and subject_check._load() is None:
-        print("note: torch + transformers not installed - no subject check (SigLIP); review the sheets with extra care")
+    model = a.picture_check and not a.no_check
+    if model:
+        import subject_check
+        if subject_check._load() is None:
+            print("note: no picture check (no torch + transformers, or no room for them): review the sheets with extra care")
 
-    hashes = []
+    known, hashes = Known(), []
 
-    def seen_pic(path):
-        """True when this clip's middle frame matches a clip already kept (re-uploads of the same footage)"""
-        p = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1.5", "-i", str(path), "-frames:v", "1", "-vf",
-                            "scale=17:16,format=gray", "-f", "rawvideo", "-"], capture_output=True)
-        if len(p.stdout) < 17 * 16:
+    def seen_pic(bits):
+        """True when this picture matches a clip already kept (re-uploads of the same footage)"""
+        if not bits:
             return False
-        a_ = __import__("numpy").frombuffer(p.stdout[:17 * 16], "uint8").reshape(16, 17).astype(int)
-        h = (a_[:, 1:] > a_[:, :-1]).flatten()                    # difference hash, 256 bits
         with lock:
-            if any((h != o).sum() < 40 for o in hashes):
+            if any(sum(x != y for x, y in zip(bits, o)) < 40 for o in hashes):
                 return True
-            hashes.append(h)
+            hashes.append(bits)
         return False
 
     SOFT = {}                                     # clip path -> soft notes (for the clips the YouTube path keeps)
 
-    def checks(path, s, q):
-        """hard flags of a downloaded clip ([] = keep) + the soft notes"""
+    def checks(path, s, q, v=None, height=0):
+        """hard flags of a clip ([] = keep) + the soft notes. v: what was measured of its preview before; height: of the clip itself"""
         if a.no_check:
             return [], {}
         # a framed-print shot searches named archive works by title ("Satire on Tulip Mania Brueghel"): the work
@@ -722,105 +999,223 @@ def main():
         # "people_ok": true on a line whose subject IS people at close range (someone filming herself, a user on a
         # phone): the presenter / talking-head look becomes a soft note for the sheet review instead of a reject
         sub, sub_soft, _ = subject_check.check_full(path, s.get("subject") or q, strict=not loose,
-                                                    people_ok=bool(s.get("people_ok")))
+                                                    people_ok=bool(s.get("people_ok"))) if model else ([], [], None)
         if sub:                                   # off subject / watermark / render: no need to run the OCR
             return sub, {}
-        r = clean_check.check(path)
-        r["soft"] = r.get("soft", []) + (sub_soft or [])
+        r = dict(v or measure(path))
+        r["soft"] = list(r.get("soft", [])) + (sub_soft or [])
         SOFT[str(path)] = r["soft"]
         hard = [f for f in r["flags"] if not (f == "bw" and s.get("bw_ok"))]
+        if height and height < 720 and "lowres" not in hard:
+            hard.append("lowres")
         if "lowres" in hard and prints_on() and path.suffix.lower() in clean_check.IMAGE:
             sz = r.get("size") or (0, 0)             # a print is judged on its long side (see size_ok)
             if size_ok(sz[0], sz[1], a.min_height, "photo", prints=True):
                 hard.remove("lowres")
         if "bars" in r.get("soft", []) and not s.get("bw_ok"):     # 4:3 with bars: only archival shots may keep them
             hard.append("bars")
-        if not hard and seen_pic(path):
+        if not hard and r.get("bad") and stretch(r, max(2.0, float(s.get("dur") or 4)) + .3) is None:
+            hard.append("cuts")                                   # no take long enough for the shot
+        if not hard and seen_pic(r.get("pic")):
             hard.append("duplicate")                              # the same footage uploaded twice
         return hard, r
 
-    def do_shot(s):
-        sid = str(s.get("id"))
-        queries = s.get("queries") or [s["query"]]
-        kind = s.get("kind") or ("video" if a.kind == "auto" else a.kind)
-        _TL.prints = shot_wants_prints(s)
-        need = max(2.0, float(s.get("dur") or 4) + 1.0)
-        entries, rejected = [], []
-        if use_yt and kind == "video" and not a.dry_run:
-            for q in queries:
-                if len(entries) >= a.per_query:
-                    break
-                kept, rej = yt_fast.fetch(q, need, out / sid, pool, n=a.per_query - len(entries), cc=not a.yt_any_license,
-                                          used=used, check=lambda pth, q=q: checks(pth, s, q)[0],
-                                          prefix=f"youtube{len(entries)}" if entries else "youtube")
-                entries += [dict(c, query=q, provider="youtube", file=f"{sid}/{c['file']}",
-                                 soft_flags=SOFT.get(str(out / sid / c["file"]), [])) for c in kept]
-                rejected += rej
-        found = []
-        if len(entries) < a.per_query:
-            for q in queries:
-                for p in provs:
-                    try:
-                        found += [dict(c, query=q) for c in PROVIDERS[p](q, kind, a.orientation, a.min_height, a.per_query) if not blocked_source(c)]
-                    except requests.RequestException as e:
-                        print(f"  {sid} {p}: {e}")
-                if len(found) >= a.per_query:
-                    break
-            if not found and not entries and kind == "video":   # fall back to stills (a move is added at render time)
-                for p in provs:
-                    try:
-                        found += [dict(c, query=queries[0]) for c in PROVIDERS[p](queries[0], "photo", a.orientation,
-                                                                                   a.min_height, a.per_query)]
-                    except requests.RequestException as e:
-                        print(f"  {sid} {p}: {e}")
-        found.sort(key=lambda c: -score(c, s.get("dur"), a.min_height, a.orientation))
-        seen, tries = set(), 0
-        for c in found:
-            if len(entries) >= a.per_query or tries >= a.per_query * 4:
-                break
-            if c["url"] in seen:
-                continue
-            seen.add(c["url"])
-            tries += 1
-            dest = out / sid / f"{c['provider']}_{len(entries) + 1}.{c['ext']}"
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                ok = True if a.dry_run else (grab_segment(c, dest, s.get("dur")) if c.get("segment") else download(c["url"], dest))
-            except (requests.RequestException, OSError):
-                ok = False
-            if ok and not a.dry_run:
-                hard, r = checks(dest, s, c["query"])
-                if hard:
-                    rejected.append({"file": dest.name, "provider": c["provider"], "page": c.get("page"), "flags": hard,
-                                     "text": r.get("text")})
-                    dest.unlink(missing_ok=True)
-                    ok = False
-                else:
-                    c = dict(c, soft_flags=r.get("soft", []), scene_text=r.get("scene_text"))
-            if ok:
-                entries.append(dict(c, file=str(dest.relative_to(out)).replace("\\", "/"), source_id=sources.source_id(c)))
-        entries = [dict(c, tier="generic") for c in entries]
-        with lock:
-            mine = set(provs) | ({"youtube"} if use_yt else set())      # this run replaces only its own providers
+    class Shot:
+        def __init__(self, s, at):
+            self.s, self.at, self.sid = s, at, str(s.get("id"))
+            self.queries = s.get("queries") or [s["query"]]
+            self.kind = s.get("kind") or ("video" if a.kind == "auto" else a.kind)
+            self.kept, self.rejected, self.found, self.n, self.busy, self.searched = [], [], [], 0, 0, False
+            self.need = max(2.0, float(s.get("dur") or 4)) + .3
+            self.old = [c for c in (manifest.get(self.sid) or {}).get("candidates", []) if (out / str(c.get("file"))).is_file()]
 
-            def upd(prev):
-                other = [c for c in prev.get("candidates", []) if c.get("tier") in ("official", "real")
-                         or c.get("kind") == "post" or c.get("provider") not in mine]
-                return {**prev, "line": s.get("line"), "queries": queries, "subject": s.get("subject"),
-                        "candidates": other + entries,
-                        "rejected": [r for r in prev.get("rejected", []) if r.get("provider") not in mine] + rejected}
-            fresh = manifest_io.update(mpath, sid, upd)         # re-read + locked: other runs write this file too
+    shots_ = [Shot(s, i) for i, s in enumerate(todo)]
+
+    def answer(p, q, kind):
+        """what a library has for these words: asked once a week"""
+        key = "find2|" + json.dumps([p, q.lower().strip(), kind, a.orientation, a.min_height, a.per_query, prints_on(), OPTS.originals])
+        got = known.get(key, ANSWER_S)
+        if got is None:
+            got = PROVIDERS[p](q, kind, a.orientation, a.min_height, a.per_query, **({"ask": False} if p == "mixkit" else {}))
+            if got:
+                known.put(key, got)
+        return [dict(c, query=q) for c in got if not blocked_source(c)]
+
+    waiting = list(shots_)
+
+    def search():
+        with lock:
+            if not waiting:
+                return False
+            x = waiting.pop(0)
+        s = x.s
+        _TL.prints = shot_wants_prints(s)
+        if use_yt and x.kind == "video" and not a.dry_run:
+            for q in x.queries:
+                if len(x.kept) >= a.per_query:
+                    break
+                kept, rej = yt_fast.fetch(q, x.need + .7, out / x.sid, pool, n=a.per_query - len(x.kept), cc=not a.yt_any_license,
+                                          used=used, check=lambda pth, q=q: checks(pth, s, q)[0],
+                                          prefix=f"youtube{len(x.kept)}" if x.kept else "youtube")
+                x.kept += [dict(c, query=q, provider="youtube", file=f"{x.sid}/{c['file']}",
+                                soft_flags=SOFT.get(str(out / x.sid / c["file"]), [])) for c in kept]
+                x.rejected += rej
+        found = []
+
+        def ask(q, kind):
+            for p in provs:
+                try:
+                    found.extend(answer(p, q, kind))
+                except (requests.RequestException, OSError, ValueError, KeyError) as e:
+                    print(f"  {x.sid} {p}: {str(e)[:120]}")
+        if len(x.kept) < a.per_query:
+            for q in list(x.queries)[:4] + (shorter(x.queries, s.get("subject")) if x.kind == "video" else []):
+                if found and q not in x.queries:
+                    break
+                ask(q, x.kind)
+            if not found and not x.kept and x.kind == "video":   # fall back to stills (a move is added at render time)
+                ask(x.queries[0], "photo")
+        found.sort(key=lambda c: (.4 if c.get("ask") else 0) - score(c, s.get("dur"), a.min_height, a.orientation, (c.get("query"), s.get("subject"))))      # one whose page must be read first costs seconds
+        with lock:
+            x.found, x.searched = list({c["url"]: c for c in reversed(found)}.values())[::-1], True
+        return True
+
+    most, looked, gone = max(a.measure, 2 * len(todo)), [0], {}
+    taken = {c.get("url"): x.sid for x in shots_ for c in x.old}
+    shelf = Path(tempfile.mkdtemp(prefix="vsr_stock_"))
+
+    def one_clip():
+        """the next clip of the shot that has seen the fewest: its preview, the judgement, and the file when it stays"""
+        with lock:
+            left = end - time.time()                                 # a shot without any clip may look at two more while there is time
+            open_ = [x for x in shots_ if x.found and len(x.kept) + x.busy < a.per_query and (x.n < 2 or looked[0] < most or x.n < 4 and not x.kept and not x.busy and left > 30)]
+            if not open_:
+                more = any(x.busy for x in shots_) or not all(x.searched for x in shots_)
+                x = None
+            else:
+                x = min(open_, key=lambda x: (x.n, x.at))
+                c = x.found.pop(0)
+                if taken.get(c["url"], x.sid) != x.sid:              # another shot has this clip
+                    return True
+                taken[c["url"]] = x.sid
+                x.busy += 1
+        if x is None:
+            time.sleep(.2)
+            return more
+        s, drop, r = x.s, None, {}
+        dest = out / x.sid / file_name(c)
+        try:
+            _TL.prints = shot_wants_prints(s)
+            if a.dry_run:
+                x.kept.append(dict(c, file=f"{x.sid}/{dest.name}"))
+                return True
+            old = next((o for o in x.old if o.get("url") == c["url"]), None)
+            if old:                                                  # it is on the disk already
+                x.kept.append(old)
+                return True
+            why = None
+            if c.get("ask"):                                         # its page is read once for the whole computer
+                said = known.get("page|" + c["page"], 90 * 86400)
+                if said is None:
+                    why = settle(c)
+                    said = {"why": why, **{k: c.get(k) for k in ("url", "width", "height", "licence", "licence_url", "licence_read", "duration")}}
+                    if why != "its page could not be read":
+                        known.put("page|" + c["page"], said)
+                why = said["why"]
+                if not why:
+                    c.update({k: v for k, v in said.items() if k != "why"})
+                    c.pop("ask", None)
+            if why:
+                with lock:
+                    gone[why] = gone.get(why, 0) + 1
+                return True
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            photo = c.get("kind") == "photo"
+            v = None if a.no_check else known.get(f"clip|{MEASURED}|{c['url']}")
+            small_ = shelf / dest.name
+            if c.get("preview") and (v is None or model) and not a.no_check and not download(c["preview"], small_):
+                c.pop("preview")                                     # no small one there: the stretch of the big one is measured
+            if v is None:
+                with lock:
+                    x.n += 1
+                    looked[0] += 1
+            if c.get("preview"):
+                if (v is None or model) and not a.no_check:
+                    if not small_.exists():
+                        drop = ["no preview"]
+                    elif v is None:
+                        v = measure(small_, small=True)
+                        known.put(f"clip|{MEASURED}|{c['url']}", v)
+                if not drop:
+                    drop, r = checks(small_, s, c["query"], v, c.get("height") or 0)
+                    v = v or {}
+                if not drop and not take(c, v, dest, x.need):
+                    drop = ["not fetched"]
+                if not drop and v.get("maybe_soft") and "soft" in clean_check.check(dest)["flags"]:
+                    drop = ["soft"]
+            else:                                                    # a picture, or a library without previews: only the stretch the shot needs
+                if not (download(c["url"], dest) if photo or not c.get("segment") else grab_segment(c, dest, s.get("dur"))):
+                    drop = ["not fetched"]
+                else:
+                    drop, r = checks(dest, s, c["query"], v if photo else None)
+                    if photo and v is None and r:
+                        known.put(f"clip|{MEASURED}|{c['url']}", {k: r.get(k) for k in ("flags", "soft", "text", "scene_text", "size", "pic")})
+            if drop:
+                dest.unlink(missing_ok=True)
+                x.rejected.append({"file": dest.name, "provider": c["provider"], "page": c.get("page"), "flags": drop, "text": r.get("text")})
+            else:
+                c = dict(c, soft_flags=r.get("soft", []), scene_text=r.get("scene_text"), file=f"{x.sid}/{dest.name}")
+                if v and v.get("len"):
+                    c["duration"] = c.get("duration") or round(v["len"], 2)
+                x.kept.append(dict(c, source_id=sources.source_id(c)))
+                write(x)
+        except (requests.RequestException, OSError) as e:
+            x.rejected.append({"file": dest.name, "provider": c["provider"], "page": c.get("page"), "flags": [f"{type(e).__name__}"]})
+        finally:
+            with lock:
+                x.busy -= 1
+        return True
+
+    def write(x):
+        """the ledger, after every clip: a run that is stopped has said what it brought"""
+        mine = [dict(c, tier="generic") if c.get("provider") in set(provs) | {"youtube"} and c.get("tier") not in ("official", "real") else c for c in list(x.kept)]
+        names, bad = {c["file"] for c in mine}, list(x.rejected)
+
+        def upd(prev):
+            other = [c for c in prev.get("candidates", []) if c.get("file") not in names and (c.get("tier") in ("official", "real") or c.get("kind") == "post" or (out / str(c.get("file"))).is_file())]
+            pages = {r.get("page") for r in bad}
+            return {**prev, "line": x.s.get("line"), "queries": x.queries, "subject": x.s.get("subject"), "candidates": other + mine,
+                    "rejected": [r for r in prev.get("rejected", []) if r.get("page") not in pages] + bad}
+        with wlock:
+            fresh = manifest_io.update(mpath, x.sid, upd)           # re-read + locked: other runs write this file too
             manifest.clear()
             manifest.update(fresh)
-            print(f"  {sid}: {len(entries)} candidates, {len(rejected)} rejected by the checks  ({queries[0]})")
 
-    t0 = time.time()
-    workers = a.workers or (min(8, 3 * len(pool.lanes)) if pool else 4)
-    with ThreadPoolExecutor(workers) as ex:
-        list(ex.map(do_shot, todo))
-    print(f"{len(todo)} shots in {time.time() - t0:.0f} s")
+    wlock = threading.Lock()
+    workers = a.workers or (min(8, 3 * len(pool.lanes)) if pool else 6)                    # most of their time they wait for the network
+    if pool:
+        end = t0 + 24 * 3600                                         # YouTube keeps its own clock
+    finders = [threading.Thread(target=side_by_side, args=(search, workers if pool else 8, end), daemon=True)]
+    finders[0].start()
+    side_by_side(one_clip, workers, end)
+    late = time.time() >= end
+    shutil.rmtree(shelf, ignore_errors=True)
+    known.close()
+    for x in shots_:
+        write(x)
+        print(f"  {x.sid}: {len(x.kept)} candidates, {len(x.rejected)} rejected by the checks" + ("" if x.searched else ", NOT SEARCHED IN TIME") + f"  ({x.queries[0]})")
+    if gone:
+        print("  mixkit: left out " + ", ".join(f"{n} {w}" for w, n in gone.items()))
+    print(f"{len(todo)} shots, {looked[0]} clips measured" + (f" (more than --measure {a.measure}: two for every shot)" if looked[0] > a.measure else "") + f" in {time.time() - t0:.0f} s")
+    short = [x.sid for x in shots_ if not x.kept]
+    if late and short:
+        print(f"THE TIME WAS OVER (--seconds {a.seconds:.0f}) before {', '.join(short)} had a clip: the same command goes on where this one stopped")
     empty = [k for k, v in manifest.items() if not v["candidates"]]
     print(f"-> {mpath}")
+    ids = [str(s.get("id")) for s in todo if any((out / str(c.get("file"))).is_file() for c in (manifest.get(str(s.get("id"))) or {}).get("candidates", []))]
+    if ids and not a.dry_run and not a.no_sheet:
+        r = subprocess.run([sys.executable, str(Path(__file__).with_name("candidates_sheet.py")), str(out), "--only", ",".join(ids)], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        print("LOOK at the clips before you use one (nothing but the title was compared with the line" + (", and the picture model" if model else "") + "):\n" + (r.stdout.strip() or r.stderr.strip()[-300:]))
     if empty:
         print(f"no candidates for {len(empty)} shots: {', '.join(empty[:20])} - rewrite their queries "
               f"(more literal / more generic) or plan a graphic there")

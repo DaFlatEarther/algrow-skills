@@ -9,11 +9,12 @@ everything.
 
 ## Actions
 
-1. **Complete `CREDITS.md`** for the video description: one line per asset with author, source page and licence, music
-   and sound effects included. CC BY and CC BY-SA material must be credited there. Remove local paths; those stay in
-   `ASSETS.md`. Material used as short excerpts for commentary is listed as such: whether that use is fair where the
+1. **Complete `CREDITS.md`**, the full list: one line per asset with author, source page and licence, music
+   and sound effects included. Remove local paths; those stay in
+   `ASSETS.md`. The user does not paste this list: `finish` makes the short text for the video's description out of it, `out/DESCRIPTION.txt`. Material used as short excerpts for commentary is listed as such: whether that use is fair where the
    film is published is the user's decision, so say it once.
-2. **Make the copies**: `python $S/copies.py out/final.mp4` writes a 1080p and a small 720p file and checks length, sound and size (1 to 2 minutes).
+2. **Make the copies**: `python $S/copies.py out/final.mp4` writes a 1080p file and a small one under 10 MB, and checks length, sound and size (1 to 2 minutes).
+   Over 3 minutes of film the small one is an excerpt of 30 seconds: name its best scenes, `--from 157.9-167.5,371.5-383.7` (it moves each piece to the ends of its sentences).
    **Look at the file as the user will receive it**: `out/final.mp4` opens, has the right size, length and sound, and its
    last second is as planned. Listen to it once from start to end. Two sound rules hold for every film:
    - **Voice on top**: at every moment the voice is clearly louder than music and effects together. Check:
@@ -28,9 +29,19 @@ everything.
    python $S/run.py finish --dir .
    ```
    If it refuses, do the step it names. Skip a check only with the user's own words.
+   It writes **`out/DESCRIPTION.txt`**: the tracks that are really in the mix, then the effects, pictures, clips and maps whose licence asks for a credit
+   (CC BY, CC BY-SA, OpenStreetMap; CC0 needs none). **Put this text into the message that hands over the film**, ready to copy, and say that it has to go into the
+   description. It is written new at every finish; an edited one is kept as `DESCRIPTION.old.txt`. The lines under it are for you: a picture without a
+   name, a licence to read, a text longer than a description holds.
+   A track without author, address or licence, or with one that forbids a monetised video (NC, ND, personal use), stops the finish: take another one and mix again.
+   The user's own tracks count under their own licence: no credit is made up for them.
+   Was nobody there to say whether they want music? The report starts with that line: repeat it to the user.
+   A film with people made in code: say in the message that people, places and jokes are the user's own, and what is simpler than the channel's animation.
 4. **Finish `TIMES.md`**: how long each step took, and what was left out for lack of time.
 5. **If you rented a render host, stop it** (`python $S/pod_pipeline.py down --state <slug>`), and confirm it is gone.
-6. **Keep the pack.** Devices derived for this film go into it with their usage entries. If a device turned out not to
+6. **Keep the pack.** `run.py finish` writes the film into the kit (`films.json`) with the effects made for it. They join the kit with
+   `run.py more --dir KIT --effects F2:d07`, after the same proof and review as the others; nobody writes them into `style.json` by hand.
+   After the second film `finish` tells you to ask the user whether they want more effects of the channel. If a device turned out not to
    fit a kind of line or footage, write that in its `not_when`; if you decided against one entirely, add it to
    `blocked_devices` in `style.json` with the reason. The next film then starts from what this one taught.
 
@@ -47,7 +58,7 @@ A preview made of extracts has joins of its own: say so when you send it, or the
 
 Short, and honest before flattering:
 
-- where the film, the credits and the pack are;
+- where the film, the credits and the pack are, and the text of `out/DESCRIPTION.txt` ready to copy;
 - what matches the reference, with a few numbers (pace, share of footage and graphics, how many different devices out of
   how many in the pack);
 - what is a substitute and what could not be done with the tools at hand;

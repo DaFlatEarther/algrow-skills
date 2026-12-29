@@ -28,7 +28,7 @@ for _p in (str(SCRIPTS), str(LIB)):
 
 # sub-command -> (module in lib/, one-line help[, arguments put before the user's])
 ANALYZE = {
-    "channel": ("reap_channel", "a channel link -> picked videos, windows, analysis, devices, CHANNEL_STYLE.md "
+    "channel": ("reap_channel", "start / look / candidates / moments / missed: a channel link -> candidate pages -> the clip of every effect; the long way: picked videos, windows, analysis, devices, CHANNEL_STYLE.md "
                                 "(pick / fetch / analyze / devices / style / all / local / sweep / inventory / clip)"),
     "sheets": ("reap_tools", "time contact sheets of a reference + cuts.txt", ["sheets"]),
     "seq": ("reap_tools", "4 fps strips of moments (how a device enters, holds, exits)", ["seq"]),
@@ -72,7 +72,6 @@ SOURCE = {
     "models": ("objaverse_index", "free Creative Commons 3D models (Objaverse): build / search / get"),
 }
 COMPARE = {
-    "prove": ("prove", "render and score rebuilt devices on their own box, against their moments (style.json)"),
     "diff": ("match_diff", "score a rebuilt moment against the reference (timing, ink F1, SSIM, colour)"),
     "device": ("device_clip", "a short device clip from a HyperFrames project, side by side with the reference"),
     "stats": ("style_stats", "style distributions of two sets of frames or videos"),

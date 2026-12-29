@@ -1,0 +1,227 @@
+{
+ "concrete_wall": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.1,
+  "source": "https://ambientcg.com/view?id=Concrete034",
+  "licence": "CC0",
+  "avg": "#b8b8b8"
+ },
+ "concrete_floor": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 3.0,
+  "source": "https://polyhaven.com/a/concrete_floor_worn_001",
+  "licence": "CC0",
+  "avg": "#565754"
+ },
+ "concrete_rough": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.5,
+  "source": "https://polyhaven.com/a/brushed_concrete",
+  "licence": "CC0",
+  "avg": "#6b6358"
+ },
+ "painted_wall": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.0,
+  "source": "https://polyhaven.com/a/painted_plaster_wall",
+  "licence": "CC0",
+  "avg": "#aba3a0"
+ },
+ "plaster": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.0,
+  "source": "https://polyhaven.com/a/plastered_wall",
+  "licence": "CC0",
+  "avg": "#b0a89d"
+ },
+ "brick_red": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.4,
+  "source": "https://polyhaven.com/a/red_brick",
+  "licence": "CC0",
+  "avg": "#8e6750"
+ },
+ "wood_planks": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.8,
+  "source": "https://polyhaven.com/a/weathered_brown_planks",
+  "licence": "CC0",
+  "avg": "#604b39"
+ },
+ "wood_floor": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.7,
+  "source": "https://polyhaven.com/a/wood_floor",
+  "licence": "CC0",
+  "avg": "#806042"
+ },
+ "wood_fine": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.83,
+  "source": "https://polyhaven.com/a/oak_veneer_01",
+  "licence": "CC0",
+  "avg": "#a17e57"
+ },
+ "metal_brushed": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.0,
+  "source": "https://ambientcg.com/view?id=Metal009",
+  "licence": "CC0",
+  "avg": "#939498"
+ },
+ "metal_rust": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.2,
+  "source": "https://polyhaven.com/a/rust_coarse_01",
+  "licence": "CC0",
+  "avg": "#623920"
+ },
+ "stone_slabs": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.0,
+  "source": "https://polyhaven.com/a/stone_pathway",
+  "licence": "CC0",
+  "avg": "#806b57"
+ },
+ "rock_ground": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.5,
+  "source": "https://polyhaven.com/a/rock_ground",
+  "licence": "CC0",
+  "avg": "#726a5f"
+ },
+ "gravel": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.5,
+  "source": "https://ambientcg.com/view?id=Gravel022",
+  "licence": "CC0",
+  "avg": "#7f7b6f"
+ },
+ "dirt": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.0,
+  "source": "https://polyhaven.com/a/dirt",
+  "licence": "CC0",
+  "avg": "#63523e"
+ },
+ "grass": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.4,
+  "source": "https://ambientcg.com/view?id=Grass004",
+  "licence": "CC0",
+  "avg": "#606d30"
+ },
+ "sand": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 1.8,
+  "source": "https://polyhaven.com/a/dense_sand",
+  "licence": "CC0",
+  "avg": "#938063"
+ },
+ "asphalt": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.1,
+  "source": "https://polyhaven.com/a/clean_asphalt",
+  "licence": "CC0",
+  "avg": "#454646"
+ },
+ "bark": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 2.0,
+  "source": "https://polyhaven.com/a/pine_bark",
+  "licence": "CC0",
+  "avg": "#675340"
+ },
+ "leather": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 0.4,
+  "source": "https://polyhaven.com/a/brown_leather",
+  "licence": "CC0",
+  "avg": "#512d10"
+ },
+ "rubber": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 0.75,
+  "source": "https://ambientcg.com/view?id=Rubber004",
+  "licence": "CC0",
+  "avg": "#2a2b31"
+ },
+ "fabric_cotton": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 0.264,
+  "source": "https://polyhaven.com/a/cotton_jersey",
+  "licence": "CC0",
+  "avg": "#c2ab9d"
+ },
+ "fabric_wool": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 0.27,
+  "source": "https://polyhaven.com/a/poly_wool_herringbone",
+  "licence": "CC0",
+  "avg": "#797571"
+ },
+ "fabric_denim": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 0.271,
+  "source": "https://polyhaven.com/a/denim_fabric_03",
+  "licence": "CC0",
+  "avg": "#3a5877"
+ },
+ "fabric_canvas": {
+  "color": "color.jpg",
+  "normal": "normal.jpg",
+  "rough": "rough.jpg",
+  "size": 0.274,
+  "source": "https://polyhaven.com/a/hessian_380",
+  "licence": "CC0",
+  "avg": "#b0906a"
+ }
+}

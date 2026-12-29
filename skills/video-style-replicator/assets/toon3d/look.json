@@ -1,0 +1,41 @@
+{
+ "measured": false,
+ "name": "plain",
+ "about": "The neutral look of the tool: nobody's style. The colour and width of the line, the shades and the letters come from the channel (drawn.py study); the light of a place stands in its set (looks)",
+ "ink": "#202020",
+ "line": {
+  "px": 4,
+  "ref": 3.6,
+  "pow": 0.55,
+  "min": 1,
+  "max": 8,
+  "amp": 0,
+  "wave": 64,
+  "breathe": 0,
+  "over": 0,
+  "boil": 0,
+  "things": 1
+ },
+ "hatch": false,
+ "rim": false,
+ "light": {
+  "side": "l"
+ },
+ "fonts": {
+  "sign": "'Toon Sign'",
+  "hand": "'Toon Hand'"
+ },
+ "fontFiles": {
+  "Toon Sign": "PatrickHandSC-Regular.ttf",
+  "Toon Hand": "PatrickHandSC-Regular.ttf"
+ },
+ "bold": {
+  "sign": 6,
+  "hand": 0
+ },
+ "shadow": {
+  "colour": "#303030",
+  "amount": 0.3
+ },
+ "pal": {}
+}

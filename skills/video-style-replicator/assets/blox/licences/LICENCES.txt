@@ -1,0 +1,30 @@
+Licences of what is in this folder
+Code, sets, people, starter: part of this skill.
+fonts/Figtree.ttf: SIL Open Font License 1.1, text in fonts/Figtree_OFL.txt
+tex/: public domain (CC0 1.0), no credit needed. Made smaller for this folder. Where each one comes from:
+  concrete_wall: https://ambientcg.com/view?id=Concrete034
+  concrete_floor: https://polyhaven.com/a/concrete_floor_worn_001
+  concrete_rough: https://polyhaven.com/a/brushed_concrete
+  painted_wall: https://polyhaven.com/a/painted_plaster_wall
+  plaster: https://polyhaven.com/a/plastered_wall
+  brick_red: https://polyhaven.com/a/red_brick
+  wood_planks: https://polyhaven.com/a/weathered_brown_planks
+  wood_floor: https://polyhaven.com/a/wood_floor
+  wood_fine: https://polyhaven.com/a/oak_veneer_01
+  metal_brushed: https://ambientcg.com/view?id=Metal009
+  metal_rust: https://polyhaven.com/a/rust_coarse_01
+  stone_slabs: https://polyhaven.com/a/stone_pathway
+  rock_ground: https://polyhaven.com/a/rock_ground
+  gravel: https://ambientcg.com/view?id=Gravel022
+  dirt: https://polyhaven.com/a/dirt
+  grass: https://ambientcg.com/view?id=Grass004
+  sand: https://polyhaven.com/a/dense_sand
+  asphalt: https://polyhaven.com/a/clean_asphalt
+  bark: https://polyhaven.com/a/pine_bark
+  leather: https://polyhaven.com/a/brown_leather
+  rubber: https://ambientcg.com/view?id=Rubber004
+  fabric_cotton: https://polyhaven.com/a/cotton_jersey
+  fabric_wool: https://polyhaven.com/a/poly_wool_herringbone
+  fabric_denim: https://polyhaven.com/a/denim_fabric_03
+  fabric_canvas: https://polyhaven.com/a/hessian_380
+three.js (MIT) and esbuild (MIT) are not in here: scripts/blox.py fetches them once with npm.

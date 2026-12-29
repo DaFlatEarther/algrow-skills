@@ -4,7 +4,7 @@ finish_film.py - the rendered parts -> one film: pre-rolls cut frame-exactly, th
 the ending faded to true black, the soundtrack muxed (gate rows 1, 4, 6 and the ending rule of editing-qa.md).
 
     python finish_film.py PROJECT --renders DIR --out final.mp4 [--audio mix.wav] [--pattern "part{k}.mp4"]
-                          [--grade "contrast=1.04:saturation=1.02"] [--vignette 0.35] [--look-png vignette.png]
+                          [--look STYLE/look.json] [--grade "contrast=1.04:saturation=1.02"] [--vignette 0.35] [--look-png vignette.png]
                           [--grain 3] [--fade 3.5] [--black 1.0] [--prelook final_prelook.mp4]
                           [--crf 16] [--preset medium] [--threads 4] [--encoder x264|gpu] [--check]
 
@@ -18,6 +18,8 @@ cloned frame, and the report says so: more than 2 frames missing fails), then al
   3. --grain     temporal noise strength (0 = none)
   4. the ending  a --fade s fade to black ending --black s before the end; those last frames are true black, grain-free
                  (mix_audio.py mix uses the same --fade / --black for the sound)
+--look       the kit's look in one file (lib/film_look.py): the same values, and the lens fringes, laid on before the grade
+A film made by fast_render.py does not need this step: its --look / --audio / --final lay the look on each piece and join without encoding.
 No look is ever drawn per clip or per part in the page: a per-clip treatment arrives late after a cut and pops
 (qa_gate: grade_pop), a full-frame CSS overlay renders as a solid ellipse on some GPU workers (qa_gate: shape).
 --prelook also writes the joined film without the look (qa_gate.py --vignette-free reads the edge bands from it).
@@ -29,6 +31,7 @@ H.264 yuv420p BT.709, AAC 192 kbit/s. One encode of the whole film: run it on th
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import film_look  # noqa: E402
 import recorded_audio
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
@@ -76,6 +79,7 @@ def main():
     ap.add_argument("--pattern", default="part{k}.mp4")
     ap.add_argument("--out", required=True)
     ap.add_argument("--audio")
+    ap.add_argument("--look", metavar="LOOK.json", help="the kit's look; --grade, --vignette, --look-png and --grain win over it")
     ap.add_argument("--grade", default="", help="ffmpeg eq options, e.g. contrast=1.04:saturation=1.02")
     ap.add_argument("--vignette", type=float, default=0.0, help="0 = none .. 1 = heavy")
     ap.add_argument("--look-png", help="an RGBA overlay of the frame size (a measured vignette)")
@@ -94,6 +98,9 @@ def main():
         if _o:
             Path(_o).resolve().parent.mkdir(parents=True, exist_ok=True)
     lower_self()
+    kit = film_look.read(a.look, grade=a.grade, vignette=a.vignette, png=a.look_png, grain=a.grain) if a.look else {}
+    if kit:
+        a.grade, a.vignette, a.look_png, a.grain = kit.get("grade", ""), kit.get("vignette", 0.), kit.get("png"), kit.get("grain", 0.)
     P = Path(a.project)
     pj = json.loads((P / "parts.json").read_text(encoding="utf-8"))
     fps = float(pj.get("fps", 30))
@@ -136,7 +143,9 @@ def main():
         extra_in = ["-loop", "1", "-i", a.look_png]
     t_fade = max(0.0, total - black - fade)
     fc += ";[cat0]split=2[cat][raw]" if a.prelook else ";[cat0]null[cat]"
-    chain = "[cat]" + (",".join(look) if look else "null")
+    if kit.get("fringe"):
+        fc += ";" + film_look.fringes(kit, W, H, "cat", "fringed")
+    chain = ("[fringed]" if kit.get("fringe") else "[cat]") + (",".join(look) if look else "null")
     if a.look_png:
         chain += f"[lk0];[lk0][{len(parts)}:v]overlay=0:0:format=auto:shortest=1"
     if a.grain > 0:
@@ -170,7 +179,7 @@ def main():
         recorded_audio.record(a.out,audio_sources)
     got = nframes(a.out)
     print(f"-> {a.out}: {got} frames ({got / fps:.3f} s; planned {total_frames}), look: "
-          f"{', '.join(look + (['png ' + Path(a.look_png).name] if a.look_png else []) + ([f'grain {a.grain:g}'] if a.grain else [])) or 'none'}, "
+          f"{', '.join((['fringes'] if kit.get('fringe') else []) + look + (['png ' + Path(a.look_png).name] if a.look_png else []) + ([f'grain {a.grain:g}'] if a.grain else [])) or 'none'}, "
           f"fade to black {t_fade:.2f}-{t_fade + fade:.2f} s, black to {total:.2f} s" + (f"; pre-look copy {a.prelook}" if a.prelook else ""))
     if got != total_frames:
         sys.exit(1)

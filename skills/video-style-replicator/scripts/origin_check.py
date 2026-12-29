@@ -3,7 +3,7 @@
     origin_check.py check JOB [--pack DIR]     (JOB = the folder with build/ and project/)
     origin_check.py sheet JOB [--stills DIR]   every scene with its id -> review/real_sheet_1.jpg ...: a reviewer names what is made up (REAL.md)
 
-What stops a render: placeholder text copied over the frame ("www." 46 times); a picture that no line of ASSETS.md accounts for; a drawing of
+What stops a render: placeholder text copied over the frame ("www." 46 times); a picture that no line of ASSETS.md or mat/*.md accounts for; a drawing of
 many shapes that ASSETS.md does not call a map, a chart, or something the channel draws itself. Everything else is a hint to look at:
 a scene that is clean stays as it is. A block that is wrong is lifted in review/DISMISSED.md: `- filler S03: why`, `- source S03: why`.
 A scene of build/SCENES.md may say where it comes from, which makes the hints sharper:
@@ -70,12 +70,16 @@ def on_screen(page):
     return labels, pics
 
 
-
 def find_pack(job):
-    j = Path(job)
-    for p in (j / "style" / "pack", *(q / "style" / "pack" for q in j.parent.glob("*-pack"))):
-        if p.exists():
-            return p
+    """the kit of this film: the one RUN.json names, else in the film's folder, else in a folder beside it (../kit, ../<slug>-pack, any other with style/pack)"""
+    import json
+    j = Path(job).resolve()
+    try:
+        named = [(j / json.loads(read(j / "RUN.json"))["paths"]["style"]).resolve() / "pack"]
+    except (ValueError, KeyError, TypeError):
+        named = []
+    beside = sorted((q for q in j.parent.iterdir() if q != j and (q / "style" / "pack").is_dir()), key=lambda q: (q.name != "kit", not q.name.endswith("-pack"), q.name)) if j.parent.is_dir() else []
+    return next((p for p in (*named, j / "style" / "pack", *(q / "style" / "pack" for q in beside)) if p.is_dir()), None)
 
 
 def check(job, pack=None):
@@ -107,13 +111,20 @@ def shot(s):
     return m[1] + m[2] if m else s.strip().lower()
 
 
+def records(job, globs=("mat/*.md",)):
+    """what the film says about its sources: ASSETS.md and the lists its makers write in mat/. One rule for the camera that films ahead and for the finished file"""
+    return "\n".join(read(f) for f in [Path(job) / "ASSETS.md", *sorted({x for g in globs for x in Path(job).glob(g)})])
+
+
 def sources(job, pack=None):
-    """[(scene, rule, True, why)]: pictures nobody accounts for. The kit's own files (grounds, textures, fonts) need no line"""
-    job, out, L = Path(job), [], {}
-    for ids, kind, rest in re.findall(r"^\s*[-*]\s*([^:|]+):\s*([A-Za-z-]+)\s*\|(.*)$", read(job / "ASSETS.md"), re.M):
+    """[(scene, rule, True, why)]: pictures nobody accounts for. Two kinds of lines count: `- a05: real | address | what` (real, capture, photo, alt, drawn) for the scene, and a line
+    that names the file and an address, as clips_cut.md and photos.md have it. The kit's own files (grounds, textures, fonts) need no line"""
+    job, out, L, text = Path(job), [], {}, records(job)
+    named = {n.lower() for l in text.splitlines() if re.search(r"https?://|web\.archive\.org", l) for n in re.findall(r"[\w.-]+\.(?:png|jpe?g|webp|svg|mp4|webm|mov)\b", re.sub(r"https?://\S+", " ", l), re.I)}
+    for ids, kind, rest in re.findall(r"^\s*[-*]\s*([^:|]+):\s*([A-Za-z-]+)\s*\|(.*)$", text, re.M):
         for i in re.split(r"[,+ ]+", ids.strip()):
             L.setdefault(shot(i), []).append((kind.lower(), rest))
-    if not L:                                  # no manifest at all: the sourcing step says so
+    if not L and not named:                    # no manifest at all: the sourcing step says so
         return out
     pk = pack or find_pack(job)
     kit = {f.name for f in Path(pk, "assets").glob("*") if f.is_file()} if pk else set()
@@ -124,8 +135,8 @@ def sources(job, pack=None):
             continue
         mine = L.get(shot(sid), [])
         own = sorted({Path(x).name for x in re.findall(r"assets/([\w./-]+\.(?:png|jpe?g|webp|svg|mp4|webm|mov))", t, re.I)} - kit)
-        if own and not any(k in ("real", "capture", "alt", "drawn") for k, _ in mine):
-            out.append((sid, "no-source", True, f"{', '.join(own[:4])}: ASSETS.md has no line that says where it comes from. Real with its page, or another shot"))
+        if own and not any(k in ("real", "capture", "photo", "alt", "drawn") for k, _ in mine) and (own := [x for x in own if x.lower() not in named]):
+            out.append((sid, "no-source", True, f"{', '.join(own[:4])}: no line in ASSETS.md or mat/*.md says where it comes from. Real with its page (`- {sid}: real | ADDRESS | what is seen`), or another shot"))
         n = max([len(SHAPE.findall(s)) for s in re.findall(r"<svg\b.*?</svg>", t, re.S | re.I)] or [0])
         if n >= DRAWN and not any(k in ("drawn", "procedural") for k, _ in mine):
             out.append((sid, "drawn", True, f"a drawing of {n} shapes: the real thing (photo, logo file, page), or a line in ASSETS.md when it is a map, a chart or arrows"))

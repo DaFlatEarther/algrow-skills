@@ -2,6 +2,7 @@
 """scene3d.py - 3D documentary scenes in three.js (read references/3d-documentary.md first).
 
   scene3d.py new     DIR                          make a film folder: src/ (engine + a starter scene), project/ (the page), three + esbuild
+  scene3d.py new     DIR --explainer [pump|padlock]    the same for "how it works" films: desk or hall, cuts, exploded views, gears, name tags (references/3d.md)
   scene3d.py prints  DIR a.jpg b.jpg [--width 900] [--crop 0,0,1,.9]   photos as prints with a torn white border -> project/assets/p/
   scene3d.py build   DIR [--entry main]           bundle src/ENTRY.js -> project/assets/ENTRY.js
   scene3d.py still   DIR 3,8,14 [--samples 40] [--out NAME]            stills + a sheet in review/ (about 1 s each)
@@ -30,12 +31,14 @@ def new(a):
     d = Path(a.dir).resolve(); (d / "src").mkdir(parents=True, exist_ok=True); A = d / "project/assets"
     for x in ("p", "m", "fonts"): (A / x).mkdir(parents=True, exist_ok=True)
     for f in ("engine.js", "kit.js", "actor.js", "overlay.js"): shutil.copy2(KIT / f, d / "src" / f)
-    if not (d / "src/main.js").exists(): shutil.copy2(KIT / "examples/starter.js", d / "src/main.js")
-    s = (d / "src/main.js").read_text(encoding="utf-8"); (d / "src/main.js").write_text(s.replace("'../", "'./"), encoding="utf-8")
+    copies = [("starter.js", "main.js")]
+    if a.explainer: shutil.copytree(KIT / "explainer", d / "src/explainer", dirs_exist_ok=True); copies = {"gearbox": [("explainer.js", "main.js")], "pump": [("pump.js", "main.js")], "padlock": [("padlock-film.js", "main.js"), ("padlock.js", "padlock.js")]}[a.explainer]
+    for f, to in copies:
+        if not (d / "src" / to).exists(): (d / "src" / to).write_text((KIT / "examples" / f).read_text(encoding="utf-8").replace("'../", "'./"), encoding="utf-8")
     shutil.copy2(KIT / "film.html.in", d / "project/film.html.in")
     for f in KIT.glob("AnimationLibrary_Godot_Standard.*"): shutil.copy2(f, A / f.name)
     (d / "package.json").write_text('{"private": true, "type": "module"}')
-    if sh(["npm", "i", "--silent", "three@0.170.0", "esbuild@0.24.0", "gsap@3.12.5"], cwd=d).returncode: sys.exit("npm could not install three, esbuild and gsap")
+    if sh(["npm", "i", "--silent", "three@0.170.0", "esbuild@0.24.0", "gsap@3.12.5", *(["three-bvh-csg@0.0.16", "three-mesh-bvh@0.7.8"] if a.explainer else [])], cwd=d).returncode: sys.exit("npm could not install three, esbuild and gsap")
     shutil.copy2(d / "node_modules/gsap/dist/gsap.min.js", A / "gsap.min.js")
     import urllib.request
     try: (A / "fonts/Manrope.ttf").write_bytes(urllib.request.urlopen("https://github.com/google/fonts/raw/main/ofl/manrope/Manrope%5Bwght%5D.ttf", timeout=60).read())
@@ -80,6 +83,13 @@ def build(a):
     if sh(["npx", "esbuild", f"src/{a.entry}.js", "--bundle", "--format=iife", "--global-name=APP", "--minify-whitespace", f"--outfile=project/assets/{a.entry}.js", "--log-level=warning"], cwd=d).returncode: sys.exit("the bundle failed: read the lines above")
 
 
+def chrome():
+    try:
+        from look import chrome_path
+        return chrome_path()
+    except (Exception, SystemExit): return None                                   # Playwright's own
+
+
 def still(a):
     from playwright.sync_api import sync_playwright
     d = Path(a.dir).resolve(); P = d / "project"; ts = [float(x) for x in a.times.split(",")]; R = d / "review"; R.mkdir(exist_ok=True); (P / "still.html").write_text(page(d, 0, max(ts) + 1, a.samples), encoding="utf-8")
@@ -89,7 +99,7 @@ def still(a):
     http.server.ThreadingHTTPServer.request_queue_size = 512      # the default of 5 refuses files when several pages load at once
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(H, directory=str(P))); threading.Thread(target=srv.serve_forever, daemon=True).start(); fs = []
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH") or None, headless=True, args=["--enable-gpu", "--ignore-gpu-blocklist", "--force-color-profile=srgb"] + (["--use-angle=d3d11"] if os.name == "nt" else []))
+        b = p.chromium.launch(executable_path=chrome(), headless=True, args=["--enable-gpu", "--ignore-gpu-blocklist", "--force-color-profile=srgb"] + (["--use-angle=d3d11"] if os.name == "nt" else []))
         g = b.new_page(viewport=dict(width=1920, height=1080)); g.on("pageerror", lambda e: print("ERROR", str(e)[:900])); g.on("console", lambda m: print("  ", m.text[:400]) if m.type == "error" and "favicon" not in str(m.location) else None)
         g.goto(f"http://127.0.0.1:{srv.server_port}/still.html"); g.evaluate("window.ready")
         for i, t in enumerate(ts): g.evaluate(f"renderAt({t})"); f = R / f"{a.out}_{i:02d}.png"; g.screenshot(path=str(f)); fs.append(f)
@@ -120,7 +130,7 @@ def render(a):
 
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest="cmd", required=True)
-x = s.add_parser("new"); x.add_argument("dir")
+x = s.add_parser("new"); x.add_argument("dir"); x.add_argument("--explainer", nargs="?", const="gearbox", default="", choices=["gearbox", "pump", "padlock"])
 x = s.add_parser("prints"); x.add_argument("dir"); x.add_argument("images", nargs="+"); x.add_argument("--width", type=int, default=900); x.add_argument("--crop", default="")
 x = s.add_parser("build"); x.add_argument("dir"); x.add_argument("--entry", default="main")
 x = s.add_parser("still"); x.add_argument("dir"); x.add_argument("times"); x.add_argument("--samples", type=int, default=40); x.add_argument("--out", default="still")

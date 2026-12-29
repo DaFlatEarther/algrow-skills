@@ -1,10 +1,12 @@
 """Which music track carries a voice, and sounds like the channel's own bed?
 
     python mix_audio.py music TRACK.mp3 [TRACK2.mp3 ...] [--ref "reap/sweep/*.mp4"] [--clips 12] [--seconds 150]
-        [--out music.json]
+        [--limit 60] [--out music.json]
 
 A tag ("dark", "tense") does not say whether a track holds under a voice for minutes. These numbers do. Per track, first
---seconds of it (give the length its part of the film needs):
+--seconds of it (give the length its part of the film needs). Loudness is read over all of that; beat, notes and tone from the 45 s after the opening.
+What was measured is kept for the whole computer (~/.cache/video-style-replicator/music.json): a second question about the same songs costs nothing.
+After --limit seconds it ends and names the songs that are left:
   beat    tempo in bpm from the pulse at 30 to 90 Hz, "-" when there is no clear one
   notes   note starts per second: under 2.5 the track is a drone or a slow pad
   secs    seconds of music, without the fade and the silence at its end (shown with the name)
@@ -22,21 +24,54 @@ Tempo is shown, not judged: one channel uses many. The numbers sort tracks; the 
 """
 import glob
 import json
+import os
+import sys
+import threading
+import time
 from pathlib import Path
 
-import numpy as np
-from scipy.signal import butter, resample_poly, sosfiltfilt
 
-import sound_map as sm
-from priority import run
+class _Later:
+    """numpy, scipy and the sound tools are loaded when a song is really measured: an answer from the notebook needs none of them"""
+
+    def __init__(self, name, take=None):
+        self.name, self.take = name, take
+
+    def _it(self):
+        import importlib
+        m = importlib.import_module(self.name)
+        return getattr(m, self.take) if self.take else m
+
+    def __getattr__(self, k):
+        return getattr(self._it(), k)
+
+    def __call__(self, *a, **kw):
+        return self._it()(*a, **kw)
+
+
+np, sm = _Later("numpy"), _Later("sound_map")
+butter, resample_poly, sosfiltfilt = (_Later("scipy.signal", k) for k in ("butter", "resample_poly", "sosfiltfilt"))
+SR = 22050                                              # the rate of sound_map.py
+KEPT = Path(os.environ.get("VSR_MUSIC_CACHE") or Path.home() / ".cache" / "video-style-replicator" / "music.json")
+READ_AS = 2                                             # raised when a song is measured in another way
+OPENING, PART = 15, 45                                  # seconds: the opening, and the part after it that is listened to closely
 
 HOLES, SWING, START, NOTES = 5.0, 8.0, -6.0, 2.5        # % / dB / dB / per second
 FEW = 6                                                 # clips: with less the channel's range is chance, shown but not judged
 
 
-def load(path, seconds):
-    p = run(["ffmpeg", "-nostdin", "-v", "error", "-t", str(seconds), "-i", str(path), "-vn", "-ac", "1", "-ar", str(sm.SR), "-f", "f32le", "-"])
-    return np.frombuffer(p.stdout, np.float32).copy()
+def load(path, seconds, wait=None):
+    """the sound of a file; None when it did not come in `wait` seconds"""
+    import subprocess
+    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-t", str(seconds), "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
+    try:
+        raw = p.communicate(timeout=wait)[0]
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        return None
+    return np.frombuffer(raw, np.float32).copy()
 
 
 def beat(x):
@@ -85,6 +120,8 @@ def read_track(path, x, ended=False):
         body = np.flatnonzero(lv >= med - 8)
         n = int(body[-1]) + 1 if len(body) else n
         x, lv = x[: n * sm.SR], lv[:n]
+    x = x[OPENING * sm.SR:][: PART * sm.SR] if len(x) >= (OPENING + 25) * sm.SR else x
+    whole = n
     # note starts: spectral flux at 11 kHz, 93 ms windows every 23 ms, peaks over one standard deviation
     y = resample_poly(x, 1, 2)
     k = np.lib.stride_tricks.sliding_window_view(y, 1024)[::256] * np.hanning(1024)
@@ -94,7 +131,7 @@ def read_track(path, x, ended=False):
     notes = ((fl[1:-1] > fl[:-2]) & (fl[1:-1] >= fl[2:]) & (fl[1:-1] > 1)).sum() / (len(y) / 11025)
     p = beat(x)
     clear = bool(p and p[1] >= 2.5 and p[2] >= 0.1)
-    return dict(track=Path(path).name, seconds=round(len(x) / sm.SR), beat_bpm=round(p[0]) if clear else None,
+    return dict(track=Path(path).name, seconds=whole, beat_bpm=round(p[0]) if clear else None,
                 notes_per_s=round(float(notes), 1), holes_pct=round(float((lv < med - 8).mean() * 100), 1),
                 swing_db=round(float(np.percentile(lv, 90) - np.percentile(lv, 10)), 1), start_db=round(float(lv[:15].mean() - med), 1),
                 tone_hz=round(tone(np.median(sm.stft(x) ** 2, axis=0), np.fft.rfftfreq(sm.NFFT, 1 / sm.SR))))
@@ -143,15 +180,71 @@ def judge(t, ch):
     return why
 
 
-def main(tracks, refs, seconds, most, out, kw):
+def key_of(path, seconds):
+    st = os.stat(path)
+    return f"{Path(path).name}|{st.st_size}|{int(st.st_mtime)}|{seconds:g}|{READ_AS}"
+
+
+def kept():
+    try:
+        return json.loads(KEPT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def keep(new):
+    """add to the notebook; read again just before, so that two runs side by side lose next to nothing"""
+    with _PEN:
+        try:
+            KEPT.parent.mkdir(parents=True, exist_ok=True)
+            tmp = KEPT.with_suffix(f".{os.getpid()}")
+            tmp.write_text(json.dumps({**kept(), **new}), encoding="utf-8")
+            os.replace(tmp, KEPT)
+        except OSError:
+            pass
+
+
+_PEN = threading.Lock()
+
+
+def cli(argv):
+    """`mix_audio.py music ...`"""
+    import argparse
+    ap = argparse.ArgumentParser(prog="mix_audio.py music", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("tracks", nargs="+")
+    ap.add_argument("--ref", action="append", help="clips of the reference channel with sound (a file or a quoted pattern); repeat")
+    ap.add_argument("--clips", type=int, default=12, help="how many of the --ref clips are read, spread over the list")
+    ap.add_argument("--seconds", type=float, default=150.0, help="how much of each track is read")
+    ap.add_argument("--limit", type=float, default=60.0, help="seconds this may take in all; the songs left are named")
+    ap.add_argument("--out", help="write the measures as JSON")
+    a = ap.parse_args(argv)
+    os.environ.setdefault("VSR_GATE_CLASS", "work")          # behind the short jobs of the writers. Not "back": a song is one second of work, and there it stood a minute at the door
+    return main(a.tracks, a.ref or [], a.seconds, max(2, a.clips), a.out, None, a.limit)
+
+
+def main(tracks, refs, seconds, most, out, kw=None, limit=60.0):
+    t0, book, new = time.time(), kept(), {}
+
+    def channel(clips):
+        """the channel's own bed: measured once for the same clips"""
+        k = "channel|" + "|".join(key_of(c, 100) for c in clips)
+        if k not in book:
+            ear = kw
+            if ear is None:
+                import mix_audio
+                ear = mix_audio.kw
+            new[k] = book[k] = read_channel(clips, ear)
+            keep(new)
+        return book[k]
     def files(patterns):
         return [g for p in patterns for g in (sorted(glob.glob(p)) or [p])]
     ch, rows = None, []
     if refs:
         clips = files(refs)
         if len(clips) > most:
-            clips = [clips[i] for i in np.linspace(0, len(clips) - 1, most).round().astype(int)]
-        rows = read_channel(clips, kw)
+            clips = [clips[round(i * (len(clips) - 1) / (most - 1))] for i in range(most)]
+        clips = [c for c in clips if Path(c).is_file()]
+        rows = channel(clips) if clips else []
         if not rows:
             print("no clip of the channel has sound with pauses to read: give longer clips, with their audio")
             return 2
@@ -164,10 +257,37 @@ def main(tracks, refs, seconds, most, out, kw):
               + (f" ({beats[0]} to {beats[-1]} bpm)" if beats else "")
               + (f". Under {FEW} clips: the tone is shown, not judged" if len(rows) < FEW else ""))
     print(f"{'track':34s} beat  notes/s  holes%  swing  start  tone")
-    res = []
-    for f in files(tracks):
-        x = load(f, seconds)
-        t = read_track(f, x, ended=len(x) < (seconds - 0.5) * sm.SR)
+    res, songs, late, gone = [], files(tracks), [], [0]
+
+    def one(f):
+        """a song from the notebook, or measured now; False when the time is over"""
+        try:
+            k = key_of(f, seconds)
+        except OSError:
+            return None
+        if k not in book:
+            if time.time() - t0 > limit:
+                return False
+            x = load(f, seconds, max(5.0, t0 + limit - time.time()))
+            if x is None:
+                return False
+            book[k] = new[k] = read_track(f, x, ended=len(x) < (seconds - 0.5) * sm.SR)
+            gone[0] += 1
+            keep({k: book[k]})                                  # at once: a run that is stopped has not worked for nothing
+        return book[k] and dict(book[k])
+    from concurrent.futures import ThreadPoolExecutor
+    if len(songs) > 1 and any(Path(f).is_file() and key_of(f, seconds) not in book for f in songs):
+        import scipy.signal  # noqa: F401                    # once, before two threads ask for it
+        with ThreadPoolExecutor(2) as pool:
+            got = list(pool.map(one, songs))
+    else:
+        got = [one(f) for f in songs]
+    if new:
+        keep(new)
+    for f, t in zip(songs, got):
+        if t is False:
+            late.append(f)
+            continue
         if not t:
             print(f"{Path(f).name[:33]:34s} unreadable or under 20 s")
             continue
@@ -178,6 +298,9 @@ def main(tracks, refs, seconds, most, out, kw):
               f"{t['tone_hz']:5d}  " + ("FITS" if t["fits"] else "no: " + "; ".join(t["why_not"])))
     if out:
         Path(out).write_text(json.dumps(dict(channel=ch, clips=rows, tracks=res), indent=1), encoding="utf-8")
+    if late:
+        print(f"NOT LISTENED TO, {limit:.0f} s were over: {', '.join(Path(f).name for f in late)}. The same command goes on with them (--limit gives more time)")
+    print(f"{gone[0]} measured now, {len(res) - gone[0]} known from before, {time.time() - t0:.1f} s")
     good = sum(t["fits"] for t in res)
     print(f"{good} of {len(res)} fit" + (": listen to them under the voice and choose by ear" if good else ": look for other tracks"))
     return 0 if good else 1

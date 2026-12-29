@@ -8,11 +8,6 @@ code sound cheap whatever tool made them.
 
 Listen to original recordings. Select sound for the edit, verify its source and rights, and preserve the original file. Keep only the cues that add information or reinforce a measured event. If the required recording cannot be sourced, report the gap. A music-only mix is appropriate where no effect is needed. Plain code for trimming, synchronization, ducking, loudness, fading and mixing real files is fine.
 
-**Start with what is here.** `<skill_dir>/assets/sounds/` holds five recordings with their credits in `sounds.json`: a low boom, a hard
-impact, two whooshes and a dark drone, all CC0, each checked on its source page. Copy the ones that fit next to your manifest and
-copy their entries into it. Search for others only when the channel's own sounds are of another kind, with a time limit on
-every download: a site that is busy or blocked is left for the next one.
-
 ## Inputs
 
 Create audio-sources.json as an array. Paths are relative to the manifest. Use an actual credit and source URL, library entry or user-supplied filename for each source. Include its license or permission. Use roles voice, music, sfx or ambience. Origins are library, field_recording, artist_release or user_supplied. Effects and ambience must be recordings.
@@ -23,6 +18,9 @@ Create audio-sources.json as an array. Paths are relative to the manifest. Use a
   {"file":"door.wav","role":"sfx","origin":"field_recording","source":"<location and recording date>","credit":"<recordist>","license":"<permission>","at":4.3,"gain_db":-10}
 ]
 ```
+
+Write the credit of a track as `"Title" Author` or `Title by Author`, its licence with the number (`CC BY 4.0`) and the address of its page: `run.py finish` makes the text for the video's description from them, and refuses a track without one of the three
+or with a licence that forbids a monetised video. A track the user gave (`run.py music --dir DIR FILES`) has the origin user_supplied, its file name as source and the licence in the user's words; no credit is made up for it.
 
 Replace all example values with evidence before use. Verify the raw files themselves. A manifest records provenance supplied by the editor and cannot detect a falsely labeled recording by listening to it.
 

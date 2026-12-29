@@ -61,9 +61,35 @@ _M = {}
 _LOCK = threading.Lock()
 
 
+def _room():
+    """is there room for the models? They and torch take about 4 GB in every process that loads them. Six agents that searched at the same time
+    made the page file of Windows grow until the disk was full. So one or two processes at a time on this machine; the others wait up to
+    5 minutes. None when there is room, else the reason."""
+    import shutil
+    try:
+        import priority
+    except ImportError:
+        return None
+    if "slot" not in _M:
+        free = priority.memory()[1]
+        _M["slot"] = priority.slot("picture_models", 2 if free is None or free >= 12 else 1, wait=300)
+        _M["slot"].__enter__()                       # held until this process ends
+    free, disk = priority.memory()[1], shutil.disk_usage(str(Path.home())).free / 2 ** 30
+    if free is not None and free < 4:
+        return f"only {free:.1f} GB of memory free, the picture models need 4"
+    if disk < 8:
+        return f"only {disk:.0f} GB free on the disk, the page file needs room for the picture models"
+    return None
+
+
 def _load():
     with _LOCK:
         if "m" not in _M:
+            why = _room()
+            if why:
+                print(f"PICTURE CHECK DID NOT RUN: {why}. Look at every sheet with your own eyes", file=sys.stderr, flush=True)
+                _M["m"] = None
+                return None
             try:
                 import torch  # noqa: F401
                 from transformers import AutoModel, AutoProcessor
@@ -78,6 +104,8 @@ def _load():
 def _clf(key, repo, sub=None):
     """a pretrained image classifier, loaded once; None when it cannot load"""
     with _LOCK:
+        if key not in _M and "m" in _M and _M["m"] is None:
+            _M[key] = None                           # no room or no torch: said once by _load
         if key not in _M:
             try:
                 from transformers import AutoImageProcessor, AutoModelForImageClassification

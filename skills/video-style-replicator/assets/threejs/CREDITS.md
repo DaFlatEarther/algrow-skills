@@ -1,2 +1,4 @@
 - `AnimationLibrary_Godot_Standard.gltf/.bin`: Universal Animation Library by Quaternius, CC0 1.0. No credit needed.
 - `three`, `esbuild` and `gsap` are installed by `scene3d.py new` from npm, under their own licences.
+- `explainer/`: written for this skill. The furnished desk comes from our own wireless charging film. With `--explainer`, `three-bvh-csg` (MIT, Garrett Johnson) and `three-mesh-bvh` (MIT, Garrett Johnson) are installed from npm.
+- `examples/padlock*.js`, `examples/explainer.js`: our own objects, modelled in code. No downloaded model, no picture.

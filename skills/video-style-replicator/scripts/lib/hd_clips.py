@@ -14,7 +14,7 @@ start), so the moment is at dur/2 in the clip. VIDEO_ID@4:12.3-4:15.6 is exactly
 source (local / youtube), width, height, check, offset, path (the file it was cut from).
 
 Where the picture comes from, in this order:
-  1. a file of that video on disk at 720p or more: those of `channel full`, the files given to `channel local` and `channel sweep FILE...` (read
+  1. a file of that video on disk at 720p or more: those in full/ (`channel start`), the files given to `channel local` and `channel sweep FILE...` (read
      from picks.json and sweep.json), and --from: a file, a folder (that folder only, not the ones inside it), or
      VIDEO_ID=FILE when the name does not hold the video id. A file whose length is not the video's is refused;
   2. a window that `channel fetch` already downloaded, when it holds the whole clip;
@@ -186,7 +186,7 @@ class Files:
                 self.named[m.group(1)] = p
             else:
                 self.extra += [p] if p.is_file() else sorted(f for f in p.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT)
-        self.extra += [f for f in sorted((out / "full").glob("*.mp4")) if not f.name.endswith(".part.mp4")]      # `channel full`
+        self.extra += [f for f in sorted((out / "full").glob("*.mp4")) if not f.name.endswith(".part.mp4")]      # the sharp copies of `channel start`
         self.extra = [f for f in self.extra if f.resolve().parent not in own]      # parts of videos, already known with their times
 
     def _path(self, p):

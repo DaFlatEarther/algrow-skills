@@ -13,8 +13,14 @@
     python analyze.py channel sweep --out DIR [--sweep-n 10] [--top 3] [--cover 1] [--height 360] [--plan-only]   # whole videos, low res
     python analyze.py channel sweep --out DIR FILE [FILE ...]                  # the same from files on disk (nothing copied)
     python analyze.py channel inventory --out DIR [--inv-minutes 10]           # lib/inventory.py: every moment, grouped -> LABELS.md
-    python analyze.py channel full --out DIR [VIDEO_ID ...]                    # the sweep's videos whole, at 1080p -> full/
     python analyze.py channel clip --out DIR VIDEO_ID@MM:SS [...] [--list FILE] [--from FILE_OR_DIR] [--dur 8]   # 720p+ clips, all in one call
+
+THE FIRST HOUR (a kit), instead of the chain above:
+    python analyze.py channel start URL --out reap [--subject "words"]        # the videos of the newest look, all asked for at once (lib/first_files.py)
+    python analyze.py channel start --out reap --wait                         # until every small copy is read -> candidates_*.jpg, effects.md
+    python analyze.py channel look FILE ... --out reap                        # the same from files on disk
+    python analyze.py channel moments reap/effects.md --out reap              # clips, stills and strips of every effect (lib/effect_moments.py)
+    python analyze.py channel missed reap/effects.md --out reap               # what looks made and is not in the list
 
 A style is what REPEATS across a channel's videos, so the skill studies several videos, not one:
   pick     lists the channel's uploads (one flat request, no page per video) and keeps the N that did best for their age:
@@ -59,9 +65,9 @@ A style is what REPEATS across a channel's videos, so the skill studies several 
            attribute. -> inventory/inventory.json, INDEX_*.jpg, groups/G*.jpg, categories/*.jpg, LABELS.md, CATEGORIES.md.
   clip     lib/hd_clips.py: 720p+ clips around any moments of the sweep (the inventory shows VIDEO_ID@MM:SS on every tile),
            for zoom / font / motion work. Give ALL the moments in one call (--list FILE: one a line, or JSON). Cut from files
-           on disk when they hold the video (full/, `local` and `sweep FILE` are known, --from adds a file or one folder),
-           else one lookup per video. Each clip starts exactly at the moment - dur/2 and is checked against the sweep;
-           ID@4:12-4:20 is exactly those seconds. -> hd/<id>_<second>.mp4 or hd/<id>_<from>-<to>.mp4, hd/clips.json.
+           on disk when they hold the video (`local` and `sweep FILE` are remembered, --from adds a file or one folder),
+           else one lookup per video. Each clip starts exactly at the moment - dur/2 and is checked against the sweep.
+           -> hd/<id>_<second>.mp4, hd/clips.json.
 
 Output folder: picks.json, windows/<id>_<k>.mp4, windows.json, subs/, meta/, analysis/, devices/, style/, sweep/, inventory/, hd/.
 Then read style/CHANNEL_STYLE.md and REPORT.md, view every montage and sheet, zoom on each device (analyze.py seq /
@@ -407,6 +413,8 @@ def whisper_subs(out, vid, lang=None, model="small"):
     ({"words": [{word, start, end}]} in the window's time). Needs the windows' audio (fetch --audio or local files)."""
     import speech_holes
     try:
+        import whisper_card
+        whisper_card.find()
         from faster_whisper import WhisperModel
     except ImportError:
         print("  faster-whisper not installed: no words (pip install faster-whisper)")
@@ -805,8 +813,6 @@ def sweep(a):
         print(f"STOPPED: {stopped}")
 
 
-
-
 def clip(a):
     """720-1080p clips around moments of the channel's videos (inventory items seen at low resolution), for fonts, colours
     and exact motion: hd/<id>_<t>.mp4, picture only, + hd/clips.json. Files on disk first, then YouTube (lib/hd_clips.py)."""
@@ -814,86 +820,6 @@ def clip(a):
     code = hd_clips.run(_out(a), a.files, a.dur, a.list, a.from_, a.proxies, a.jobs, a.force)
     if code:
         sys.exit(code)
-
-
-def full(a):
-    """the videos the sweep studies, whole and sharp (1080p): full/<id>.mp4. Fonts, textures and fine edges are read off
-    these, and `clip` cuts from them, so nothing is fetched moment by moment. Start it right after `pick`, in the
-    background. 1 to 3 GB: `run.py clean` deletes them when the pack is saved."""
-    import yt_fast
-    out = _out(a)
-    fdir = out / "full"
-    fdir.mkdir(exist_ok=True)
-    if a.files:
-        videos = [{"id": f.strip()} for f in a.files]
-    else:
-        pj = _j(out / "picks.json")
-        if not pj:
-            sys.exit("no picks.json: run `analyze.py channel pick URL --out DIR` first, or give VIDEO_IDs")
-        videos = sweep_videos(out, pj, a.sweep_n, a.top)
-    for part in fdir.glob("*.part.mp4"):
-        part.unlink()
-    todo = [(v["id"], fdir / f"{v['id']}.mp4") for v in videos if not (fdir / f"{v['id']}.mp4").exists()]
-    if _free_gb(out) < a.min_free_gb + 0.3 * len(todo):
-        sys.exit(f"not enough disk for {len(todo)} whole videos: {_free_gb(out):.1f} GB free")
-
-    def one(lane, vid, dest):
-        info = dict(yt_fast.lookup(vid, lane))
-        raw = dest.with_suffix(".part.mp4")
-        yt_fast.window(info, lane, 0.0, float(info.get("duration") or 0) or 36000.0, raw)
-        remux(raw, dest)
-        return dest.stat().st_size
-
-    _side_by_side(a, todo, one, lambda job, size: f"{job[1]}: {size / 1e6:.0f} MB", lambda job: job[0])
-    print(f"full: {len(list(fdir.glob('*.mp4')))} whole videos in {fdir}")
-
-
-def _side_by_side(a, todo, one, done, name):
-    """one(lane, *job) for every job, as many at once as the connection allows (yt_fast.AT_ONCE); done(job, result) says what
-    came. Three failures in a row stop the rest: the reason is shared then. Exits when any failed; finished files stay"""
-    import threading
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    import yt_fast
-    if not todo:
-        return
-    at_once = min(getattr(yt_fast, "AT_ONCE", 1), len(todo))
-    pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=at_once)
-    stop, failed, in_a_row, t0 = threading.Event(), [], 0, time.time()
-
-    def work(job):
-        if stop.is_set():
-            return None
-        lane = pool.take()
-        if lane is None:
-            raise yt_fast.Blocked("YouTube is resting on every connection: try again in about an hour")
-        try:
-            return one(lane, *job)
-        except yt_fast.Blocked as e:
-            lane.rest(str(e))
-            raise
-        finally:
-            pool.give(lane)
-
-    with ThreadPoolExecutor(at_once) as ex:
-        jobs = {ex.submit(work, job): job for job in todo}
-        for n, f in enumerate(as_completed(jobs), 1):
-            job = jobs[f]
-            try:
-                got = f.result()
-                if got is not None:
-                    in_a_row = 0
-                    print(f"  [{n}/{len(todo)}, {time.time() - t0:.0f} s] {done(job, got)}", flush=True)
-            except yt_fast.Blocked as e:
-                stop.set()
-                failed.append(f"{name(job)}: {str(e)[:160]}")
-            except Exception as e:  # noqa: BLE001  one that fails does not cost the others
-                failed.append(f"{name(job)}: {str(e)[:160]}")
-                print(f"  [{n}/{len(todo)}] FAILED {failed[-1]}", flush=True)
-                in_a_row += 1
-                if in_a_row >= 3:
-                    stop.set()
-    if failed:
-        sys.exit(f"{len(failed)} download(s) failed" + (", stopped there (finished ones are kept)" if stop.is_set() else "") + ":\n  " + "\n  ".join(failed))
 
 
 def inventory(a):
@@ -996,17 +922,41 @@ def style(a):
     channel_style.run(_out(a), a.every)
 
 
+def first_hour(a):
+    """from the link to a checked list: start, look, candidates, moments, missed"""
+    sys.stdout.reconfigure(encoding="utf-8")
+    import priority
+    priority.apply()
+    files = ([a.url] if a.url else []) + a.files
+    if a.step == "start":
+        import first_files
+        return first_files.start(a)
+    if a.step == "look":
+        import first_files
+        return first_files.on_disk(a.out, files)
+    if a.step == "candidates":
+        import first_look
+        pages, gs, n = first_look.candidates(a.out)
+        first_look.rules(a.out)
+        return print(f"{len(gs)} candidates out of {n} stretches: " + ", ".join(map(str, pages)))
+    import effect_moments
+    lst = files[0] if files else str(Path(a.out) / "effects.md")
+    if a.step == "missed":
+        effect_moments.missed(lst, a.out)
+    elif effect_moments.moments(lst, a.out, set(a.only), a.force)[1]:
+        sys.exit(1)
+
+
 def main():
-    # a video ID can start with a dash (-AbCdEfGhIj): with a space before it argparse does not take it for an option
-    sys.argv[1:] = [f" {x}" if re.match(r"-[A-Za-z0-9_-]{10}@\d|-[A-Za-z0-9_][A-Za-z0-9_-]{9}$", x) else x for x in sys.argv[1:]]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["all", "pick", "plan", "fetch", "local", "analyze", "devices", "style", "words",
-                                     "sweep", "inventory", "clip", "full"])
+                                     "sweep", "inventory", "clip", "start", "look", "candidates", "moments", "missed"])
     ap.add_argument("url", nargs="?", help="the channel link (pick / all)")
     ap.add_argument("files", nargs="*", help="video files (local)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--n", type=int, default=6, help="videos to study (3-10; 6 is a good default)")
     ap.add_argument("--kind", choices=["long", "short"], default="long")
+    ap.add_argument("--more", type=int, default=0, metavar="N", help="start: N videos of the channel nobody has looked at yet, added to those of --out")
     ap.add_argument("--seed", help="a video of the channel to always include (the one the user pointed at)")
     ap.add_argument("--limit", type=int, default=120, help="latest videos listed")
     ap.add_argument("--proxies", help="file with one proxy per line (optional)")
@@ -1034,12 +984,20 @@ def main():
     ap.add_argument("--jobs", type=int, default=0, help="clip: cuts at once (default: half the CPU threads, 6 at most)")
     ap.add_argument("--inv-fps", type=float, default=10.0, help="inventory: frames a second read (default 10)")
     ap.add_argument("--inv-minutes", type=float, help="inventory: minutes read of a video over 20 min, in windows from start to end (default 10; 0 = all)")
+    ap.add_argument("--subject", default="", help="start: words of the new film's subject: videos about it come first")
+    ap.add_argument("--wait", action="store_true", help="start: stay until the small copies are read and the candidates are drawn")
+    ap.add_argument("--minutes", type=float, default=9, help="start: give the hands back after this time at the latest (the downloads go on)")
+    ap.add_argument("--only", nargs="+", default=[], help="moments: only these effects")
     ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there; "
                     "devices: run the picture model even without a graphics card")
+    # a video ID can start with a dash (-AbCdEfGhIj@4:12): with a space before it argparse does not take it for an option
+    sys.argv[1:] = [f" {x}" if re.match(r"-[A-Za-z0-9_-]{10}@\d", x) else x for x in sys.argv[1:]]
     a = ap.parse_intermixed_args()        # files after an option too, on every Python version
-    if a.step in ("local", "sweep", "clip", "full"):
+    if a.step in ("start", "look", "candidates", "moments", "missed"):
+        return first_hour(a)
+    if a.step in ("local", "sweep", "clip"):
         a.files = ([a.url] if a.url else []) + a.files
-        if not a.files and a.step not in ("sweep", "full") and not a.list:
+        if not a.files and a.step != "sweep" and not a.list:
             sys.exit("give the video files" if a.step == "local" else "give VIDEO_ID@MM:SS, or --list FILE")
     sys.stdout.reconfigure(encoding="utf-8")
     import priority                       # heavy work: keep the computer usable (children follow the level)
@@ -1068,8 +1026,6 @@ def main():
         sweep(a)
     if a.step == "clip":
         clip(a)
-    if a.step == "full":
-        full(a)
     if a.step == "inventory":
         inventory(a)
 

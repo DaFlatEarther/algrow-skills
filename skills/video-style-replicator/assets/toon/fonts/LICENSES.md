@@ -1,0 +1,1 @@
+Four free fonts for drawn films, all under the SIL Open Font License 1.1 (http://scripts.sil.org/OFL): Caveat Brush (Google), Londrina Solid (The Londrina Solid Authors), MedievalSharp (wmk69), Patrick Hand SC (The Patrick Hand Authors). They may be used in any video and passed on with the skill.

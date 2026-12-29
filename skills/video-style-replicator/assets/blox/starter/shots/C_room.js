@@ -1,0 +1,4 @@
+// DELETE, NOT YOUR STYLE. The light comes from ONE side (the window), the body sits on a real seat, the hand goes to a real cup
+SHOTS.push({ id: 's03', set: 'room', time: 'day', cam: CAM.push('wide', { to: .93 }), draw(S, t) { const k = S.ease(t, .8, .6); drink(S, t, { state: { headTurn: [mixN(0, -42, k), mixN(12, 2, k), 0] } }); } });
+SHOTS.push({ id: 's04', set: 'room', time: 'day', cam: CAM.push('table', { to: .94 }), draw(S, t) { drink(S, t, { reach: .35, lift: 1.25, state: { headTurn: [0, mixN(20, 0, S.ease(t, 1.2, .6)), 0] } }); } });
+SHOTS.push({ id: 's05', set: 'room', time: 'day', cam: CAM.push('face', { to: .93 }), draw(S, t) { const k = S.ease(t, 1.5, .5); drink(S, t, { reach: -2, lift: -.25, down: 1.2, state: { headTurn: [mixN(0, -14, k), 0, 0] }, face: { mood: 'calm', to: 'happy', k, blink: t > 1.35 && t < 1.5 ? 1 : 0 } }); } });

@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>toon</title><style>__FONTS__
+html,body{margin:0;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:auto}</style></head><body><canvas id="c" width="1920" height="1080"></canvas>
+<script>window.TOON={look:__LOOK__};window.ERR=[];addEventListener('error',e=>ERR.push(e.message+' '+(e.filename||'').split('/').pop()+':'+e.lineno));</script>
+__SCRIPTS__
+<script>
+const cv=document.getElementById('c');
+window.ready=(async()=>{await Promise.all([...document.fonts].map(f=>f.load()));if(!window.draw)ERR.push('no window.draw: film.js must call TOON.film({...})');return ERR})();
+// frames f0..f1 at fps -> posted in order to the maker of the film; the encoder works while the next picture is drawn
+window.film=async(f0,f1,fps,url,q)=>{let busy=[],t0=performance.now();for(let f=f0;f<f1;f++){draw(f/fps);const b=new Promise(r=>cv.toBlob(r,'image/jpeg',q)).then(b=>fetch(url+'&f='+f,{method:'POST',body:b}));busy.push(b);if(busy.length>2)await busy.shift();}await Promise.all(busy);return (performance.now()-t0)/(f1-f0)};
+window.pic=async(t,w,q)=>{const a=performance.now();draw(t);cv.getContext('2d').getImageData(0,0,1,1);const ms=performance.now()-a;let c=cv;if(w&&w<1920){c=new OffscreenCanvas(w,Math.round(w*cv.height/cv.width));const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cv,0,0,c.width,c.height)}const b=c.convertToBlob?await c.convertToBlob({type:'image/jpeg',quality:q||.93}):await new Promise(r=>c.toBlob(r,'image/png'));return [ms,await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(b)})]};
+if(new URLSearchParams(location.search).has('play')){let s=performance.now(),d=TOON.duration||10;ready.then(()=>{(function go(){draw(((performance.now()-s)/1000)%d);requestAnimationFrame(go)})()})}
+</script></body></html>

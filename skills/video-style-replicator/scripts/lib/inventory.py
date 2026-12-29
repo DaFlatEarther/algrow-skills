@@ -593,7 +593,8 @@ def sound_check(items, units):
     pct = lambda t: f"{round(100 * t['on'])} % ({round(100 * t['by_chance'])} % at random moments)"
     res["verdict"] = (f"too few hits to tell ({n})" if res["effects"] is None else
                       f"effects on its graphics: {pct(res['graphics'])} of {n} hits are on a graphic, {pct(res['cuts'])} on a cut" if res["effects"] else
-                      f"no effects on its graphics: {pct(res['graphics'])} of {n} hits are on a graphic, {pct(res['cuts'])} on a cut: they are notes of the music")
+                      f"no effects on its graphics: {pct(res['graphics'])} of {n} hits are on a graphic, {pct(res['cuts'])} on a cut: they are notes of the music, or they belong to what people and things do inside the picture "
+                      "(a cartoon, a game, a filmed scene): listen to half a minute before you write down that there are none")
     return res
 
 
