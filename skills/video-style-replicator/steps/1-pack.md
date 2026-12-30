@@ -95,7 +95,7 @@ It writes a part for each effect, `BUILDER.md` (the builders' one page) and, in 
 
 Before anybody builds, the lead alone does this:
 
-1. **Fonts, colours, marker, ground, camera** into `kit.json`, font files into `style/pack/assets/`. Compare a font on lines that hold M, I, i, l, t, 0 and 1: `analyze.py text font CLIP --at S --box x,y,w,h --text "EXACT WORDS"` (`reap/fonts.jpg` shows
+1. **Fonts, colours, marker, ground, camera** into `kit.json`, font files into `style/pack/assets/`. Compare a font on lines that hold M, I, i, l, t, 0 and 1: `analyze.py text font CLIP --at S --box x,y,w,h --text "EXACT WORDS" --out look/font` (`reap/fonts.jpg` shows
    where to look; the box must hold whole words, not half-typed ones). One wrong font spoils forty effects.
    A dark ground with a surface: `kit.json` `dusk.picture` names one of the real surfaces of the ready material (`ground_dust`, `ground_wall`, `ground_cloth`, `ground_paper`).
 2. **The shelf function beside each effect**, from the table in `assets/pack_starter/shelf/README.md`, into the hand-out. Effects without one go to the strongest builders, first.
