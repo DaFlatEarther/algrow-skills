@@ -18,6 +18,8 @@ count. Nothing is trusted from memory or from a summary: delete a file and its s
     python run.py more [--dir KIT_OR_FILM]              # a finished kit: what it holds, what waits, what films added. Then, when the user wants more of the channel:
                  --effects 10|all|D41 D45|F2:d07        # opens it for the next effects only; the finished ones are not filmed or reviewed again
                  --no "their words" | --undo            # the user does not want more (nobody asks again) | give up an update: the kit as it was before
+    python run.py idea [--dir KIT_OR_FILM] "the user's words" [--like D07 D31] [--picture FILE] | --from LINK [--take X03 X07]     # an effect the channel never made, in the look of
+                 --show D46 a.jpg b.jpg | --said D46 "their words" [--yes] | --drop D46 "why"     # the kit (lib/own_effects.py, references/new-effects.md). Alone: what is open
     python run.py music [--dir KIT_OR_FILM] [yes|no|FILES --said "their words"] [--this-film]     # does the user want music? For every film with the kit, or this one
                                                         # alone; can be changed at any time. Without an answer it shows the one that holds
 
@@ -52,6 +54,7 @@ What the agent writes by hand (the script checks it, so it cannot be skipped):
   review/BYEYE.md       the by-eye pass: every cut sheet and reference pair named, then `## Findings`; a finding marked OPEN blocks
 """
 import argparse
+import builtins
 import datetime as dt
 import hashlib
 import json
@@ -69,10 +72,12 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "lib"))
 import awake
 import clock
+import computer
 import drawn_mode
 import engines
 import film_fidelity
 import more_effects
+import own_effects
 import music_answer
 import pack_gates
 import pack_parts
@@ -80,6 +85,7 @@ import recorded_audio
 import pack_review
 import pack_verdicts
 import inventory_labels as IL  # noqa: E402
+from computer import GET_HF, hyperframes_here
 try:
     import priority
     priority.apply()
@@ -87,7 +93,24 @@ except Exception:
     pass
 
 PY = sys.executable
-S = "python $S"   # $S = this scripts folder (printed by status)
+S = 'python "$S"'   # $S = this scripts folder (printed by status), between quotes: its path can hold a space
+_ROOTS = []         # the job folder this run speaks about
+
+
+def plain(t):
+    """commands are copied into a shell: the job's folder with / (Git Bash eats \\), and between quotes when it holds a space"""
+    for d in _ROOTS:
+        p = Path(d).as_posix()
+        t = re.sub(re.escape(p) + r"[^\s\"',;:)\]]*", lambda m: m[0].replace("\\", "/"), t.replace(d, p))
+        if " " in p:
+            t = re.sub(r"(?<![\"'\w/])" + re.escape(p) + r"[^\s\"',;:)\]]*", lambda m: f'"{m[0]}"', t)
+    return t
+
+
+def print(*a, **k):                                                # noqa: A001
+    builtins.print(*(plain(x) if isinstance(x, str) else x for x in a), **k)
+
+
 DEFAULT_PATHS = {"reap": "reap", "style": "style", "build": "build", "project": "project", "audit": "project/audit",
                  "out": "out", "final": "out/final.mp4", "qa": "out/qa_gate/qa_gate.json", "review": "review"}
 PLACEHOLDER = ("rebuild THAT look here", ">Main text<")
@@ -101,6 +124,7 @@ def load(d):
         sys.exit(f"no {p}: start the job first -> python run.py start --dir {d} --job pack|film --ref ...")
     st = json.loads(p.read_text(encoding="utf-8"))
     st["dir"] = str(Path(d).resolve())      # the folder given now, never a stale or relative one from start
+    _ROOTS[:] = [st["dir"]]
     return st
 
 
@@ -385,18 +409,6 @@ def c_finish_eyes(st):
 # ----------------------------------------------------------------------------------------------------------- checks
 # every check returns (missing: list[str], todo: list[str]) - missing empty = DONE
 
-GET_HF = "npx -y hyperframes@0.8.162 --version"
-
-
-def hyperframes_here():
-    """is the package there, with the puppeteer-core the page checks use? (npx alone says nothing: its store can be emptied). The places shot_probe.mjs looks at"""
-    roots = [Path(os.environ["LOCALAPPDATA"]) / "npm-cache/_npx"] if os.environ.get("LOCALAPPDATA") else []
-    if any(next(r.glob("*/node_modules/puppeteer-core/package.json"), None) for r in [*roots, Path.home() / ".npm/_npx"]):
-        return True
-    exe = shutil.which("hyperframes")                     # npm i -g: beside the program on Windows, in lib elsewhere
-    return bool(exe) and any((d / "node_modules/hyperframes").is_dir() for d in (Path(exe).parent, Path(exe).resolve().parents[1], Path(exe).parent.parent / "lib"))
-
-
 def c_setup(st):
     miss = [f"{t} not on PATH" for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
     for mod in ("cv2", "numpy"):
@@ -408,7 +420,7 @@ def c_setup(st):
         miss.append("npx (Node.js) missing: the style pack is a HyperFrames project and must be checked and rendered")
     elif st["job"] == "pack" and not hyperframes_here():
         miss.append(f"HyperFrames itself is not on this computer (npx is, its store is empty): the page checks would not run. Once, a minute: {GET_HF}")
-    return miss, [f"{S}/doctor.py", f"pip install -r {SCRIPTS}/requirements.txt"]
+    return miss, [f"{S}/doctor.py", f"{computer.python()} -m pip install -r \"$S\"/requirements.txt"]
 
 
 def c_reference(st):
@@ -1003,7 +1015,12 @@ def c_done_gate(st):
 def c_ref(st):
     reap, d = P(st, "reap"), Path(st["dir"])
     if any(p.suffix.lower() in (".mp4", ".mkv", ".webm") for r in (reap, d / "ref") if r.is_dir() for q in ("*", "*/*") for p in r.glob(q)):
-        return [], []
+        s = jload(reap / "start.json") or {}
+        lack = sorted({x.split()[0] for x in s.get("missing") or []})
+        if not lack or s.get("enough"):
+            return [], []
+        return [f"{len(lack)} of the {len(s.get('videos') or lack)} chosen videos are missing ({', '.join(lack)}): {s['missing'][0].split(': ', 1)[-1]}"], \
+            [f"{S}/analyze.py channel start --out {reap} --wait", f"(only when the user says that the others are enough) {S}/analyze.py channel start --out {reap} --enough"]
     return [f"no video of the channel in {reap} or {d / 'ref'}"], [f'{S}/analyze.py channel start "{st.get("ref")}" --out {reap}', f"(files on disk) {S}/analyze.py channel local FILE... --out {reap}"]
 
 
@@ -1011,7 +1028,7 @@ def k_list(st):
     seen, get = c_ref(st)
     if updating(st):                                             # a finished kit that grows: only the new effects need their moments
         k, left = kit_of(st), more_effects.still_to_find(st, kit_of(st).effects)
-        gone = [i for i in k.need if i not in k.done and not k.page[i].is_file() and not more_effects.have_clip(k.style, k.reap, k.effects[i])]
+        gone = [i for i in k.need if i not in k.done and not k.page[i].is_file() and not more_effects.have_clip(k.style, k.reap, k.effects[i]) and not own_effects.is_own(k.effects[i])]
         return ([f"{left} more effects are asked for and not in the list yet"] if left else []) + ([f"{', '.join(gone)}: no clip of its moment in {k.reap / 'hd'}"] if gone else []) + pack_gates.c_list(k), \
             more_effects.steps(st, k.style, k.reap, S)
     if drawn(st):
@@ -1799,7 +1816,7 @@ def how(t):
 
 def show(st, res, verbose_key=None, everything=False):
     print(f"job: {st['job']}  dir: {st['dir']}  ref: {st.get('ref')}")
-    print(f"S={SCRIPTS.as_posix()}")
+    print(f"S={computer.quoted(SCRIPTS)}")
     if mode := drawn_mode.line(P(st, "style"), P(st, "reap")):
         print(mode)
     mark = {"DONE": "[x]", "DONE*": "[x]", "OPEN": "[ ]", "WAIT": "[.]", "WAIVED": "[~]"}
@@ -1886,6 +1903,7 @@ def cmd_start(a):
         if a.job == "film" and not st.get("passed"):
             st["idle"] = True                                # made together with the pack: its own clock starts with the first work in it
     st.update({"dir": str(d.resolve()), "job": a.job or st.get("job") or "film"})
+    _ROOTS[:] = [st["dir"]]
     st.setdefault("paths", dict(DEFAULT_PATHS))
     if st["job"] == "pack" and new:
         st.setdefault("effects", "40")
@@ -1958,7 +1976,7 @@ def cmd_status(a):
 def ask_music(st):
     """before the first film with a kit, until the user has answered: the block that tells the agent to ask. Afterwards the answer in one line"""
     if st["job"] == "film" and not st.get("finished"):
-        print("\n" + (music_answer.question(P(st, "style"), st, f"python {SCRIPTS.as_posix()}/run.py") or music_answer.line(P(st, "style"), st)))
+        print("\n" + (music_answer.question(P(st, "style"), st, computer.script("run.py")) or music_answer.line(P(st, "style"), st)))
 
 
 def set_music(style, ask, words, film=None):
@@ -2001,7 +2019,7 @@ def ask_for_more(st, res):
     if st["job"] != "film" or not st.get("finished") or any(r[2] in NOT_DONE for r in res):
         return
     try:
-        q = more_effects.question(P(st, "style"), P(st, "style").parent / "reap", f"python {SCRIPTS.as_posix()}/run.py")
+        q = more_effects.question(P(st, "style"), P(st, "style").parent / "reap", computer.script("run.py"))
     except Exception as e:                                       # noqa: BLE001
         q = f"the kit could not be read for its films: {type(e).__name__}: {e}"
     if q:
@@ -2072,8 +2090,9 @@ def cmd_mode(a):
             drawn_mode.starter(P(st, "style"), P(st, "reap"))
     elif engine:
         sys.exit(f"run.py mode drawn --engine {engine} --said \"what the user said\"")
-    print(drawn_mode.line(P(st, "style"), P(st, "reap")) or "Mode: normal (neither the first pictures nor DNA.md say that they are made in code). Are they all the same? The user's word is enough: `run.py mode drawn --engine NAME --said \"...\"`. "
-          f"The tools:\n{engines.table()}")
+    print(drawn_mode.line(P(st, "style"), P(st, "reap")) or "Mode: normal (neither the first pictures nor DNA.md say that they are made in code). Are they all the same? The user's word is enough: `run.py mode drawn --engine NAME --said \"...\"`.")
+    if not a.mode:
+        print(f"The tools:\n{engines.table()}")
 
 
 def cmd_confirm(a):
@@ -2106,6 +2125,11 @@ def cmd_review(a):
     only = [i for x in a.only or [] for i in x.replace(",", " ").split()] or [i for i in pack_gates.fresh(k) if k.done]
     if k.done and not only:
         sys.exit("nothing to review: none of the new effects has its page yet")
+    mine = review_own(k, only)
+    only = [i for i in only if i.upper() not in {x.upper() for x in k.effects if own_effects.is_own(k.effects[x])}]
+    if mine and not only and k.done:
+        save(a.dir, st)
+        return
     got = pack_verdicts.new_rounds(P(st, "style"), P(st, "reap"), pack_gates.to_review(k), only)
     save(a.dir, st)
     if isinstance(got, str):
@@ -2117,6 +2141,35 @@ def cmd_review(a):
     for folder, n in got:
         print(f"  Read {folder.resolve() / 'ANSWERS.md'} and do what it says.      ({n} sheets)")
     print("Tell it nothing about the devices or what you think of them. Then run.py check review.")
+
+
+def review_own(k, only):
+    """the sheets of the effects the channel never made: do they belong to this kit, do they do what was asked. -> were there any"""
+    low = {i.upper() for i in only}
+    ids = [i for i in pack_gates.fresh(k) if own_effects.is_own(k.effects[i]) and (not low or i.upper() in low)]
+    if not ids:
+        return False
+    blind = [i for i in ids if not own_effects.print_of(k.style, i)]
+    v, open_ = own_effects.verdicts(k.style)
+    asked = {i: f for f, _ in open_ for i, pr in ((jload(f / "key.json") or {}).get("prints") or {}).items() if pr == own_effects.print_of(k.style, i)}
+    todo = [i for i in ids if i not in blind and i not in asked and (i not in v or v[i][2] != own_effects.print_of(k.style, i))]
+    for i in blind:
+        print(f"  left out: {i} is not filmed as it is now")
+    for f in dict.fromkeys(asked.values()):
+        print(f"{', '.join(i for i in asked if asked[i] == f)}: the sheets are there, nobody has answered yet. One reviewer who built nothing here gets only this sentence:")
+        print(f"  Read {f.resolve() / 'ANSWERS.md'} and do what it says, then {f.name}/SECOND.md.")
+    if not todo:
+        if not asked:
+            print("the user's own effects: nothing new to look at")
+        return True
+    got = own_effects.new_round(k.style, k.effects, todo)
+    if isinstance(got, str):
+        sys.exit(got)
+    f, n = got
+    print("One reviewer who built nothing here. It gets only this sentence:")
+    print(f"  Read {f.resolve() / 'ANSWERS.md'} and do what it says, then {f.name}/SECOND.md.      ({n} sheets, {len(todo)} effects)")
+    print("Tell it nothing about the effects or what you think of them. Then run.py check review.")
+    return True
 
 
 def papers(st):
@@ -2214,10 +2267,104 @@ def cmd_more(a):
         print(f"  {i} {more_effects.plain(k.effects[i])}: {more_effects.cut(k.effects[i].get('what'))}")
     if said:
         print(f"  (the answer is not kept: {said})")
-    print(f"S={SCRIPTS.as_posix()}\nNEXT, from {Path(st['dir']).as_posix()}")
+    print(f"S={computer.quoted(SCRIPTS)}\nNEXT, from {Path(st['dir']).as_posix()}")
     for x in more_effects.steps(st, style, reap, S):
         print(f"  {how(x)}")
     print(f"Then as for every kit: run.py review (new effects only), pack reel, run.py finish --dir {Path(st['dir']).as_posix()}. It went wrong: run.py more --undo")
+
+
+def cmd_idea(a):
+    """an effect the channel never made: from the user's words, from another channel, from a picture (lib/own_effects.py)"""
+    d, st = kit_job(a.dir)
+    style, reap = P(st, "style"), P(st, "reap")
+    kit = d.resolve().as_posix()
+    kit = f'"{kit}"' if " " in kit else kit
+    me = f"{computer.script('run.py')} idea --dir {kit}"
+    acts = a.show or a.said or a.drop
+    for k in ("like", "take"):                                   # words that stand behind the ids belong to the idea
+        ids = [x for q in getattr(a, k) or [] for x in ([q] if " " in q.strip() else re.split(r"[ ,]+", q)) if x]
+        if ids:
+            setattr(a, k, [x for x in ids if re.fullmatch(r"[A-Za-z]\d+", x)])
+            a.words = [*a.words, *(x for x in ids if not re.fullmatch(r"[A-Za-z]\d+", x))]
+    if acts:
+        if not updating(st):
+            sys.exit("no new effect is open in this kit. Open one: run.py idea --dir KIT \"what it should show\"")
+        ids, wrong = own_effects.ids_of(st, style, [acts[0]] if len(acts) else [])
+        if wrong or not ids:
+            sys.exit(wrong or "no new effect is open")
+        if a.show:
+            if len(ids) > 1:
+                sys.exit("--show takes one effect at a time")
+            got = own_effects.show(style, ids[0], a.show[1:], getattr(a, "raw", False))
+            if isinstance(got, str):
+                sys.exit(got)
+            print("SHOW THE USER NOW, with one question in their own language: " + ("which one, and what should change?" if len(got) > 1 else "is it what you meant, and what should change?"))
+            for n, f in got:
+                print(f"  {n}: {f}")
+            print(f"Their answer, in their own words: {me} --said {ids[0]} \"...\"" + ("" if own_effects.idea(style, ids[0])["shown"][-1]["moving"] else "      (`--yes` comes with the moving clip)"))
+        elif a.said:
+            for i in ids:
+                note = own_effects.said(style, i, " ".join(a.said[1:]), a.yes)
+                print(note or f"{i}: noted")
+            print("\n".join(own_effects.lines(st, style, S)))
+        else:
+            for i in ids:
+                own_effects.drop(st, style, i, " ".join(a.drop[1:]))
+                print(f"{i} is out. What was made for it lies in {(style / 'own' / i / 'dropped').as_posix()}")
+            if not st["more"]["ids"] and not st["more"].get("find"):
+                more_effects.undo(st, style)
+                print("Nothing else was open: the kit is finished, as it was before")
+            save(d, st)
+        return
+    if a.link:
+        O = own_effects.other(style, a.link)
+        todo = own_effects.other_steps(style, a.link, S)
+        if todo:
+            print(f"Another channel for this kit: its videos lie in {O.as_posix()}, beside the kit and never in it. Only the ideas come over, the look stays this kit's.")
+            print(f"S={computer.quoted(SCRIPTS)}\nNEXT, from {kit}")
+            for x in todo:
+                print(f"  {how(x)}")
+            return
+        if not a.take:
+            print(f"LET THE USER CHOOSE, in their own language: which of these should this kit get? Send them this one picture, it has all of them with their numbers:\n  {own_effects.choose_sheet(style, a.link).as_posix()}")
+            for i, name, what, taken in own_effects.choices(style, a.link):
+                print(f"  {i} {name}: {more_effects.cut(what)}" + (f"      (in the kit as {taken})" if taken else ""))
+            print(f"Each one as it moves: {(O / 'strips').as_posix()}/<ID>.jpg. Say which three to five you would take, those this kit has nothing like, and why.")
+            print(f"Then: {me} --from \"{a.link}\" --take X01 X04      (--like D07 D31: the effects of this kit they are made from; without it the nearest by their words)")
+            return
+        new, why = own_effects.take(st, style, reap, a.link, [x for q in a.take for x in re.split(r"[ ,]+", q) if x], a.like or (), " ".join(a.words))
+        if why:
+            sys.exit(why)
+    else:
+        words = " ".join(a.words).strip()
+        if not words:
+            got = own_effects.lines(st, style, S) if updating(st) else []
+            print("\n".join(["Effects of the user's own that are open:", *got]) if got else "No effect of the user's own is open. Three ways in:\n"
+                  f"  their words         {me} \"what it should show, and what happens\"\n  another channel     {me} --from LINK\n  a picture or clip   {me} \"what they mean by it\" --picture FILE")
+            return
+        if not a.like:
+            eff, built, _, _ = more_effects.stock(style, reap)
+            print(f"\"{words}\"\nWhich two or three effects of this kit is it made from? Look at {own_effects.sheet_of_kit(style)}: the first gives ground, light and type, the second how a thing is shown, the third how it moves.")
+            print("Nearest by their words (a proposal, your eyes choose):")
+            for i in own_effects.near({k: v for k, v in eff.items() if k in built}, words):
+                print(f"  {i} {more_effects.plain(eff[i])}: {more_effects.cut(eff[i].get('what'))}")
+            print(f"Then the same line with them: {me} \"{words}\" --like D07 D31")
+            return
+        i, why = own_effects.from_words(st, style, reap, words, a.like, a.picture or ())
+        if why:
+            sys.exit(why)
+        new = [i]
+    save(d, st)
+    more_effects.answer(style, "own", " ".join(a.words) or f"{a.link}: {' '.join(a.take)}")
+    _KIT.clear()
+    papers(st)
+    save(d, st)
+    print(f"Open in the kit: {', '.join(new)}. Everything finished stays as it is (a copy lies in style/{st['more']['kept']}).")
+    for i in new:
+        print(f"  {i}: made from {', '.join(own_effects.idea(style, i)['like'])}; read {(style / 'own' / i / 'BRIEF.md').as_posix()}")
+    print(f"S={computer.quoted(SCRIPTS)}\nWHERE THEY STAND, from {kit}")
+    print("\n".join(how(x) for x in own_effects.lines(st, style, S)))
+    print(f"Then as for every kit: run.py review (one who built nothing), pack reel, run.py finish --dir {kit}. The user gives up on one: --drop {new[0]}; all of it: run.py more --undo")
 
 
 def facts(st):
@@ -2315,6 +2462,18 @@ def main():
     g.add_argument("--effects", nargs="+", metavar="N|all|ID", help="how many more, all that wait, or these ids (F2:d07 = made in film 2 for its shot d07)")
     g.add_argument("--no", nargs="?", const="no", metavar="WORDS", help="the user does not want more: kept, so that nobody asks again")
     g.add_argument("--undo", action="store_true", help="an update that failed: the kit as it was before")
+    e = sub.add_parser("idea", help="an effect the channel never made: from the user's words, from another channel, from a picture. In the look of the kit")
+    e.add_argument("words", nargs="*", help="what it should show and what happens, in the user's words. Nothing: what is open")
+    e.add_argument("--dir", default=".", help="the kit's folder, or a film made with it")
+    e.add_argument("--like", nargs="+", metavar="ID", help="the two or three effects of this kit it is made from, the main one first")
+    e.add_argument("--picture", nargs="+", metavar="FILE", help="pictures or clips the user gave to show what they mean")
+    e.add_argument("--from", dest="link", metavar="LINK", help="another channel or video (or a folder `channel start` made): its effects, in the look of this kit")
+    e.add_argument("--take", nargs="+", metavar="X01", help="with --from: the ones the user chose")
+    e.add_argument("--show", nargs="+", metavar=("ID", "FILE"), help="drafts or the clip the user is about to see")
+    e.add_argument("--raw", action="store_true", help="with --show: stills straight out of a page, lay the kit's finish on them")
+    e.add_argument("--said", nargs="+", metavar=("ID|all", "WORDS"), help="what they answered, in their words")
+    e.add_argument("--yes", action="store_true", help="with --said: it is what they meant, nothing to change")
+    e.add_argument("--drop", nargs="+", metavar=("ID", "WHY"), help="they do not want it after all")
     u = sub.add_parser("music", help="does the user want music in the video")
     u.add_argument("answer", nargs="*", metavar="yes|no|FILE", help="yes, no, or the user's own tracks (files, or their folder). Nothing: show the answer that holds")
     u.add_argument("--dir", default=".", help="the film's folder, or the kit's")
@@ -2343,7 +2502,7 @@ def main():
     w.add_argument("--dir", default=".")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    {"start": cmd_start, "status": cmd_status, "check": cmd_check, "finish": cmd_finish, "wait": cmd_wait, "review": cmd_review, "more": cmd_more, "music": cmd_music, "mode": cmd_mode,
+    {"start": cmd_start, "status": cmd_status, "check": cmd_check, "finish": cmd_finish, "wait": cmd_wait, "review": cmd_review, "more": cmd_more, "idea": cmd_idea, "music": cmd_music, "mode": cmd_mode,
      "confirm": cmd_confirm, "waive": cmd_waive}[a.cmd](a)
 
 

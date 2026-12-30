@@ -1,7 +1,7 @@
 # Camera moves: measure, rebuild, verify
 
 Open this when you measure the reference's camera, write a move by numbers, or zoom into a document or a screenshot.
-`S=<skill_dir>/scripts`, paths are relative to the job folder.
+`S="<skill_dir>/scripts"`, paths are relative to the job folder.
 
 On the shot book route, moves are a few lines inside `draw(t)`; take the numbers and the zoom recipe from this page.
 `assets/camera-rig.js` plays full records on route B and in hand-made compositions.
@@ -9,9 +9,9 @@ On the shot book route, moves are a few lines inside `draw(t)`; take the numbers
 ## 1. Measure
 
 ```bash
-python $S/analyze.py camera REF.mp4 --out analysis/camera/<win> \
+python "$S"/analyze.py camera REF.mp4 --out analysis/camera/<win> \
        --analysis analysis/<win>/analysis.json --words analysis/voice/words.json
-python $S/analyze.py camera summary analysis/camera/*/camera_moves.json \
+python "$S"/analyze.py camera summary analysis/camera/*/camera_moves.json \
        --out analysis/camera_style.json --md analysis/CAMERA.md
 ```
 
@@ -61,7 +61,7 @@ Open `timeline.png`, then `strips/*.jpg`. Each strip shows the frames of one eve
 Each shot in `plan.json` gets a `move` field with the full record (`main`, `overlays`, `events`), in the same units. When a new shot has no direct counterpart in the reference, draw it from the measured distribution:
 
 ```bash
-python $S/analyze.py camera plan build/plan.json --style analysis/camera_style.json \
+python "$S"/analyze.py camera plan build/plan.json --style analysis/camera_style.json \
        --out build/plan_moves.json --seed 7
 ```
 
@@ -112,12 +112,16 @@ The lens is at `z + 1600 / s`: take `z1` so that it ends well behind `oz`. What 
 
 ## 5. Verify
 
+First the quick look, on every test clip and on the film: `python "$S"/lib/camera_pace.py REF.mp4 --ours DRAFT.mp4 --out review/camera`, a minute and a half for three minutes of film, up to five while other jobs fill the computer.
+It compares speed in the middle of a shot, speed on its first and last picture, size change, near things against far ones and the share of shots that hardly move, and says what to type where ours is off.
+Copying the KIND of a move is not enough: the same push at a third of the speed looks dead. The commands below then say which move is wrong.
+
 ```bash
-python $S/analyze.py camera DRAFT.mp4 --out analysis/draft_camera --words ... \
+python "$S"/analyze.py camera DRAFT.mp4 --out analysis/draft_camera --words ... \
        --sources build/index.html      # our build: score only the camera WE add
-python $S/analyze.py camera compare analysis/camera_style.json analysis/draft_camera/camera_moves.json
-python $S/compare.py REF/merged.json DRAFT/analysis.json --camera analysis/camera_style.json analysis/draft_camera/camera_moves.json
-python $S/compare.py diff REF.mp4 --ref-from 0 --ref-to 47 DRAFT.mp4 --mode style --camera --out DIR
+python "$S"/analyze.py camera compare analysis/camera_style.json analysis/draft_camera/camera_moves.json
+python "$S"/compare.py REF/merged.json DRAFT/analysis.json --camera analysis/camera_style.json analysis/draft_camera/camera_moves.json
+python "$S"/compare.py diff REF.mp4 --ref-from 0 --ref-to 47 DRAFT.mp4 --mode style --camera --out DIR
 ```
 
 `--sources` takes the HyperFrames `index.html` (every `<video>` with `data-start`, `data-duration`, `data-media-start`) or a JSON list `[{start, dur, src, media_start}]`. For each shot on a placed clip, the camera is measured as the clip's placement in the render: the source frame is fitted onto the render frame, frame by frame. The clip's own motion (a stock pan, a walk, a 3D render's dolly) is in both, so it drops out, and text over the render does not pull the fit. The clip's own motion is still reported per shot in `source_motion`. On a reference there is no source to subtract: a whole-frame zoom added on top of handheld footage shows as the main move, and the handheld as the overlay.

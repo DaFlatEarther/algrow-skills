@@ -3,7 +3,7 @@
 Read this before the first scene is built. A film can have the right pictures and still look amateur because of its changes of picture.
 
 ## 1. Measure the reference
-`python $S/transitions_find.py REFERENCE_CLIPS_DIR OUT_DIR` finds every change of picture and lays each one out over 14 frames. Look at every sheet and write in
+`python "$S"/transitions_find.py REFERENCE_CLIPS_DIR OUT_DIR` finds every change of picture and lays each one out over 14 frames. Look at every sheet and write in
 `DNA.md`, under `Transitions`: each kind, how often, its length in frames, what the picture that leaves does, what the picture that arrives does, what drives it
 (a lens, a shape, an object that passes, the same thing in both pictures), and the share of plain hard cuts.
 
@@ -11,14 +11,14 @@ Read this before the first scene is built. A film can have the right pictures an
 - **Both sides move, with the same camera move.** The old picture is already flying when the new one takes over. Only the new one moving over a still picture looks cheap.
 - **Never two pictures readable at once.** The old one is gone (out of frame, dark, or hidden by the thing that passes) before the new one can be read. A plain dissolve only where the channel uses it.
 - **It comes from something in the picture**: into the lens, through the hole of a figure, into the red of a label that becomes the next red scene, a person who walks past, the same object at the same place and size.
-- **True motion blur** (`$S/motion_blur.py`): each fast frame is the average of 6 to 36 moments while the shutter is open. A CSS blur on the finished frame does not replace it. These frames are filmed apart from the normal render: `$S/motion_blur_check.py` finds a picture or a font that did not load there (the subject would vanish for half a second in the middle of the transition), then `motion_blur.py join` puts them in, before the look. Commands: step 4, section 4.
+- **True motion blur** (`"$S"/motion_blur.py`): each fast frame is the average of 6 to 36 moments while the shutter is open. A CSS blur on the finished frame does not replace it. These frames are filmed apart from the normal render: `"$S"/motion_blur_check.py` finds a picture or a font that did not load there (the subject would vanish for half a second in the middle of the transition), then `motion_blur.py join` puts them in, before the look. Commands: step 4, section 4.
 - **Vary**: the same visible device (a torn hole, a burn) once or twice in a film, never two neighbours of the same kind.
 - About 16 frames, slow start, fast middle, long soft landing. A glitch: 5 frames, sharp.
 
-**In the shot book** (`shotbook.py`): `arrive="slide u"`, `whip l`, `push` or `dissolve` in the meta of the scene that arrives; both sides move from one table (`$S/lib/transitions.py`). The last
+**In the shot book** (`shotbook.py`): `arrive="slide u"`, `whip l`, `push` or `dissolve` in the meta of the scene that arrives; both sides move from one table (`"$S"/lib/transitions.py`). The last
 sentence of a scene is over before the next one starts to arrive, 9 to 12 frames before the cut.
 
-**In a scenekit scene** the first word of a row is what you write in the 4th column of `build/scenes.txt`; `$S/scenekit.py` then moves both cameras (its header has the options and an example each).
+**In a scenekit scene** the first word of a row is what you write in the 4th column of `build/scenes.txt`; `"$S"/scenekit.py` then moves both cameras (its header has the options and an example each).
 
 | Kind | Leaves | Arrives |
 |---|---|---|
@@ -51,5 +51,5 @@ ground goes first, the words last, a short black, and the next scene opens from 
 - A name label sits on or under its person, never on the other side of the frame.
 
 ## 5. Check
-Before rendering: `python $S/transitions_pairs.py PROJECT OUT.jpg S02 S03 S07:7.1-7.9` shows nine moments of each change, both sides together, and of each change of place inside a scene.
+Before rendering: `python "$S"/transitions_pairs.py PROJECT OUT.jpg S02 S03 S07:7.1-7.9` shows nine moments of each change, both sides together, and of each change of place inside a scene.
 Look at all of them. After rendering, the same command with the film instead of PROJECT shows them as they came out, and `transitions_find.py` on the film gives the same sheets as for the reference: put them side by side.

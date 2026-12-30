@@ -1,7 +1,7 @@
 # Finish review: the reviewer's checklist, the code audit, and render traps
 
 Open this in step 5: the fresh reviewer gets the first section, and you use the rest when you fix a finding or audit a
-route B project. `S=<skill_dir>/scripts`. Small finish faults (a label on its subject, an arrow that stops short, a box
+route B project. `S="<skill_dir>/scripts"`. Small finish faults (a label on its subject, an arrow that stops short, a box
 that cuts its target) make a good style match look amateur.
 
 ## Checklist for the reviewer

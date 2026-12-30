@@ -4,7 +4,7 @@
 before the render, one review after it and one fix pass.
 
 **You need** a booked project without blockers (step 4), `build/voice.wav`, the music and effects as recordings, and
-`audio/cues.json`. Run the commands from the film's job folder. `S=<skill_dir>/scripts`,
+`audio/cues.json`. Run the commands from the film's job folder. `S="<skill_dir>/scripts"`,
 `STYLE=../<slug>-pack/style`.
 
 **You leave behind** `project/audit/STILLS.md`, `out/final.mp4`, `out/qa_gate/qa_gate.json`, `review/fidelity/`,
@@ -19,12 +19,12 @@ Its hero has another colour than the channel's on purpose: these two colour fami
 A render takes 6 to 30 minutes and stills take one or two, so faults of layout, text and fit are found here.
 
 ```bash
-T=$(python $S/stills_check.py times project)
+T=$(python "$S"/stills_check.py times project)
 npx hyperframes@0.8.162 snapshot project --at "$T" --no-end --keep --describe false --browser-gpu -o project/stills
-python $S/stills_check.py check project --stills project/stills
+python "$S"/stills_check.py check project --stills project/stills
 ```
 
-(On a rented host: `python $S/pod_pipeline.py snap project --state <slug> --at "$T" --out project/stills`.)
+(On a rented host: `python "$S"/pod_pipeline.py snap project --state <slug> --at "$T" --out project/stills`.)
 
 Then look at every `project/audit/pairs_NN.jpg`: each shot at its start, middle and end next to its reference moment.
 Ask of each row: is it the same kind of picture, at the same scale and density? Is anything cut, covered, off-centre or
@@ -39,7 +39,7 @@ Stills miss a line that leaves the frame between two of them, because the camera
 through the whole move and names the ones cut by an edge or too close to it (about a minute for 34 scenes in 5 parallel runs, no render):
 
 ```bash
-python $S/edge_check.py project all --step .3 --margin 5        # or S01,S06,S11 ...: split the scenes over 4-5 runs at once
+python "$S"/edge_check.py project all --step .3 --margin 5        # or S01,S06,S11 ...: split the scenes over 4-5 runs at once
 ```
 
 It also names a marked phrase, or the lines round it, that the frame cuts. A calendar or a card that the camera crosses on purpose is a false alarm; a sentence, a number or a headline is not.
@@ -50,15 +50,15 @@ do not go through all the sheets again.
 
 ## 1b. Filler (rule R20)
 
-`python $S/origin_check.py check .` takes a second. `BLOCK` lines are placeholder text filling the frame, a picture that no line of `ASSETS.md` or `mat/*.md` accounts
-for, or a drawing of something real: fix them, the render scripts refuse them too. Then `python $S/origin_check.py sheet .` puts every scene on
+`python "$S"/origin_check.py check .` takes a second. `BLOCK` lines are placeholder text filling the frame, a picture that no line of `ASSETS.md` or `mat/*.md` accounts
+for, or a drawing of something real: fix them, the render scripts refuse them too. Then `python "$S"/origin_check.py sheet .` puts every scene on
 sheets for the reviewer of section 1c, who names what looks made up in `review/REAL.md`. `look` lines are hints: look at the still, and leave the scene alone when it is clean. While you have the pair sheets open, ask one thing of every new effect: has it lost a part
 that the reference moment has (the logo on the line, the label, the light)?
 
 ## 1c. Nothing outside the kit (rule R29)
 
 ```bash
-python $S/kit_check.py check project --style style --stills project/stills     # -> review/KIT.md, review/kit_blind_*.jpg
+python "$S"/kit_check.py check project --style style --stills project/stills     # -> review/KIT.md, review/kit_blind_*.jpg
 ```
 It looks at every scene, whatever the scene says it is. `BLOCK`: a scene that names no real device of the kit, a font the kit does not have, a remix with a
 colour of its own. `look`: a still brighter, flatter or busier than every device. A colour that comes from a real logo or page: `- kit S03: why` in
@@ -66,7 +66,7 @@ colour of its own. `look`: a still brighter, flatter or busier than every device
 
 Each remixed scene is on a blind sheet among real devices. Give the sheets to a **fresh reviewer** with one question and nothing else: "Every
 picture should come from the same channel. Which one does not, and what gives it away? One number, or none." Do not say that something is new. Write the answers
-in `review/KITBLIND.md` (`- sheet 1: 4 | flat white ground, thin letters`), then `python $S/kit_check.py judge project`. A scene that was picked out
+in `review/KITBLIND.md` (`- sheet 1: 4 | flat white ground, thin letters`), then `python "$S"/kit_check.py judge project`. A scene that was picked out
 gets what was named fixed, once, and one new sheet.
 
 ## 2. The mix
@@ -74,7 +74,7 @@ gets what was named fixed, once, and one new sheet.
 Make it while the stills are being fixed, and before the final render: `mix` ends with the voice check, and a mix that fails gets no receipt, so the finish refuses it.
 
 ```bash
-python $S/mix_audio.py mix --audio-sources build/audio-sources.json --voice build/voice.wav --timeline project/timeline.json \
+python "$S"/mix_audio.py mix --audio-sources build/audio-sources.json --voice build/voice.wav --timeline project/timeline.json \
   --music audio/music1.mp3 --music audio/music2.mp3@312.5 --cues audio/cues.json --sfx-dir audio/sfx \
   --target -16 --fade 3.5 --black 1.0 --out build/mix.wav --stems build/stems
 ```
@@ -92,7 +92,7 @@ Book the last version first; the film must be newer than the project. Pick one o
 **On this machine.** Works on a normal PC with a graphics card:
 
 ```bash
-python $S/fast_render.py project --out project/renders --look $STYLE/look.json --audio build/mix.wav \
+python "$S"/fast_render.py project --out project/renders --look $STYLE/look.json --audio build/mix.wav \
   --final out/final.mp4 --send out/final_1080p.mp4 --prelook out/final_prelook.mp4
 ```
 
@@ -104,7 +104,7 @@ Exit 1 means a file did not load: it is named, repair it and call the command ag
 HyperFrames' own player: use the slower way, `local_render.py project --out project/renders --parts 12 --at-once 3 --workers 3` (`--only 4,7` makes
 parts again, `--resume` keeps finished ones, also in `motion_blur.py`).
 
-**Somebody works on this computer meanwhile**: `python $S/lib/priority.py power light`. Every script reads it, `power normal` ends it.
+**Somebody works on this computer meanwhile**: `python "$S"/lib/priority.py power light`. Every script reads it, `power normal` ends it.
 
 Run both in the background. Measured on a laptop with an RTX 4060: 30 seconds of film in 70 seconds with 5 browsers (the switch and the free memory decide how many), so about 10 minutes for 4 minutes of film. After a fix only
 the changed pieces are made again. A range (`--range 1:02.5 1:07.5`) gets its own `--out`.
@@ -121,8 +121,8 @@ Effects or test scenes shown before the film go out as one file per style, joine
 clips cannot be judged.
 
 ```bash
-python $S/motion_check.py out/final.mp4 --project project --scenes project/shots.json --words build/words.json --voice audio/voice.wav --out review/motion
-python $S/picture_check.py out/final.mp4        # rule R23; a film rendered in parts: give every part, in order
+python "$S"/motion_check.py out/final.mp4 --project project --scenes project/shots.json --words build/words.json --voice audio/voice.wav --out review/motion
+python "$S"/picture_check.py out/final.mp4        # rule R23; a film rendered in parts: give every part, in order
 ```
 
 It measures what goes wrong only while things move (rules R4, R15 to R18, tilted bars of R26) and makes sheets with one row per event: each arrival,
@@ -133,13 +133,16 @@ cut off? Is everything still there in the last half second before each scene end
 ## 5. Does it feel like the channel
 
 ```bash
-python $S/fingerprint.py gate out/final.mp4 --ref $STYLE/fingerprint.json --out review/fingerprint.json     # numbers in range?
-python $S/fingerprint.py blind out/final.mp4 --ref REFERENCE.mp4 --out review/blind                          # unlabelled strips
+python "$S"/fingerprint.py gate out/final.mp4 --ref $STYLE/fingerprint.json --out review/fingerprint.json     # numbers in range?
+python "$S"/fingerprint.py blind out/final.mp4 --ref REFERENCE.mp4 --out review/blind                          # unlabelled strips
+python "$S"/lib/camera_pace.py REFERENCE.mp4 --ours out/final.mp4 --out review/camera                          # is our camera as alive as theirs?
 ```
 
 - **The gate** compares the whole film with the channel: worlds per minute, share of long stays, dark, pale and coloured picture. A value out of
   range names a cause to look for: too many worlds = scenes too short, too much colour = raw footage without the channel's grade. A short extract can be
   out of range because it holds one world only.
+- **The camera**: for every kind of channel, films made in code too. Five numbers of both films; each one that is off comes with a sentence that says what to type.
+  Run it on the first test clip already: a camera three times too slow is an hour's work there and a new film at the end. Look at the three strips of theirs it writes.
 - **The blind test**: a fresh agent gets the strips of `review/blind` and nothing else (not the key, not your notes, nothing about what you already suspect; pick reference passages on a subject close to the film's when you can, or the subject alone
   gives ours away), sorts them into "the channel"
   and "somebody else" and says what gave it away. Write its answer in `review/BLIND.md`, open the key, and end with `Verdict: ...`. What gave
@@ -150,10 +153,10 @@ python $S/fingerprint.py blind out/final.mp4 --ref REFERENCE.mp4 --out review/bl
 Run these three on the same file, at the same time:
 
 ```bash
-python $S/qa_gate.py out/final.mp4 --project project --timeline project/timeline.json --out out/qa_gate \
+python "$S"/qa_gate.py out/final.mp4 --project project --timeline project/timeline.json --out out/qa_gate \
   --voice build/stems/voice.wav --music build/stems/music_ducked.wav --sfx build/stems/sfx.wav --vignette-free out/final_prelook.mp4
-python $S/stills_check.py check project --video out/final.mp4 --out review/fidelity
-python $S/qa_gate.py review --video out/final.mp4 --out review/sheets
+python "$S"/stills_check.py check project --video out/final.mp4 --out review/fidelity
+python "$S"/qa_gate.py review --video out/final.mp4 --out review/sheets
 ```
 
 (Leave `--vignette-free` out when the pre-look file was not made.)
@@ -170,7 +173,7 @@ python $S/qa_gate.py review --video out/final.mp4 --out review/sheets
    [editing qa](../references/editing-qa.md).
 
 For the questions no script can answer, make the by-eye sheet and fill every cell with `ok`, `-` or `OPEN: what is wrong`:
-`python $S/stills_check.py byeye project --out review/FINISH_BYEYE.md`. An effect scored under 4 out of 5 is fixed or
+`python "$S"/stills_check.py byeye project --out review/FINISH_BYEYE.md`. An effect scored under 4 out of 5 is fixed or
 replaced. `run.py` wants an answer for every shot; running the command again keeps the answers you gave.
 
 Write `review/BYEYE.md`. It names every sheet you viewed, and has a `## Findings` section with your own findings, the
@@ -186,7 +189,7 @@ Decide by one question: would someone watching at normal speed notice? If yes, f
    look at them. If a still shows the fault again, correct it now, before rendering.
 3. Render again and finish (section 3). Mix again only if the timing or the sound changed.
 4. Extract the fixed moments from the new film into `review/fixes/` and look at them. For a cut or a movement, take a
-   strip: `python $S/analyze.py frames out/final.mp4 --at 192.4 --span 1.5 --fps 10 --out review/fixes/s061`. Run `motion_check.py` on the new
+   strip: `python "$S"/analyze.py frames out/final.mp4 --at 192.4 --span 1.5 --fps 10 --out review/fixes/s061`. Run `motion_check.py` on the new
    film too: it is a one-minute check of the render, not a second review.
 5. In `BYEYE.md`, add a `## Fix pass` section that names these images, with paths relative to `review/`
    (`fixes/s061.jpg`), change `OPEN` to `FIXED` in both review files, and update the cells of the

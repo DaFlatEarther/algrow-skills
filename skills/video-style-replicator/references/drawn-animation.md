@@ -133,7 +133,7 @@ It is allowed for channels that are made like this and for no other one (rule R2
 | shadows on the floor and the walls, the mirror image | the stage, from the drawing itself |
 | film, sound, checks | `drawn.py` and `run.py` as always, the camera is `toon3d.py` |
 
-**Commands** (`python $S/...`, a film folder = `film.json`, `look.json`, `sets/`, `cast/`, `shots/`, `times.json`)
+**Commands** (`python "$S"/...`, a film folder = `film.json`, `look.json`, `sets/`, `cast/`, `shots/`, `times.json`)
 ```
 toon3d.py new DIR                     an empty folder that already works: a test room, one figure
 toon3d.py still DIR 1,2.5             pictures at these seconds and a sheet, in review/

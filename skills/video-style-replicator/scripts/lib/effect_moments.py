@@ -278,6 +278,8 @@ def moments(list_file, reap, only=(), force=False):
             r = {"id": e["id"], "problem": str(x)[:160]}
         with lk:
             new[e["id"]] = r
+            if time.time() - t0 > 5:                             # a slow run says where it is
+                print(f"  {len(new)} of {len(es)}: {e['id']}{' ' + r['problem'] if r and r.get('problem') else ''}", flush=True)
     with ThreadPoolExecutor(max(2, min(4, priority.jobs() // 2))) as ex:
         list(ex.map(go, es))
     rs = {e["id"]: new[e["id"]] for e in es if new.get(e["id"])}

@@ -637,6 +637,7 @@ class Side:
     """one side: `total` pictures at 30 a second, the effect begins at picture LEAD. Of the pictures themselves only every third one is kept"""
 
     look_in = None                                            # the box the builder wrote down, as shares of the frame
+    lost_in, shift = False, 0                                 # compare() sets them; a new effect is not compared
 
     def __init__(self, video, at, total, own, small):
         lead = 0 if own else min(LEAD, int(at * FPS + 1e-6))
@@ -844,7 +845,7 @@ def from_pictures(e, T, O):
     if p:
         at = ", ".join(f"{(i - LEAD) / FPS:.2f}" for i, _ in p[:12]) + (" ..." if len(p) > 12 else "")
         e.faults.append(dict(check="lost-pieces", t=round((p[0][0] - LEAD) / FPS, 2), what=f"a piece of the picture is missing and then back, {len(p)}x, at {at} s ({sum(n for _, n in p)} pictures). "
-                             "A large picture that moves under a 3D transform loses its pieces in the film, not in stills: draw it on one canvas (or WebGL)", image="strip.jpg"))
+                             "A large picture that moves under a 3D transform loses its pieces in the film, not in stills: draw it on one canvas (or WebGL). Many things that fall fast look the same to this check: look at these pictures, then say so in DISMISSED.md", image="strip.jpg"))
 
 
 def from_page(todo, style):
@@ -1030,7 +1031,7 @@ def prove_(e, checked):
         dur = e.n / e.fps
         own = round(dur * FPS)
         total, T = LEAD + max(own, round((min(dur + 1., e.length) if e.length else dur) * FPS)), None       # theirs may be longer: a second of it shows how it goes on
-        if e.ref and e.length and e.length - dur > max(.25, .05 * e.length):
+        if e.ref and e.length and not e.d.get("origin") and e.length - dur > max(.25, .05 * e.length):
             e.notes.append(f"WARNING: our clip is {dur:.1f} s, the channel's moment {e.length:.1f} s: the end of the effect is not seen. Make the demo as long as the moment")
         if e.ref:
             T = Side(e.ref, e.at, total, False, tmp / "theirs.mp4")
@@ -1056,7 +1057,11 @@ def prove_(e, checked):
         O.settle(s if both[s] > .15 else max(range(O.n), key=O.score), e.box and [max(0, e.box[0] - .1), max(0, e.box[1] - .1), e.box[2] + .2, e.box[3] + .2], found=True)
         if T:
             T.settle(s if both[s] > .15 else max(range(T.n), key=T.score), e.box)
-        found = compare(T, O, e.full) if T else []
+        new = bool(e.d.get("origin"))                                                                    # an effect the channel never made: what stands beside it is a parent, or the idea
+        found = compare(T, O, e.full) if T and not new else []
+        if T and new:
+            e.notes.append("a new effect: the upper row is " + ("the idea of another channel" if e.d["origin"].get("from") == "channel" else "an effect it is made from")
+                           + ", to look at ground, light and type; size and timing are its own")
         words = [x for _, _, x in found]
         if T and T.lost_in:
             e.notes.append('the main element was not told from the footage behind it: write "box" in the part of this effect to get its place, size and timing')
@@ -1071,7 +1076,7 @@ def prove_(e, checked):
         gone = []
         if T:
             beside(e, T, O)
-            gone = lost(e, T, O)
+            gone = [] if new else lost(e, T, O)
             zoom(e, T)
         t0 = told(f"{e.id} sheet", t0)
         now, box = time.strftime("%Y-%m-%dT%H:%M:%S"), T and T.box and [round(v / (AH if k % 2 else AW), 4) for k, v in enumerate(T.box)]
@@ -1164,7 +1169,7 @@ def main(argv=None, cwd=None, no_gsap=None, times=False):
     style = Path(style)
     reap = (cwd / a.reap).resolve() if a.reap else style.parent / "reap"
     L = film_look.read(style / "look.json") if (style / "look.json").is_file() and not a.no_look else {}
-    known = [d["id"] for d in (jload(style / "style.json", {}) or {}).get("devices") or []] + sorted(f.stem for f in (style / "parts").glob("*.json") if (jload(f, {}) or {}).get("id") == f.stem)
+    known = [d["id"] for d in (jload(style / "style.json", {}) or {}).get("devices") or []] + sorted(f.stem for f in (style / "parts").glob("*.json") if isinstance(q := jload(f, {}), dict) and q.get("id") == f.stem)
     paged = sorted({f.stem.split("_")[0].upper() for f in (style / "pack" / "compositions").glob("*.html")})
     ids = a.effects + [x.strip() for x in (a.only or "").split(",") if x.strip()] or [i for i in dict.fromkeys(known) if a.frames_only or i in paged] or paged
     todo, wrong, same = [], [], []

@@ -18,12 +18,12 @@ The files are in `assets/threejs/`:
 | `film.html.in` | the HyperFrames page |
 
 ```bash
-python $S/scene3d.py new film3d                              # folder, engine, three, font and a starter scene
-python $S/scene3d.py prints film3d museum.jpg --width 1300   # real photos as prints with a torn border
-python $S/scene3d.py build film3d                            # after every change in src/
-python $S/scene3d.py still film3d 3,8,14                     # look at every shot, about 1 s each
-python $S/scene3d.py render film3d --dur 105.6 --parts 6 --samples 6   # quick pass: look at the motion of the whole film
-python $S/scene3d.py render film3d --dur 105.6               # the film
+python "$S"/scene3d.py new film3d                              # folder, engine, three, font and a starter scene
+python "$S"/scene3d.py prints film3d museum.jpg --width 1300   # real photos as prints with a torn border
+python "$S"/scene3d.py build film3d                            # after every change in src/
+python "$S"/scene3d.py still film3d 3,8,14                     # look at every shot, about 1 s each
+python "$S"/scene3d.py render film3d --dur 105.6 --parts 6 --samples 6   # quick pass: look at the motion of the whole film
+python "$S"/scene3d.py render film3d --dur 105.6               # the film
 ```
 
 Objects that are long to model (a car, a statue) come from `source.py models` ([3d](3d.md)); put the .glb in `project/assets/m/`

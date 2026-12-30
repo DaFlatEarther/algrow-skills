@@ -1,7 +1,7 @@
 # Taking a channel apart: sweep, inventory, labels
 
 Open this during step 1 when a label is refused, a number looks wrong, or the sheets are hard to read.
-`S=<skill_dir>/scripts`, `reap/` is the output folder. The commands and their order are in step 1.
+`S="<skill_dir>/scripts"`, `reap/` is the output folder. The commands and their order are in step 1.
 
 A style is what repeats across a channel's videos. The *windows* (about 19 minutes at 720p or more) measure the pace and
 give sharp frames. The *sweep* (10 whole videos at 360p) and the *inventory* are the real extraction: an effect used
@@ -106,14 +106,14 @@ video: a real device looks the same in every row.
 `channel start` of [step 1](../steps/1-pack.md) lists the effects in minutes. Take this longer way when the user wants every rare effect of the channel (`run.py start --effects all`), or when `channel missed` keeps showing new ones. It runs in the background while the builders work on the first list.
 
 ```bash
-python $S/analyze.py channel pick "CHANNEL_URL" --out reap --n 6     # the videos that did best for their age
-python $S/analyze.py channel fetch --out reap --audio                # short windows at 720p or more: sharp frames
-python $S/analyze.py channel sweep --out reap --plan-only            # what the next line will cost
-python $S/analyze.py channel sweep --out reap                        # 10 whole videos at 360p: nothing is missed
-python $S/analyze.py channel analyze --out reap                      # pace, cuts, camera, loudness -> merged.json
-python $S/analyze.py channel inventory --out reap                    # every moment, grouped, on numbered sheets -> reap/inventory/
-python $S/analyze.py channel devices --out reap                      # after the inventory: it then has much less to do
-python $S/analyze.py channel style --out reap                        # -> reap/style/CHANNEL_STYLE.md
+python "$S"/analyze.py channel pick "CHANNEL_URL" --out reap --n 6     # the videos that did best for their age
+python "$S"/analyze.py channel fetch --out reap --audio                # short windows at 720p or more: sharp frames
+python "$S"/analyze.py channel sweep --out reap --plan-only            # what the next line will cost
+python "$S"/analyze.py channel sweep --out reap                        # 10 whole videos at 360p: nothing is missed
+python "$S"/analyze.py channel analyze --out reap                      # pace, cuts, camera, loudness -> merged.json
+python "$S"/analyze.py channel inventory --out reap                    # every moment, grouped, on numbered sheets -> reap/inventory/
+python "$S"/analyze.py channel devices --out reap                      # after the inventory: it then has much less to do
+python "$S"/analyze.py channel style --out reap                        # -> reap/style/CHANNEL_STYLE.md
 ```
 
 **With Algrow, download everything at once.** When you have its `download_video` tool, use it instead of `fetch` and of the sweep's own
@@ -122,11 +122,11 @@ download. Right after `pick`, ask for the 10 videos to study (the picks, then th
 minute at most. Save them as `ref/360/VIDEO_ID.mp4` and `ref/1080/VIDEO_ID.mp4`, then:
 
 ```bash
-python $S/analyze.py channel local ref/1080/*.mp4 --out reap      # the windows
-python $S/analyze.py channel sweep --out reap ref/360/*.mp4       # start it as soon as the small files are there
+python "$S"/analyze.py channel local ref/1080/*.mp4 --out reap      # the windows
+python "$S"/analyze.py channel sweep --out reap ref/360/*.mp4       # start it as soon as the small files are there
 ```
 
-Check them at once: `python $S/source.py yt --check ref/360/*.mp4 ref/1080/*.mp4` names every file that was cut short. A video over 40 minutes comes in the
+Check them at once: `python "$S"/source.py yt --check ref/360/*.mp4 ref/1080/*.mp4` names every file that was cut short. A video over 40 minutes comes in the
 ranges that `source.py yt --ranges SECONDS` prints, and `--join OUT PART...` puts them together.
 
 Every sharp clip is then cut on this machine (`channel clip ... --from ref/1080`), with no other download. Details and limits:

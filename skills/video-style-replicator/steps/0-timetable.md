@@ -7,13 +7,13 @@ Read this first when you have a tool that starts subagents. It says who does wha
 ## Before the clock
 
 ```bash
-python $S/doctor.py
-python $S/run.py start --dir work/<slug> --job both --ref CHANNEL_URL --content voice.mp3 --output 16:9,4min    # pack/ and film/, minutes counted apart
-python $S/lib/priority.py power full          # nobody is at the computer. `normal`: it stays usable. `light`: somebody works on it
+python "$S"/doctor.py
+python "$S"/run.py start --dir work/<slug> --job both --ref CHANNEL_URL --content voice.mp3 --output 16:9,4min    # pack/ and film/, minutes counted apart
+python "$S"/lib/priority.py power full          # nobody is at the computer. `normal`: it stays usable. `light`: somebody works on it
 ```
 
 Every script reads the power switch, also while it runs, so nothing else has to be set. `run.py start` also keeps the job's programs off
-the slow cores of Windows 11, where a program with a low priority takes three times as long. For work in a folder without `RUN.json`: `python $S/lib/priority.py watch --dir FOLDER`, in the background. Ask once how much of the computer you may take, then do not ask again.
+the slow cores of Windows 11, where a program with a low priority takes three times as long. For work in a folder without `RUN.json`: `python "$S"/lib/priority.py watch --dir FOLDER`, in the background. Ask once how much of the computer you may take, then do not ask again.
 
 **The hour of the kit** (40 effects, 6 to 8 builders) has [its own page](../references/kit-hour.md). A finished kit serves every later film.
 
@@ -24,7 +24,7 @@ For 10 minutes of film with a finished kit. **Last timed film (114 scenes, 12 wr
 
 | Minute | The lead | In the background | Agents |
 |---|---|---|---|
-| 0-3 | times the words; `python $S/build_timeline.py --say WORDS.json` prints them as sentences with seconds: anchors take that spelling. Reads `DNA.md` and the kit's table | `material.py pages input/FACTS.md`; `clip_index.py start .`; `source.py cutout --batch` waits for photos | **material** from minute 0 (`assets/film_starter/MATERIAL.md`): search, pages, photos and posts; sound and music come from the kit. The clips of the first half of the plan first; 30 downloads of the hour stay for wishes. 80 % is there by 16, all of it by 25 |
+| 0-3 | times the words; `python "$S"/build_timeline.py --say WORDS.json` prints them as sentences with seconds: anchors take that spelling. Reads `DNA.md` and the kit's table | `material.py pages input/FACTS.md`; `clip_index.py start .`; `source.py cutout --batch` waits for photos | **material** from minute 0 (`assets/film_starter/MATERIAL.md`): search, pages, photos and posts; sound and music come from the kit. The clips of the first half of the plan first; 30 downloads of the hour stay for wishes. 80 % is there by 16, all of it by 25 |
 | 3-8 | the plan, first half first (5): scenes, `mark` of the pages, devices, `arrive`; `materials_check.py`; `shotbook.py plan ... --cuts`; then the second half (8) | `python shots/film.py tables 6 a e` for the parts that are final, `tables 6 f j 7` for the rest: tables, drafts, the first `SCENES.md`, in seconds | the first **6 writers** at 6, as soon as their tables are there. |
 | 7-34 | looks at each sheet once; no waiting | `fast_render.py --watch` from 13: it films what writers have handed over (`go wN --done`) or left alone, with two browsers however much the writers order | **12 writers**, all out at 7, about 10 scenes each (`WRITER.md`): they cut their own clips. All scenes accepted by 34 (last film: 39). On a small computer 8 writers |
 | 13-40 | `python shots/film.py review` now and then: blocks, open MUST lines | the mix, from the cues of the scenes that are there | **2 or 3 standing reviewers** (`REVIEWER.md`), out at 13: `film.py review next`, 4 to 6 accepted scenes at a time, without the camera. First block at 19, last at 34; the writers get the lines with their next `go` |

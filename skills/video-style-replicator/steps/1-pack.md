@@ -4,10 +4,10 @@
 when to use it. An effect is anything that comes back with a rule: a title treatment, a framed screenshot, a counter, a transition, a camera move
 on a card.
 
-**You need** a channel link (or 2 or 3 of its videos) and nothing else. `S=<skill_dir>/scripts`, commands from the job folder.
+**You need** a channel link (or 2 or 3 of its videos) and nothing else. `S="<skill_dir>/scripts"`, commands from the job folder.
 
 ```bash
-python $S/run.py start --dir work/<slug>-pack --job pack --ref CHANNEL_URL --effects 40      # the 40 most used effects: a setting, not a limit. Any number, or `all`
+python "$S"/run.py start --dir work/<slug>-pack --job pack --ref CHANNEL_URL --effects 40      # the 40 most used effects: a setting, not a limit. Any number, or `all`
 ```
 
 **You leave behind** `reap/` (the channel's videos and the list) and `style/` (the kit):
@@ -28,12 +28,12 @@ which effects are built: a slow computer takes longer, and you say so.
 `run.py` checks: `setup`, `list`.
 
 ```bash
-python $S/analyze.py pack material get --bg --into style/pack       # first minute: real demo material (clips, photos, cut-outs, pages, logos), fetched once per computer
-python $S/analyze.py channel start "CHANNEL_URL" --out reap --subject "words of the films' usual subject"     # picks the videos, asks for all files together, first sheets after 2 or 3 minutes
-python $S/analyze.py channel start --out reap --wait                # until it says WRITE THE LIST NOW
+python "$S"/analyze.py pack material get --bg --into style/pack       # first minute: real demo material (clips, photos, cut-outs, pages, logos), fetched once per computer
+python "$S"/analyze.py channel start "CHANNEL_URL" --out reap --subject "words of the films' usual subject"     # picks the videos, asks for all files together, first sheets after 2 or 3 minutes. No subject known: leave --subject out, never wait for it
+python "$S"/analyze.py channel start --out reap --wait                # until it says WRITE THE LIST NOW
 ```
 
-It downloads through Algrow when that is there, else through the user's own connection ([youtube access](../references/youtube-access.md) when it is blocked). Files the user has:
+It downloads through Algrow when that works, else through the user's own connection, slowly ([youtube access](../references/youtube-access.md) when it is blocked). Files the user has:
 `channel look FILE...` does the same from the disk.
 
 **One era, one format.** A channel changes its look every year or so. Keep the videos that share the newest look and one format, drop the others. Effects of two eras in one kit are the main reason
@@ -48,7 +48,7 @@ D07 | post_card | VIDEO_ID@4:12.3-4:15.6 | 11 | a post on a dark blurred ground,
 ```
 
 ```bash
-python $S/analyze.py channel moments reap/effects.md --out reap     # per effect: sharp clip, still, strip with one row per second, a proposal for its box
+python "$S"/analyze.py channel moments reap/effects.md --out reap     # per effect: sharp clip, still, strip with one row per second, a proposal for its box
 ```
 
 Look at `reap/stills_*.jpg`: is it the right second, is the box round the effect and nothing else? Correct the lines and run it again (4 seconds when little changed). A card on a moving ground needs
@@ -57,7 +57,7 @@ Look at `reap/stills_*.jpg`: is it the right second, is the box round the effect
 **The look of the whole picture** (shaded corners, grain, lens fringes) is measured, not guessed, as soon as the sharp clips are there:
 
 ```bash
-python $S/lib/film_look.py measure style          # -> style/look.json and style/look/look_sheet.jpg: original | ours without | ours with
+python "$S"/lib/film_look.py measure style          # -> style/look.json and style/look/look_sheet.jpg: original | ours without | ours with
 ```
 
 The film takes that file (`--look`), plain footage gets its corners from it. Builders do not draw again what it lays over everything. Run it **once more when the effects are filmed**: it compares each one with its original and takes off what
@@ -69,7 +69,7 @@ review, reel and `finish` as below. Only some parts of a channel of footage are 
 
 ## 2. The channel on one page (`style/DNA.md`)
 
-Write it while the sheets are open; it decides which effects matter, and every film is planned from it. `python $S/fingerprint.py measure reap/full/*.mp4 --out style/fingerprint.json` gives the numbers, in the background.
+Write it while the sheets are open; it decides which effects matter, and every film is planned from it. `python "$S"/fingerprint.py measure reap/full/*.mp4 --out style/fingerprint.json` gives the numbers, in the background.
 
 - `## Era`: which videos, which look, what was left out.
 - `## Materials`: what the pictures are made of, one line each with its share of the time: `- footage: 40 %`, `- pages: 20 %`, `- people: 15 %`, `- sentence: 10 %`, `- place: 15 %`, `- 3d: none`. Films are checked against it (R21).
@@ -82,12 +82,12 @@ Write it while the sheets are open; it decides which effects matter, and every f
 - `## Never`: what this channel does not do.
 - `## Voice and script`: words per minute, share of pauses, sentence length, how it opens and closes, tone. No cloning.
 
-**Tell the user now** which effects cannot be made here (photoreal people in 3D, a presenter on camera) and what you do instead, then go on without waiting.
+**Tell the user now** which effects cannot be made here (photoreal people in 3D, a presenter without their own take: with one, [creator mode](../references/creator.md)) and what you do instead, then go on without waiting.
 
 ## 3. Make the kit, settle what is shared, hand out the effects
 
 ```bash
-python $S/analyze.py pack init reap --out style --name "Own name"       # a name of your own, never the channel's; again after new lines in the list, it only adds
+python "$S"/analyze.py pack init reap --out style --name "Own name"       # a name of your own, never the channel's; again after new lines in the list, it only adds
 ```
 
 It writes a part for each effect, `BUILDER.md` (the builders' one page) and, in `pack/devices`: `common.py` (ground, page with focus and marker, typing on the word times, words out of a blur, marker, curves, card, cut-out, a camera that never stops),
@@ -102,7 +102,7 @@ Before anybody builds, the lead alone does this:
 3. **The hand-out**: 6 to 8 builders with 5 to 7 effects each, all in one go, similar effects together. The brief is `BUILDER.md` with its blanks filled, no essay. At the same time one agent for the sounds
    and one for missing material.
 4. **Sound belongs to the kit**, no film searches for it: `style/sfx_map.json` (which event gets which recorded sound) and **`style/music/`: 3 to 5 pieces with a free licence** that fit the channel
-   (`python $S/mix_audio.py music TRACKS --ref "reap/sweep/*.mp4"` says FITS, then the ear decides), each with its line in `style/music/LICENCES.md`: file, title, author, address, licence, where it has its pulse.
+   (`python "$S"/mix_audio.py music TRACKS --ref "reap/sweep/*.mp4"` says FITS, then the ear decides), each with its line in `style/music/LICENCES.md`: file, title, author, address, licence, where it has its pulse.
    Calm before dramatic: nothing creepy, menacing or pushing unless the channel itself sounds like that. Only licences that allow a monetised video (CC0, CC BY; never NC, ND or "personal use"),
    and never the channel's own track. Note in `DNA.md` how much of the channel's films has no music at all: the film leaves the same room.
 
@@ -130,14 +130,14 @@ def money_counter(book, sid, a, b, to, title, **meta):
 ```
 
 A family that is not on the shelf: `from common import *`, start from the nearest device, everything on screen computed from t in `draw(t)`. `a` and `b` are frames. Content comes in as arguments; sizes, colours and timing stay
-inside. Texts, cards, frames and boxes are declared in `meta`, so that every later film can be measured (top of `$S/stills_check.py`). The demo call, with the effect's `name` as the shot id, writes
+inside. Texts, cards, frames and boxes are declared in `meta`, so that every later film can be measured (top of `"$S"/stills_check.py`). The demo call, with the effect's `name` as the shot id, writes
 `style/pack/compositions/<name>.html`. It holds real content of the same kind as the original: from `material/`, else real pages and footage. Grey boxes prove nothing.
 The film's drafts are written from the function's line and this demo call (`shots/film.py`): one call with every argument written out in it, and names that say what goes in (`clip`, `img`, `size`, `marks`, `head`, `name`, `sub`, `text`, `on`, `end`).
 
 **Prove all effects you work on in one call:**
 
 ```bash
-python $S/compare.py prove style --only D07,D08,D09
+python "$S"/compare.py prove style --only D07,D08,D09
 ```
 
 It films them, lays each under the channel's own moment, measures both and looks for faults. Open every `style/proof/<ID>/strip.jpg`: the large pairs first, then the row where something comes in or leaves. Repair what a viewer
@@ -155,23 +155,24 @@ would see and every `FAULT` line, then run the same line once more: only what ch
 
 `run.py` checks: `review`, `kit`, `recordings`.
 
-1. `python $S/run.py review --dir .` makes sheets of originals and rebuilds. Do it **batch by batch, as soon as effects are filmed**: `--only D07,D12,...` takes any that are ready, open rounds do not block the next one.
+1. `python "$S"/run.py review --dir .` makes sheets of originals and rebuilds. Do it **batch by batch, as soon as effects are filmed**: `--only D07,D12,...` takes any that are ready, open rounds do not block the next one.
    Each fresh reviewer gets only the sentence it prints, about 20 sheets each (2 minutes of work). An agent alone answers them itself, from the pictures, and
    tells the user so.
 2. Whatever is "different" is repaired in one pass by the builder who knows it, filmed again, and looked at once more. No third round. A repair that needs new material goes to a free agent at once, alone: one such effect kept a finished kit open for 6 minutes.
    An effect that is filmed again after its verdict needs a new one.
-3. `python $S/analyze.py pack reel style --audio-sources style/audio-sources.json` joins the proof clips: every effect once, on one subject, with its recorded sounds ([recorded audio](../references/recorded-audio.md)).
-4. `python $S/run.py finish --dir .` makes the kit's pages from the parts and names everything still open in one pass. Lines under "Information" keep nothing open.
+3. `python "$S"/analyze.py pack reel style --audio-sources style/audio-sources.json` joins the proof clips: every effect once, on one subject, with its recorded sounds ([recorded audio](../references/recorded-audio.md)).
+4. `python "$S"/run.py finish --dir .` makes the kit's pages from the parts and names everything still open in one pass. Lines under "Information" keep nothing open.
 
 Then watch the reel yourself, whole, at normal speed. Give the user the reel, one sheet of all effects beside their originals, the list of what still differs, and the minutes by kind of work from `RUN_REPORT.md`.
 
 ## More effects later
 
 40 is a setting, not a limit: a finished kit can grow at any time, and after the second film with it you ask the user once ([SKILL.md](../SKILL.md), at the end).
+Effects the channel does **not** have (the user's own words, another channel, a picture) go in by `run.py idea`: [new effects](../references/new-effects.md). Both can be open at once.
 
 ```bash
-python $S/run.py more --dir .                     # what is in the kit, what waits, what the films added
-python $S/run.py more --dir . --effects 10        # opens it for the next 10; or all, or ids: D41 D45, F2:d07 (made in film 2 for its shot d07)
+python "$S"/run.py more --dir .                     # what is in the kit, what waits, what the films added
+python "$S"/run.py more --dir . --effects 10        # opens it for the next 10; or all, or ids: D41 D45, F2:d07 (made in film 2 for its shot d07)
 ```
 
 It takes what waits in `style/BACKLOG.md` first (each line there holds the video, the seconds, what it is, main or second). When that is not enough, it names the commands that look

@@ -162,7 +162,7 @@ def line(style, reap=None):
     if p.get("says") == "people":
         return (f"Mode: not decided. {p['people']} % of the first pictures hold drawn figures (drawn.jpg). Write under Materials in DNA.md `- drawn: NN %`, and the technique: `- engine: toon3d` (or `- 3d: NN %`) when flat people stand in "
                 "places built in 3D, `- engine: cel` when the people are round; or `run.py mode normal --said \"...\"`")
-    return f"Mode: not decided. {p['ink']} % of the first pictures look drawn (drawn.jpg): write `- drawn: NN %` under Materials in DNA.md, or `run.py mode normal --said \"...\"`" if p else ""
+    return f"Mode: not decided. {p.get('why') or f"{p['ink']} % of the first pictures look drawn"} (drawn.jpg): write `- drawn: NN %` under Materials in DNA.md, or `run.py mode normal --said \"...\"`" if p else ""
 
 
 # ------------------------------------------------------------------------------------------------------------- the kit
@@ -574,7 +574,7 @@ def for_engine(page, name="toon3d"):
     else:
         page = page.replace("\n4. **Prove**", "\n\n" + shot + "\n4. **Prove**").replace("`TOON.shot({ id: '<name>', dur: 5, draw(S, t, u) { ... } })`", "`SHOTS.push({ id: '<name>', set, time, cam, dur: 5, draw(S, t, u) { ... } })`, as below")
     if name == "own":                                            # it lies in the kit and in the film, not in the skill
-        page = page.replace("$S/toon.py still toon", "toon/make.py still toon").replace("$S/toon.py still {{project}}", "{{project}}/make.py still {{project}}").replace("`toon.py strip toon", "`toon/make.py strip toon")
+        page = page.replace('"$S"/toon.py still toon', "toon/make.py still toon").replace('"$S"/toon.py still {{project}}', "{{project}}/make.py still {{project}}").replace("`toon.py strip toon", "`toon/make.py strip toon")
         page = page.replace("The engine is `@SCRIPTS@/../assets/toon/`;", "The engine is `toon/picture.js`, ours, beside `toon/make.py`;").replace("SHOTS.push({ id: '<name>', set, time, cam, dur: 5, draw(S, t, u) { ... } })", "SHOTS.push({ id: '<name>', dur: 5, draw(ctx, E) { ... } })")
     if name in ("cel", "blox"):                                  # their people are modules in people/
         page = page.replace("`toon/cast/`", "`toon/people/`").replace("toon/cast/<name>.js", "toon/people/<name>.js").replace("`project/cast/`", "`project/people/`").replace("special people into `cast/`", "special people into `people/`")

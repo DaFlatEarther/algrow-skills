@@ -4,12 +4,12 @@
 content, and the whole film is booked into one project without a blocker.
 
 **You need** `build/timeline.json`, the files in `project/assets/` (with `gsap.min.js` and the pack's own assets), and
-the pack. Run the commands from the film's job folder. `S=<skill_dir>/scripts`, `STYLE=../<slug>-pack/style`.
+the pack. Run the commands from the film's job folder. `S="<skill_dir>/scripts"`, `STYLE=../<slug>-pack/style`.
 
 **You leave behind** `project/index.html`, `project/timeline.json`, `project/shots.json`,
 `project/build_report.json`, and `audio/cues.json`. `run.py` checks: `build`.
 
-**A channel made in code**: `python $S/drawn.py start .` makes `project/` from the kit, with the look that was measured on the reference (no gloss on a drawing that has none); first the cast and the empty places are looked at (`review/CAST.md`), then the writers draw, one file of shots each ([drawn animation](../references/drawn-animation.md), 4 and 6). The rest of this page is not for it.
+**A channel made in code**: `python "$S"/drawn.py start .` makes `project/` from the kit, with the look that was measured on the reference (no gloss on a drawing that has none); first the cast and the empty places are looked at (`review/CAST.md`), then the writers draw, one file of shots each ([drawn animation](../references/drawn-animation.md), 4 and 6). The rest of this page is not for it.
 
 ## Actions
 
@@ -23,7 +23,7 @@ chapter, one file (`shots/c1.py`, `shots/c2.py`...). Nobody writes in another's 
 **Film while you write.** As soon as the first scene is there, start this in the background, with the look, fade and black of the end and the `--theme` that `book` gets (every filmed piece hangs on that file):
 
 ```bash
-python $S/fast_render.py project --out project/renders --watch --total SECONDS --theme $STYLE/pack/theme.css --look $STYLE/look.json --fade 3.5 --black 1.0      # --stop ends it
+python "$S"/fast_render.py project --out project/renders --watch --total SECONDS --theme $STYLE/pack/theme.css --look $STYLE/look.json --fade 3.5 --black 1.0      # --stop ends it
 ```
 
 It films every scene that is there and has its record (`mat/*.md` or `ASSETS.md`), takes a scene again when it changed and has been quiet for a minute, and shares the machine with the stills of the writers: at least half of the browsers stay with the film. A missing file stops only its own scene.
@@ -50,7 +50,7 @@ The call of a device is in the writer's table; the same without `film.py`, scene
 
 - `draw(t)` is called for every frame with `t` in seconds since the shot started. Everything on screen is computed from
   `t`: no timers, no randomness, no CSS animation. Helpers (`out`, `ein`, `mid`, `move`, `hl`, `reveal`, `vblur`) are
-  listed at the top of `$S/shotbook.py`.
+  listed at the top of `"$S"/shotbook.py`.
 - `ref`, `at` and `box` name the one reference moment the shot is compared with. Plain footage has one too: a footage
   shot of the reference with the same role.
 - `windows` lists every piece of footage (seconds in the source). The book scans them for hidden cuts.
@@ -66,7 +66,7 @@ The call of a device is in the writer's table; the same without `film.py`, scene
 is `look`, `moves` and `why`. When you cannot answer the third, the movement is decoration: remove it.
 
 **Everything complete in time.** A text or a marker that is finished only at the cut is the fault viewers name most. Every device of your own sends its times through `in_time()` of the
-pack's `common.py`. After writing: `python $S/shotbook.py late project IDS`, and write the seconds it gives.
+pack's `common.py`. After writing: `python "$S"/shotbook.py late project IDS`, and write the seconds it gives.
 
 **4. Join the shots.** Most cuts are the plain cut the reference uses. For each cut, check three things on paper:
 
@@ -76,29 +76,29 @@ pack's `common.py`. After writing: `python $S/shotbook.py late project IDS`, and
   while it is still fast looks like a mistake.
 - Consecutive shots about one thing follow each other directly.
 
-Before the first scene, read [transitions](../references/transitions.md): both pictures move, and `$S/transitions_pairs.py` shows every change before the render.
+Before the first scene, read [transitions](../references/transitions.md): both pictures move, and `"$S"/transitions_pairs.py` shows every change before the render.
 In the shot book the change is one word in the meta of the scene that arrives: `arrive="slide u"` (`whip l`, `push`, `dissolve`; a hard cut is the default), at
-the reference's rate. Film length, cues and words stay as they are. `python $S/lib/transitions.py project --look look/changes` shows all of them frame by frame. Cut the clip of an
+the reference's rate. Film length, cues and words stay as they are. `python "$S"/lib/transitions.py project --look look/changes` shows all of them frame by frame. Cut the clip of an
 arriving scene with half a second in front (`cutclip(..., before=.5)`); a sentence that types itself arrives by a cut.
 `cut` is the default. An entrance style that returns in more than a quarter of the shots becomes visible: vary it with
 the pack's other entrances.
 
 **5. Write the sound cues** as you build, as scene + event, so that a sound moves with its picture: `["pen", "d05 marker 1", "run", 0.22]` in `audio/cues_wX.json`. Before the mix, and again after any cut or text moved:
-`python $S/shotbook.py cues project audio/cues_w*.json --out audio/cues.json`. The file it writes: `audio/cues.json`, a list of `["file-stem", film_second, duration, volume]`.
+`python "$S"/shotbook.py cues project audio/cues_w*.json --out audio/cues.json`. The file it writes: `audio/cues.json`, a list of `["file-stem", film_second, duration, volume]`.
 Follow `style/sfx_map.json` (which event gets which sound) and use recorded files only. A sound lands on the frame
 where the thing happens. Write moves, hits, paper and pen strokes with their plain names (`whoosh`, `hit`, `paper`, `pen`), a volume that says how big the thing is (0.2 a
 small label, 0.6 the whole picture; a level measured on the channel, in dB under the voice, is `0.5 * 10^((18 - dB) / 10)`) and, for a whoosh, how long the move lasts. Then every one gets its own recording. A sound says
 what the eye sees: `pen` for crossing out, never glass or a crack where nothing breaks (R31):
 
 ```bash
-python $S/sfx_vary.py audio/cues.json --out audio/sfx --sources build/audio-sources.json     # OK: varied; answer every `look` line
+python "$S"/sfx_vary.py audio/cues.json --out audio/sfx --sources build/audio-sources.json     # OK: varied; answer every `look` line
 ```
 
 **6. Book the film.**
 
 ```bash
 python shots/c1.py && python shots/c2.py                 # every shot file
-python $S/shotbook.py book project --words build/words.json --total TOTAL --theme $STYLE/pack/theme.css \
+python "$S"/shotbook.py book project --words build/words.json --total TOTAL --theme $STYLE/pack/theme.css \
   --style $STYLE/style.json --fade 3.5 --black 1.0       # TOTAL, fade and black as in step 2
 ```
 
@@ -115,7 +115,7 @@ not to use.
 Then let the builders check their own shots, without any still:
 
 ```bash
-python $S/stills_check.py rules project --only s014,s015      # the finish rules, measured in the shot's page
+python "$S"/stills_check.py rules project --only s014,s015      # the finish rules, measured in the shot's page
 ```
 
 It needs one booking first. After that it reads the newest version of each shot.

@@ -4,7 +4,7 @@ For every channel whose pictures are MADE, not filmed: cartoons, inked 3D, block
 
 Everything is code, a function of time. No generated pictures, no Blender, no accounts. What is taken over is the manner. The channel's people, signs, jokes, frames and sounds never are: ours are new.
 
-`S=<skill_dir>/scripts`, `STYLE` = the kit's folder `style/`. Each step has: do, good when, command, usual mistake.
+`S="<skill_dir>/scripts"`, `STYLE` = the kit's folder `style/`. Each step has: do, good when, command, usual mistake.
 
 **The first hour**, one agent alone:
 
@@ -22,9 +22,9 @@ Then four stills, the user's eye, motion, and only then a film. After an hour wi
 **Do.** Take the channel's 3 newest videos (after `channel start` they lie in `reap/full/`, sharp clips in `reap/hd/`) and one from a year ago. A manner changes: build the newest one. Go through their time sheets from start to end and sort the pictures by KIND, with a share of the time for each: person near, people in a place, wide place alone, hand or thing in close-up, a second look (memory, night, print, chart), words alone. Write down two or three good moments (video and second) for each kind.
 **Good when** you can say "a minute of this channel is 40 % this, 30 % that", and each kind has its moments. Four to seven kinds are normal.
 ```
-python $S/analyze.py channel start "CHANNEL_URL" --out reap      # downloads, first sheets; says if it looks made in code and which technique to try
-python $S/drawn.py measure --reap reap                           # the same again by hand -> reap/drawn.json, reap/drawn.jpg
-python $S/drawn.py study "VIDEO.mp4" --out reap/study            # six pictures over the whole video, at full size
+python "$S"/analyze.py channel start "CHANNEL_URL" --out reap      # downloads, first sheets; says if it looks made in code and which technique to try
+python "$S"/drawn.py measure --reap reap                           # the same again by hand -> reap/drawn.json, reap/drawn.jpg
+python "$S"/drawn.py study "VIDEO.mp4" --out reap/study            # six pictures over the whole video, at full size
 ```
 **Usual mistake.** Looking at one nice frame, or at thumbnails: these are often made by another hand than the film. And mixing two eras. When the channel changed its manner, make one still in each (6) and let the user choose. Do not choose the newer one silently: on a drawn channel the older, hand-drawn manner may be the one people love.
 
@@ -43,10 +43,10 @@ python $S/drawn.py study "VIDEO.mp4" --out reap/study            # six pictures 
 | **motion** | new pictures a second; seconds a pose is held; seconds an action takes; length of a shot; still, push or flight | does it move on every picture or on every second one? Pull back before an action? What lives in the background? |
 
 ```
-python $S/drawn.py study "V1.mp4@1:12,2:40,3:05" "V2.mp4@0:31" --out reap/study    # -> study.jpg (picture, crops at full size, colours), STUDY.json
-python $S/drawn.py study "V1.mp4" --motion 1:10-1:40                                # new pictures a second, cuts, camera
-python $S/drawn.py cuts "V1.mp4" --out reap/cuts                                    # shots a minute (a counter for footage takes every new pose for a cut)
-python $S/analyze.py character "V1.mp4" --at 72 --out reap/character                # flat figures: head to body, eyes, outline against the head, flat or shaded. For 3D bodies: a ruler on the picture
+python "$S"/drawn.py study "V1.mp4@1:12,2:40,3:05" "V2.mp4@0:31" --out reap/study    # -> study.jpg (picture, crops at full size, colours), STUDY.json
+python "$S"/drawn.py study "V1.mp4" --motion 1:10-1:40                                # new pictures a second, cuts, camera
+python "$S"/drawn.py cuts "V1.mp4" --out reap/cuts                                    # shots a minute (a counter for footage takes every new pose for a cut)
+python "$S"/analyze.py character "V1.mp4" --at 72 --out reap/character                # flat figures: head to body, eyes, outline against the head, flat or shaded. For 3D bodies: a ruler on the picture
 ```
 **Good when** somebody who never saw the channel could draw one flat rectangle, one line and one shadow in the right colours from your notes.
 **Usual mistake.** Measuring on small copies (a line of 3 points becomes 1 and "there is none"), and measuring colours in the shadow without their partner in the light.
@@ -71,9 +71,9 @@ python $S/analyze.py character "V1.mp4" --at 72 --out reap/character            
 | two of these in one film | the one that carries the people; the other for its own shots, filmed alone and joined | both |
 
 ```
-python $S/run.py mode --dir DIR                                   # without a word: the table of the tools
-python $S/run.py mode --dir DIR drawn --engine NAME --said "..."  # the user's word; or in DNA.md under ## Materials: `- drawn: 95 %` and `- engine: NAME`
-python $S/drawn.py init STYLE                                     # style/toon with a grey look file and empty folders for people, places, shots
+python "$S"/run.py mode --dir DIR                                   # without a word: the table of the tools
+python "$S"/run.py mode --dir DIR drawn --engine NAME --said "..."  # the user's word; or in DNA.md under ## Materials: `- drawn: 95 %` and `- engine: NAME`
+python "$S"/drawn.py init STYLE                                     # style/toon with a grey look file and empty folders for people, places, shots
 ```
 `channel start` proposes one with its reason. It is right for most drawn channels and says when it is not sure. It cannot recognise 3D with real light: that looks like footage to it, so your eye decides. Two candidates left? One still of the same scene with each, 10 minutes, then you know. Still unsure: show the user the three pictures and ask.
 
@@ -96,9 +96,9 @@ Where the numbers go: for `toon` and `toon3d` the table in [drawn animation](dra
 ## 6. One still beside theirs, then four
 **Do.** Choose ONE of their pictures: a whole person who does something in a place, by day. Make the same KIND of picture with your people: same size of the person, same height of the camera, same amount of things. Lay them side by side. Name the ONE largest difference, in this order: brightness and colours, line, shadow, proportions, fullness, camera, small things. Change it. Again. After five or six rounds the largest difference is small. Then the three other kinds: a face close up, a wide place, the other light (night, memory).
 ```
-python $S/TOOL still DIR 1,2.5                                                      # toon.py, toon3d.py; cel.py and blox.py take shots: s01
-python $S/drawn.py beside STYLE --theirs "V1.mp4@1:12" --ours review/a.png          # match/beside.jpg, numbers of both, match/MATCH.md to fill in
-python $S/drawn.py beside STYLE --theirs "V1.mp4@1:12,2:40;V2.mp4@0:31,3:05" --ours a.png,b.png,c.png,d.png      # four pairs, and match/stranger.jpg
+python "$S"/TOOL still DIR 1,2.5                                                      # toon.py, toon3d.py; cel.py and blox.py take shots: s01
+python "$S"/drawn.py beside STYLE --theirs "V1.mp4@1:12" --ours review/a.png          # match/beside.jpg, numbers of both, match/MATCH.md to fill in
+python "$S"/drawn.py beside STYLE --theirs "V1.mp4@1:12,2:40;V2.mp4@0:31,3:05" --ours a.png,b.png,c.png,d.png      # four pairs, and match/stranger.jpg
 ```
 **The stranger.** Give `match/stranger.jpg` (eight pictures, mixed) to somebody who has seen neither the build nor your opinion, a fresh agent will do, and ask: "These come from two films. Which belong together, and how do you know?" Its reasons are your next corrections.
 **Good when** the stranger sorts them wrong, or only by the people in them.
@@ -108,8 +108,8 @@ python $S/drawn.py beside STYLE --theirs "V1.mp4@1:12,2:40;V2.mp4@0:31,3:05" --o
 ## 7. Motion
 **Do.** Three actions first: a walk with a stop, somebody takes, holds and puts down a thing, a face that changes when it hears something. Look at them as strips, every picture, beside a strip of theirs with the same action. Count: pull back, action, overshoot, hold.
 ```
-python $S/TOOL strip DIR 3-5 --fps 12          # cel.py, blox.py: strip DIR s05 --fps 10
-python $S/analyze.py frames "V1.mp4" --at 72 --span 2 --fps 12 --out reap/frames      # the same stretch of theirs: 2 seconds round 1:12
+python "$S"/TOOL strip DIR 3-5 --fps 12          # cel.py, blox.py: strip DIR s05 --fps 10
+python "$S"/analyze.py frames "V1.mp4" --at 72 --span 2 --fps 12 --out reap/frames      # the same stretch of theirs: 2 seconds round 1:12
 ```
 **Good when** the action can be read in the third picture, feet that stand do not slide, the hand closes round the thing and the thing goes with the hand, who sits really sits (hips on the seat, knees at its edge), the head goes first, one eyelid moves in every quiet stretch.
 **Usual mistake.** Everything starts and stops at the same moment; two people breathe in step; a hold in which nothing at all moves.

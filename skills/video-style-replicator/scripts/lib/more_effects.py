@@ -112,6 +112,11 @@ def plain(d):
     return re.sub(rf"^{re.escape(d['id'])}[_ ]", "", str(d.get("name") or d["id"]), flags=re.I).replace("_", " ")
 
 
+def own(d):
+    """not an effect of the channel: the user's own idea, one of another channel, or one made during a film (lib/own_effects.py)"""
+    return bool(d.get("origin") or d.get("from_film"))
+
+
 def cut(x, n=110):
     x = PP.cell(x)
     return x if len(x) <= n else x[:n].rsplit(" ", 1)[0] + " ..."
@@ -138,7 +143,7 @@ def stock(style, reap, base=None):
             lost.append(i)
     up = lambda d: str(d.get("verdict") or "").lower() == "cannot"
     built = base if base is not None else [i for i, d in eff.items() if PP.page(style, d).is_file() and not up(d) and i not in aside]      # one put aside by hand may have a page
-    wait = [i for i, d in eff.items() if i not in built and i not in lost and not up(d)]
+    wait = [i for i, d in eff.items() if i not in built and i not in lost and not up(d) and not own(d)]
     return eff, built, sorted(wait, key=lambda i: str(eff[i].get("priority", "")).lower() != "main"), lost
 
 
@@ -240,7 +245,8 @@ def open_kit(st, style, reap, ask):
     for code, _, m in films:
         if not near_(m):
             return f"{code}: none of the effects it was made from is in this kit, so there is no moment of the channel to lay it beside"
-    kept = was["kept"] if again else keep(style)
+    if not again:
+        begin(st, style, eff, built, ids, find)
     letter, n = next_id(style, eff)
     for k, (code, title, m) in enumerate(films):                 # it stands beside the channel's moment it came from, until its builder names a nearer one
         i, near = f"{letter}{n + k:02d}", near_(m)
@@ -261,13 +267,19 @@ def open_kit(st, style, reap, ask):
         vids = sorted({(d.get("reference") or {}).get("video") for d in eff.values()} - {None})
         url = (PP.jload(style / "style.json") or {}).get("source") or st.get("ref") or ""
         PP.put(reap / "start.json", PP.dump(dict(url=url, channel="", videos=[dict(id=v, title=v, duration=0, views=0, seen=True) for v in vids], small="done", sharp="done")))
-    st["more"] = dict(at=was.get("at") if again else now(), old=built, ids=ids, find=find, known=was["known"] if again else [i for i in eff], kept=kept,
-                      rounds=was["rounds"] if again else sorted(p.name for p in (style / "review").glob("round-*")), was=was["was"] if again else {k: st[k] for k in WAS if k in st})
-    if not again:                                                # its own clock: the hours of the first build stay in "was"
-        for k in WAS:
-            st.pop(k, None)
-        st.update(created=now(), began=now(), passed={})
+    if again:                                                    # the user's own effects of this update stay in it
+        was.update(ids=[*(i for i in was["ids"] if i in eff and eff[i].get("origin") and i not in ids), *ids], find=find)
     return ""
+
+
+def begin(st, style, eff, built, ids, find):
+    """the update is open: a copy of the kit first, then its own clock; the hours of the first build stay in "was\""""
+    style = Path(style)
+    st["more"] = dict(at=now(), old=built, ids=ids, find=find, known=[*eff], kept=keep(style), was={k: st[k] for k in WAS if k in st},
+                      rounds=sorted(p.name for r in ("round-*", "own-*") for p in (style / "review").glob(r)))
+    for k in WAS:
+        st.pop(k, None)
+    st.update(created=now(), began=now(), passed={})
 
 
 def wanted(st, eff):
@@ -288,7 +300,7 @@ def have_clip(style, reap, d):
 
 def clips(style, reap, devs):
     """reap/more_clips.json: the moments to download again, with a second before and after, for `channel clip --list`. -> the ids without a clip"""
-    gone, out = [d for d in devs if not have_clip(style, reap, d)], []
+    gone, out = [d for d in devs if not have_clip(style, reap, d) and not own(d)], []
     for d in gone:
         r = d["reference"]
         a, n = float(r["start"]), float(r["end"]) - float(r["start"])
@@ -312,11 +324,14 @@ def steps(st, style, reap, S):
         p = Path(p).resolve()
         return p.relative_to(d).as_posix() if d in p.parents else p.as_posix()
     new = [i for i in [*m["ids"], *found(st, eff)] if i in eff]
-    todo, L, left = [i for i in new if not PP.page(style, eff[i]).is_file()], [], still_to_find(st, eff)
+    mine = [i for i in new if eff[i].get("origin")]              # `run.py idea` says what they need
+    todo, L, left = [i for i in new if i not in mine and not PP.page(style, eff[i]).is_file()], [], still_to_find(st, eff)
     r, lst = near(reap), near(PP.list_file(reap))
     gone = clips(style, reap, [eff[i] for i in todo])
     if gone:
         L += [f"{S}/analyze.py channel clip --out {r} --list {r}/more_clips.json", f"{S}/analyze.py channel moments {lst} --out {r} --only {' '.join(gone)}"]
+    if mine:
+        L.append(f"{', '.join(mine)}: the user's own, step by step with {S}/run.py idea --dir .")
     if todo:
         k = min(8, len(todo))
         L.append(f"hand out {', '.join(todo)} to {k} builder{'s' if k > 1 else ''}, as in steps/1-pack.md from part 4 on: `compare.py prove {near(style)} --only THEIR_IDS`, never without --only")
@@ -434,7 +449,7 @@ def undo(st, style):
     K, aside = S / m["kept"], []
     new = [f for r in ("parts", "pack/devices", "pack/compositions") for f in (S / r).glob("*") if f.is_file() and not (K / f.relative_to(S)).exists()]
     new += [p for p in (S / "proof").glob("*") if p.is_dir() and p.name not in m["old"] and PP.ID.fullmatch(p.name)]
-    new += [p for p in (S / "review").glob("round-*") if p.name not in m["rounds"]]
+    new += [p for r in ("round-*", "own-*") for p in (S / "review").glob(r) if p.name not in m["rounds"]] + [p for p in (S / "own").glob("*") if p.name in m["ids"]]
     for f in new:
         g = K / "unfinished" / f.relative_to(S)
         g.parent.mkdir(parents=True, exist_ok=True)

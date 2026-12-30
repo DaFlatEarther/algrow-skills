@@ -18,7 +18,7 @@ First line of every shell: `export S={{skill}}/scripts PYTHONPATH={{skill}}/scri
 
 **Written by hand again and again in the last films, ready now** (header of `shots/film.py`): a page on which the camera goes from the headline to a sentence `walk()`; a coloured or dark page as black on white, without its buttons `paper()`; one more layer over a device, or other words in it `over()`; some words of a phrase `part()`.
 **Material.** `WAITS d05: clip_d05.mp4` is on its way under that name: go on with the rest. Not there at the end: the nearest real thing. No ffmpeg, contact sheets, crops or word boxes of your own:
-- closer look: `python $S/clip_index.py look . look/w{{N}}_a.jpg "clip_d05 0-4 0.25"`. A video that `ALREADY SERVES` other scenes only when the scene is about that very video.
+- closer look: `python "$S"/clip_index.py look . look/w{{N}}_a.jpg "clip_d05 0-4 0.25"`. A video that `ALREADY SERVES` other scenes only when the scene is about that very video.
 - words that are not on the page piece: tell the lead (`mark` in the plan). `SAME SECONDS` after a cut: take other seconds at once.
 
 ## What decides whether the film is accepted

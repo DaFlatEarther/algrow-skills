@@ -1,6 +1,6 @@
 # Real assets: logos, official media, posts and screens
 
-Open this when a line names a brand, a product, an app, an event, a post or a document. `S=<skill_dir>/scripts`. A copy of
+Open this when a line names a brand, a product, an app, an event, a post or a document. `S="<skill_dir>/scripts"`. A copy of
 a style looks poor when the reference shows the real stage, the real app and the real post, and yours shows a stock city.
 Everything here works without accounts or keys.
 

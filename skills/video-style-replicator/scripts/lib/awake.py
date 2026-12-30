@@ -185,6 +185,8 @@ def start(d, hours=HOURS):
         time.sleep(0.1)
     if rec and rec.get("how") and ours(rec):
         return f"computer kept awake until {_clock(rec['until'])} at most (pid {rec['pid']}, {rec['how']}; the screen may turn off, a laptop's lid stays open)"
+    if os.name == "nt" or sys.platform == "darwin" or rec and rec.get("how") == "starting":      # both always have what it needs: only slow to begin
+        return "the process that keeps the computer awake is still starting (the computer is busy): `run.py status` shows it, or `lib/awake.py status --dir JOB`"
     return "the computer is NOT kept awake (no caffeinate or systemd-inhibit here): turn its sleep off for this job"
 
 

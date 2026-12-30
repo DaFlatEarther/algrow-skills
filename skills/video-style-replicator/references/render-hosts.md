@@ -1,20 +1,20 @@
 # Render hosts: this machine or a rented GPU
 
 Open this when you prepare a rented host, when a render fails, or when a local render makes the machine unusable.
-`S=<skill_dir>/scripts`. The normal commands are in step 5.
+`S="<skill_dir>/scripts"`. The normal commands are in step 5.
 
 ## On this machine
 
 **Keeping it usable.** Every script of the skill runs below normal priority. When the user says that the computer is slow,
-run `python $S/lib/priority.py power light` at once: it moves the running programs too, and it wins over every level set
+run `python "$S"/lib/priority.py power light` at once: it moves the running programs too, and it wins over every level set
 in a shell. Then have at most two heavy programs at work and keep 6 GB of memory free. `power normal` or `power full`
 when the user has left. `VSR_PRIORITY=idle|below|normal` sets the level of one shell; never write `normal` into the brief
 of a helper, and prefer `below`, because on Windows the idle class can leave a process almost unscheduled. For the HyperFrames
 command, use the wrapper:
 
 ```bash
-python $S/lib/priority.py npx hyperframes@0.8.162 render project ...        # macOS, Linux
-python $S/lib/priority.py npx.cmd hyperframes@0.8.162 render project ...    # Windows: npx.cmd, not npx
+python "$S"/lib/priority.py npx hyperframes@0.8.162 render project ...        # macOS, Linux
+python "$S"/lib/priority.py npx.cmd hyperframes@0.8.162 render project ...    # Windows: npx.cmd, not npx
 ```
 
 `--workers` sets how many Chrome windows render at once: 2 or 3 on a laptop. If the machine slows down for its user,
@@ -57,12 +57,12 @@ machines when it reaches zero.
 **During the film**
 
 ```bash
-python $S/pod_pipeline.py up --state <slug> --hours 3                 # at the start of step 4; it deletes itself after --hours
-python $S/pod_pipeline.py sync project --state <slug>                 # after each chapter: uploads what is new, cuts clips in the background
-python $S/pod_pipeline.py scan project --state <slug>                 # hidden cuts in the footage windows (instead of the book's scan)
-python $S/pod_pipeline.py snap project --state <slug> --at 1,2.5 --out project/stills
-python $S/pod_pipeline.py status project --state <slug>
-python $S/pod_pipeline.py down --state <slug>                         # at delivery
+python "$S"/pod_pipeline.py up --state <slug> --hours 3                 # at the start of step 4; it deletes itself after --hours
+python "$S"/pod_pipeline.py sync project --state <slug>                 # after each chapter: uploads what is new, cuts clips in the background
+python "$S"/pod_pipeline.py scan project --state <slug>                 # hidden cuts in the footage windows (instead of the book's scan)
+python "$S"/pod_pipeline.py snap project --state <slug> --at 1,2.5 --out project/stills
+python "$S"/pod_pipeline.py status project --state <slug>
+python "$S"/pod_pipeline.py down --state <slug>                         # at delivery
 ```
 
 **Clips are described, not encoded here.** In a shot file:
@@ -94,10 +94,10 @@ film took about 52 minutes when clips and finish were made on the laptop.
 **On a rented GPU host.** Faster, costs money, and is only started if the user agreed to it:
 
 ```bash
-python $S/pod_pipeline.py sync project --state <slug>
-python $S/pod_pipeline.py render project --state <slug> --audio build/mix.wav --look-png LOOK.png --grain 2 \
+python "$S"/pod_pipeline.py sync project --state <slug>
+python "$S"/pod_pipeline.py render project --state <slug> --audio build/mix.wav --look-png LOOK.png --grain 2 \
   --fade 3.5 --black 1.0 --out out/final.mp4
-python $S/pod_pipeline.py down --state <slug>            # when the film is delivered
+python "$S"/pod_pipeline.py down --state <slug>            # when the film is delivered
 ```
 
 Measured for a 9 min 38 s film: 6 to 7 minutes from booked project to final file, about $0.90 for the hour of

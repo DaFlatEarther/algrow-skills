@@ -986,6 +986,7 @@ def main():
     ap.add_argument("--inv-minutes", type=float, help="inventory: minutes read of a video over 20 min, in windows from start to end (default 10; 0 = all)")
     ap.add_argument("--subject", default="", help="start: words of the new film's subject: videos about it come first")
     ap.add_argument("--wait", action="store_true", help="start: stay until the small copies are read and the candidates are drawn")
+    ap.add_argument("--enough", action="store_true", help="start: the user accepts the list from the videos that are there, some are missing")
     ap.add_argument("--minutes", type=float, default=9, help="start: give the hands back after this time at the latest (the downloads go on)")
     ap.add_argument("--only", nargs="+", default=[], help="moments: only these effects")
     ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there; "

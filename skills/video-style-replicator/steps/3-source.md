@@ -4,7 +4,7 @@
 `project/assets/`. Shots are designed after their material exists, because the material decides the framing.
 
 **You need** `build/plan.json` and `build/timeline.json`. Run the commands from the film's job folder.
-`S=<skill_dir>/scripts`, `STYLE=../<slug>-pack/style`.
+`S="<skill_dir>/scripts"`, `STYLE=../<slug>-pack/style`.
 
 **You leave behind** `project/assets/` (one file per use, named after its shot), `build/picks.json`, `ASSETS.md`,
 `CREDITS.md`. `run.py` checks: `sourcing`.
@@ -75,9 +75,9 @@ does it last long enough without a cut, is the subject where the device shows it
 **5. Put the final files in `project/assets/`**, named after the shot (`s014.mp4`, `s021_page.png`):
 
 ```bash
-python $S/source_queue.py window SOURCE.mp4 --ss 83.2 --t 4.0 --out project/assets/s014.mp4   # 1920x1080, 30 fps, scanned for cuts
-python $S/normalize_clips.py MY_FILES --out build/clips --fps 30      # for files from elsewhere: bars, HDR, frame rate
-python $S/reframe.py fix CLIP.mp4 --box auto --out build/clips            # a small sharp picture inside a larger frame
+python "$S"/source_queue.py window SOURCE.mp4 --ss 83.2 --t 4.0 --out project/assets/s014.mp4   # 1920x1080, 30 fps, scanned for cuts
+python "$S"/normalize_clips.py MY_FILES --out build/clips --fps 30      # for files from elsewhere: bars, HDR, frame rate
+python "$S"/reframe.py fix CLIP.mp4 --box auto --out build/clips            # a small sharp picture inside a larger frame
 ```
 
 - `window` reports a source cut inside the clip and writes a strip: look at it. Leave about 0.3 s spare at each end.
@@ -90,13 +90,13 @@ python $S/reframe.py fix CLIP.mp4 --box auto --out build/clips            # a sm
 **6. Are the pictures clean?** (rule R30)
 
 ```bash
-python $S/asset_check.py project/assets --kit style/pack/assets --out review      # -> review/CLEAN.md, review/clean.jpg
+python "$S"/asset_check.py project/assets --kit style/pack/assets --out review      # -> review/CLEAN.md, review/clean.jpg
 ```
 It names cut-outs that are cropped straight on a side (`cut-flat`) or at the bottom (`cut-foot`: a camera without its base looks like a square), have a line of the old background round them or bits beside them, pictures that are too small, blown up or full of
 jpeg squares. Look at `clean.jpg`, then clean the picture or take a better one. One that is fine as it is used: `- asset NAME: why` in
 `review/DISMISSED.md`. Prefer the largest file of the source page, never its thumbnail.
 
-`python $S/source.py filler .` must name no `FILLER` (anonymous stock on a line about the subject). One that is right all the same: `- filler ID: why` in `review/DISMISSED.md`.
+`python "$S"/source.py filler .` must name no `FILLER` (anonymous stock on a line about the subject). One that is right all the same: `- filler ID: why` in `review/DISMISSED.md`.
 
 **7. Write the records** as you go.
 

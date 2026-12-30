@@ -11,8 +11,8 @@ The channel is made in code: {{two sentences: what a viewer sees, how it feels}}
    what the body does before, during and after the action, in pictures counted.
 2. **Decide what is ours.** The manner is theirs. The person, the place, the words on the signs and the joke are our own, on another subject. Write it into `ours` of the part before you draw. When a viewer of the channel would say "that is him", it is a copy.
 3. **Draw** `toon/shots/<name>.js`, one shot: `TOON.shot({ id: '<name>', dur: 5, draw(S, t, u) { ... } })`. New people go into `toon/cast/<name>.js`, places and things into `toon/sets/<name>.js`, so that a film can use them; the demo only calls them. Everything is computed from `t`.
-   Look at stills first (`python $S/toon.py still toon 1,3 --out {{X}}`), then at every action (`toon.py strip toon 1-3 --out {{X}}`).
-4. **Prove**: `python $S/drawn.py demo . <ID>,<ID>` films the demo, then `python $S/compare.py prove . --only <ID>,<ID>`. Look at every `proof/<ID>/strip.jpg`: is ours as rich, as alive, as quick? Repair the largest difference first. Two rounds, then go on.
+   Look at stills first (`python "$S"/toon.py still toon 1,3 --out {{X}}`), then at every action (`toon.py strip toon 1-3 --out {{X}}`).
+4. **Prove**: `python "$S"/drawn.py demo . <ID>,<ID>` films the demo, then `python "$S"/compare.py prove . --only <ID>,<ID>`. Look at every `proof/<ID>/strip.jpg`: is ours as rich, as alive, as quick? Repair the largest difference first. Two rounds, then go on.
 
 ## What a demo of each kind has to show
 - **L look**: one full picture of a place with two people, then the same in the other state (night, bad years, a memory).

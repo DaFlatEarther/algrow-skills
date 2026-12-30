@@ -3,6 +3,7 @@
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
+import computer  # noqa: E402  (the lists of what is needed)
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
     frontdoor.start("doctor.py")
@@ -22,22 +23,15 @@ def line(status, name, hint=""):
 
 
 line("OK" if sys.version_info >= (3, 10) else "MISSING", f"python {sys.version.split()[0]}", "need 3.10+")
-for exe, hint in [("ffmpeg", "install ffmpeg and put it on PATH"),
-                  ("ffprobe", "comes with ffmpeg"),
-                  ("yt-dlp", "optional: pip install yt-dlp  (reference links, YouTube b-roll)")]:
+for exe, hint in computer.PROGRAMS:
     line("OK" if shutil.which(exe) else ("OPTIONAL" if exe == "yt-dlp" else "MISSING"), exe, hint)
 
-for mod, pkg, required in [("numpy", "numpy", True), ("cv2", "opencv-python", True),
-                           ("PIL", "Pillow", True), ("scipy", "scipy", True),
-                           ("scenedetect", "scenedetect[opencv]", True), ("requests", "requests", True),
-                           ("yt_dlp", "yt-dlp", False), ("torch", "torch", False), ("transformers", "transformers", False),
-                           ("sentencepiece", "sentencepiece", False), ("faster_whisper", "faster-whisper", False),
-                           ("psutil", "psutil", False), ("playwright", "playwright", False)]:
+for mod, pkg, required in computer.PACKAGES:
     try:
         importlib.import_module(mod)
         line("OK", pkg)
     except ImportError:
-        line("MISSING" if required else "OPTIONAL", pkg, f"pip install {pkg}"
+        line("MISSING" if required else "OPTIONAL", pkg, f"{computer.python()} -m pip install {pkg}"
              + ("" if required else "  (fallback / feature off without it)"))
 
 if shutil.which("nvidia-smi") and "torch" in sys.modules:   # the words, the picture search and the cut-outs run on the card with it
@@ -77,9 +71,9 @@ hf = shutil.which("hyperframes")
 print(f"{'OK' if hf else 'ABSENT':9} hyperframes CLI" + ("" if hf else "  -> npm i -g hyperframes on the render host "
       "(or npx hyperframes ...); hf_build.py only writes the project, it never needs it"))
 chrome = next((p for p in [shutil.which("chrome"), shutil.which("google-chrome"), shutil.which("chromium"),
-               os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe")] if p and os.path.exists(p)), None)
+               "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe")] if p and os.path.exists(p)), None)
 print(f"{'OK' if chrome else 'ABSENT':9} chrome" + ("" if chrome else "  -> the render host's HyperFrames downloads its own; "
       "qa_gate audit / finish_audit run there"))
 
-print("\nREADY" if ok else "\nNOT READY - install the MISSING items above")
+print(("\nREADY" + ("" if node and major >= 22 else " to measure and to collect material. NOT ready to build and render: Node.js 22 or later is missing. Install it before a kit or a film")) if ok else "\nNOT READY - install the MISSING items above")
 sys.exit(0 if ok else 1)

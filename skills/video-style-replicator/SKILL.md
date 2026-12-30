@@ -14,7 +14,9 @@ This skill reverse-engineers a channel's editing style and reuses it on another 
 3. **Produce.** Make a new video on a different subject in that style, with real material of the new subject. Target:
    under 1 hour for about 10 minutes of film, render included when the render machine allows it.
 
-The two times are targets (last films of 10 minutes: 73 and 77.5 minutes on a laptop; a kit of 40 effects: 67). Give the user the real time.
+The two times are targets (last films of 10 minutes: 73 and 77.5 minutes on a laptop; a kit of 40 effects: 67). They hold for
+channels edited from footage, pages and cards. People and places drawn or built in code take longer: rendering alone took 21 minutes for 74 s of
+round 3D people. No full hour has been timed for that kind: say so. Give the user the real time.
 
 What is copied is the way of editing, never the channel's footage, logo, name, voice or script. The user brings the
 narration: every cut is timed on its words, so a film needs one.
@@ -54,6 +56,7 @@ before anyone sees the film, and when time is left, the weakest effects get it. 
 | a new video in a channel's style | the `pack` job if no finished pack exists, then the `film` job: steps 2 to 6 |
 | another video in a style that already has a finished pack | the `film` job only, pointed at that pack |
 | more effects of the channel in a finished pack | no new job: `run.py more`, see [step 1, More effects later](steps/1-pack.md#more-effects-later) |
+| **new** effects in a finished pack, that its channel does not have: described in words, seen on another channel, or in a picture ("a table like this but in my style", "add this channel's effects to my kit", "can we make one where ...") | no new job: `run.py idea`, see [new effects](references/new-effects.md). They say it in any words, you show two drafts, then the clip; it joins after their yes |
 | a channel where a **person talks to the camera**, and that person's own take is there | the same jobs, with [creator mode](references/creator.md): the kit as always, then the take is cut and carried by the kit's graphics; voice, face, room and light stay as they were filmed |
 | a channel whose pictures are **made, not filmed**, known or never seen before (cartoon, 3D cartoon, blocks, toys, paper, pixels ...), or a video in such a manner | the same jobs, and **first [code-made channels](references/code-made-channels.md)**: look, measure, choose the technique, one still beside theirs, then the film. It replaces sourcing, devices and footage rules. `channel start` proposes a technique with its reason, `run.py mode` shows the tools and what holds, `run.py mode drawn --engine NAME --said "..."` sets it |
 | a channel **made in 3D** that opens things up and shows how they work, or a video in such a style | the same jobs; the scenes are built with `scene3d.py new DIR --explainer` (cuts, exploded views, gears, name tags): [3D, first section](references/3d.md#how-it-works-look-inside-a-thing). Real events told in small 3D scenes: [3D documentary](references/3d-documentary.md). Never for other channels (R21) |
@@ -71,7 +74,6 @@ side, and [the timetable](steps/0-timetable.md) says who does what at which minu
 Ask only for what you cannot work out, in one message: the reference (a channel link is best, 2 or 3 of its videos are
 good, a single video mixes the style with its subject), the content (a voice-over is best, then a script or a topic),
 the aspect ratio and length, and where the film can be rendered (this machine, or a rented GPU host).
-
 **Before the first film with a kit, ask in the same message whether they want music.** `run.py start` prints a block "ASK THE USER NOW" until the answer is
 stored. Two sentences, in the user's own language:
 
@@ -86,19 +88,20 @@ first lines, repeat it in your message.
 ## Setup and the job runner
 
 ```bash
-S=<skill_dir>/scripts                      # <skill_dir> is the folder of this file; on Windows write it as C:/...
-pip install -r $S/requirements.txt
-python $S/doctor.py                        # OK / MISSING lines; REQUIREMENTS.md says what each tool is for
-python $S/run.py start --dir work/<slug>-pack --job pack --ref CHANNEL_URL     # also keeps the computer awake (--no-awake: not)
-python $S/run.py start --dir work/<slug>-film --job film --ref CHANNEL_URL --content "voice.mp3" \
+S="<skill_dir>/scripts"                      # <skill_dir> is the folder of this file; on Windows write it as C:/... Where `python` is not found (Mac, Linux): python3
+python -m pip install -r "$S"/requirements.txt
+python "$S"/doctor.py                        # OK / MISSING lines; REQUIREMENTS.md says what each tool is for
+python "$S"/run.py start --dir work/<slug>-pack --job pack --ref CHANNEL_URL     # also keeps the computer awake (--no-awake: not)
+python "$S"/run.py start --dir work/<slug>-film --job film --ref CHANNEL_URL --content "voice.mp3" \
   --output 16:9,10min --set reap=../<slug>-pack/reap --set style=../<slug>-pack/style
-python $S/run.py status --dir DIR          # what is done, the minutes per step, the next step, its commands
-python $S/run.py check STEP --dir DIR      # one step in detail
-python $S/run.py finish --dir DIR          # prints FINISHED only when every step has its evidence
-python $S/run.py music --dir DIR no --said "..."   # does the user want music: yes, no, or their own files; without an answer it shows the one that holds
-python $S/run.py more --dir KIT            # a finished pack: what is in it, what waits; `--effects 10` adds the next ones, at any time
-python $S/run.py mode --dir DIR            # are the pictures made in code? shows the mode and the tools; `drawn --engine NAME` or `normal` with --said "..." sets the user's word
-python $S/lib/priority.py power light      # the user says the computer is slow: at once, also for what already runs; `power normal` / `full` when they have left
+python "$S"/run.py status --dir DIR          # what is done, the minutes per step, the next step, its commands
+python "$S"/run.py check STEP --dir DIR      # one step in detail
+python "$S"/run.py finish --dir DIR          # prints FINISHED only when every step has its evidence
+python "$S"/run.py music --dir DIR no --said "..."   # does the user want music: yes, no, or their own files; without an answer it shows the one that holds
+python "$S"/run.py more --dir KIT            # a finished pack: what is in it, what waits; `--effects 10` adds the next ones, at any time
+python "$S"/run.py idea --dir KIT "their words"      # an effect the channel never made; `--from LINK`: effects of another channel in the look of this kit; `--picture FILE`; nothing: what is open
+python "$S"/run.py mode --dir DIR            # are the pictures made in code? shows the mode and the tools; `drawn --engine NAME` or `normal` with --said "..." sets the user's word
+python "$S"/lib/priority.py power light      # the user says the computer is slow: at once, also for what already runs; `power normal` / `full` when they have left.
 ```
 
 `run.py` checks the files each step must leave behind, because it is easy to believe a step was done when it was
@@ -296,7 +299,7 @@ in brackets are rows of `stills_check.py`, which measures them before the render
 
 The job is finished when `run.py finish` prints FINISHED; paste its checklist in your reply. If you must stop earlier
 (a missing tool, a decision only the user can make), paste `run.py status`, say what is left, and do not call the work
-finished. `finish` lets the computer sleep again; when you stop earlier, run `python $S/lib/awake.py stop --dir DIR` (it ends by
+finished. `finish` lets the computer sleep again; when you stop earlier, run `python "$S"/lib/awake.py stop --dir DIR` (it ends by
 itself after 6 hours).
 
 **Give the user the text for the video's description.** `finish` writes it to `out/DESCRIPTION.txt` and prints it: every track that is really in the mix, then
@@ -313,3 +316,4 @@ made during the films. Ask in the user's own language, in two sentences, and say
 About 10 more take 35 minutes, or 45 when some must first be found in other videos of the channel. These are estimates from that one measured kit (8
 builders side by side); alone it takes longer, so say so. Yes: `run.py more --dir KIT --effects 10`. No: `run.py more --dir KIT --no "their words"`, and
 nobody asks again. They can still ask for more at any time, after a no or before the second film.
+The same message says in half a sentence that they can also have new ones made: described in their own words, or from another channel they like ([new effects](references/new-effects.md)).

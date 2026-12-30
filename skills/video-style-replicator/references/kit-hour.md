@@ -20,7 +20,7 @@ So everything is arranged for the builders to start early, all together, with no
 - **The list of moments is checked before anybody builds.** For each device one still of the reference at the second you wrote down. A wrong second costs a builder ten minutes and comes back in the review.
 - **A brief is one page** (`BUILDER.md`, which `pack init` brings): the ids, for each the moment `VIDEO@m:ss.s` and its length, the shared file of fonts and colours, what may be written, the commands to look and to film.
 - **The most used first.** 15 to 20 effects carry the channel. Each builder starts with those of its own list, and the film leans on them.
-- **Film in batches, in the background**, and work on the next device meanwhile: at most two or three `prove` calls at a time, each with several effects: every waiting call holds 300 to 450 MB. (With `VSR_PROOF_DESK=on` one camera serves all builders in the order of their calls and a waiting call costs nothing; `python $S/lib/proof_desk.py status style` shows the line. Still being measured, so it is off by itself.) Findings go into `style/parts/<ID>.json` and `NOTES.md`.
+- **Film in batches, in the background**, and work on the next device meanwhile: at most two or three `prove` calls at a time, each with several effects: every waiting call holds 300 to 450 MB. (With `VSR_PROOF_DESK=on` one camera serves all builders in the order of their calls and a waiting call costs nothing; `python "$S"/lib/proof_desk.py status style` shows the line. Still being measured, so it is off by itself.) Findings go into `style/parts/<ID>.json` and `NOTES.md`.
 
 ## How to look
 
@@ -28,7 +28,7 @@ A device is right when its **entrance and its exit** are right, and stills do no
 second, starting a full second **before** the effect begins:
 
 ```bash
-python $S/look.py strips --pair ref/1080/VIDEO.mp4@14:44.5 style/proof/D07/ours/clip.mp4@0 --seconds 4 --fps 10 --out look/D07.jpg
+python "$S"/look.py strips --pair ref/1080/VIDEO.mp4@14:44.5 style/proof/D07/ours/clip.mp4@0 --seconds 4 --fps 10 --out look/D07.jpg
 ```
 
 Compare in this order: what comes first and what follows, how long each part takes, how big it is, what shows through what, how it leaves.

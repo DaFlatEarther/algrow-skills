@@ -91,7 +91,7 @@ from d07 import *
 B = Book(HERE.parent)
 face_ringed(B, "d07_face_ringed", 0, 105, "photo/crew_portrait.jpg", (835, 175, 1040, 465), "Michael\nCollins", focus=(.5, .35), name_at=(1300, 120))
 ```
-Then `python $S/look.py stills pack d07_face_ringed@0,0.6,1.3,3.3 --out look/D07.jpg` and `python $S/compare.py prove style --only D07`.
+Then `python "$S"/look.py stills pack d07_face_ringed@0,0.6,1.3,3.3 --out look/D07.jpg` and `python "$S"/compare.py prove style --only D07`.
 
 `parts/D07.json` (the file is there with id, moment and reference: fill these):
 ```json

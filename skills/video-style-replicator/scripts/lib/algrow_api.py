@@ -50,6 +50,24 @@ def key():
     return k
 
 
+NOT_NOW = {401: "Algrow does not accept the key of this computer", 402: "the Algrow subscription is not active (a payment is open, or the plan ended): the billing page on Algrow shows it",
+           403: "the Algrow plan does not include downloads for this key"}
+
+
+def not_now(wait=6):
+    """why Algrow takes no downloads with this key, "" when it does. One question that costs no download: a key alone says nothing, with an ended
+    subscription the first request is refused"""
+    try:
+        q = urllib.request.Request(API + "/api/usage", headers={"Authorization": "Bearer " + key(), "Accept": "application/json", "User-Agent": "video-style-replicator/1.0"})
+        urllib.request.urlopen(q, timeout=wait).close()
+    except urllib.error.HTTPError as e:
+        e.close()
+        return NOT_NOW.get(e.code, "")                           # any other answer: it is there, the downloads themselves will tell
+    except (OSError, ValueError):
+        return "Algrow cannot be reached right now"
+    return ""
+
+
 class Stop(RuntimeError):
     """no more downloads in this run"""
 
@@ -110,6 +128,9 @@ class Algrow:
             plan = str(self.call("GET", "/api/health", tmo=30).get("plan") or "").lower()
         except RuntimeError as e:
             self.dead, self.why = True, str(e)
+            return
+        if plan not in PLANS and (why := not_now()):      # the health page answers without a plan too
+            self.dead, self.why = True, why
             return
         self.plan = plan
         self.few, self.hour = PLANS.get(plan, PLANS["starter"])
@@ -175,7 +196,7 @@ class Algrow:
                 except RuntimeError as e:
                     c, t = getattr(e, "code", 0), getattr(e, "text", "")
                     if c in (401, 402, 403) or c == 429 and re.search(r"(?i)hour|upgrade|plan", t) and not MANY.search(t):
-                        self.dead, self.why = True, str(e)
+                        self.dead, self.why = True, NOT_NOW.get(c) or str(e)
                         raise Stop(self.why) from None
                     if c not in (429, 504):
                         raise

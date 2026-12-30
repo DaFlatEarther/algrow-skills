@@ -1,7 +1,7 @@
 # Editing QA: the gate's rows and the faults behind them
 
 Open this when the gate reports a blocker, to learn what the row means, what causes it and which hits are usually false.
-`S=<skill_dir>/scripts`.
+`S="<skill_dir>/scripts"`.
 
 Every fault below was noticed by viewers in a finished video, in every kind of style.
 

@@ -1,7 +1,7 @@
 # Measuring a reference: tools and how to read them
 
 Open this when a step asks you to measure something (motion, type, light, sound, camera), or when you need to know what
-a number in `analysis.json` means. `S=<skill_dir>/scripts`. The scripts find *when* things happen; you still have to
+a number in `analysis.json` means. `S="<skill_dir>/scripts"`. The scripts find *when* things happen; you still have to
 look to know *what* happens. Every script lists all its options with `-h`.
 
 ## Which tool answers which question

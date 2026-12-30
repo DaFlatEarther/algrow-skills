@@ -1,5 +1,5 @@
 """demo_shelf.py - every effect of the shelf once, filled with the ready material set (analyze.py pack material get). A builder copies a call and changes its content.
-    python demo_shelf.py [counter bars ...]      writes the compositions of the demos into this pack; then: python $S/look.py stills PACK --changed --out sheet.jpg"""
+    python demo_shelf.py [counter bars ...]      writes the compositions of the demos into this pack; then: python "$S"/look.py stills PACK --changed --out sheet.jpg"""
 import json
 import os
 import sys

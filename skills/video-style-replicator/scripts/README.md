@@ -38,6 +38,7 @@ every option. The modules in `lib/` are called by these.
 | `local_render.py` | the fallback for scenes that need HyperFrames' own player, slower | 5 |
 | `fingerprint.py` | the film as a whole against the channel: `measure`, `gate`, `sheet`, `blind` | 1, 5 |
 | `materials_check.py` | the scene list against the channel's shares of footage, pages, people and 3D; `--built` names videos that serve too many scenes | 2, 5 |
+| `lib/camera_pace.py` | our camera against theirs in five numbers, on a test clip or a film: speed, first and last picture, size change, near against far, shots that hardly move; a sentence with the number to type for each one that is off, strips of the three shots of theirs that differ most | 1, 4, 5 |
 | `edge_check.py` | every line of text and every marked phrase against the frame edges through the whole camera move, before any render | 5 |
 | `motion_check.py` | arrivals, boxes, tilted bars, camera stops, things gone for a few frames, scene ends and grounds, frame by frame | 5 |
 | `picture_check.py` | pictures that go dark at once, an older layer in a fade, a picture shown twice | 5 |
@@ -106,10 +107,12 @@ every option. The modules in `lib/` are called by these.
   first (`--from FILE_OR_DIR`), else one YouTube lookup per video. Exact starts, checked against the sweep, listed in `hd/clips.json`.
 - `awake.py start|status|stop --dir JOB` keeps the computer from sleeping: one process per job, 6 hours at most. `run.py` calls it.
 - `priority.py CMD ...` runs any command below normal priority; `priority.py power light|normal|full` says how much of the computer every script may take (`browsers()` and `heavy()` in it are the common budget), `priority.py watch --dir JOB` keeps the programs of a job off the slow cores (Windows).
+- `computer.py` (what the skill needs on a computer: the lists of `doctor.py`; how a command is written for its shell).
 - `recorded_audio.py` adds a credited soundtrack to a picture and verifies it.
 - The kit: `first_files.py` (which videos, all downloads together), `first_look.py` (candidate pages), `effect_moments.py` (one clip, still and strip per effect), `material_set.py` (demo pictures, list in
   `assets/material_set.json`), `pack_parts.py` (list and parts to all pages of the kit), `prove.py` (`compare.py prove`), `pack_gates.py` (the pack's own steps), `pack_verdicts.py` (the reviewer's sheets and verdicts),
-  `more_effects.py` (`run.py more`: the films of a kit, the question after the second one, the update that leaves finished effects alone).
+  `more_effects.py` (`run.py more`: the films of a kit, the question after the second one, the update that leaves finished effects alone),
+  `own_effects.py` (`run.py idea`: effects the channel never made, from words, another channel or a picture; what the user was shown and said).
   `music_answer.py` (`run.py music`: does the user want music, asked before the first film with a kit; the text of `out/DESCRIPTION.txt`; the tracks that `finish` refuses).
 - The film: `shot_clips.py` (`source.py clips`), `scene_clock.py` (pauses, when a scene must be complete), `clip_facts.py` (reads the strips: hardly moves, corner logo, same shot), `film_look.py` (vignette, grain, grade per piece; `measure STYLE` reads them off the channel, step 1), `tabs.py` and `cdp_direct.py` (pictures straight from the browser).
 - `clock.py`: minutes per kind of work, from CLOCK.jsonl. `whisper_card.py`: lets the word timing use the graphics card.

@@ -1,7 +1,7 @@
 # Other routes: ffmpeg (A), automatic builder (B), and HyperFrames traps
 
 Open this when the film does not use the shot book, when you need burnt-in captions, or when a HyperFrames composition
-renders wrongly. `S=<skill_dir>/scripts`. The plan, the sourcing and the end review are the same as in the default path;
+renders wrongly. `S="<skill_dir>/scripts"`. The plan, the sourcing and the end review are the same as in the default path;
 only the build, the check before the render and the assembly change.
 
 ## Route A: ffmpeg
@@ -13,8 +13,8 @@ needs no browser. A device made elsewhere can still be laid over it as a transpa
    `dur`, `move`, `zoom`, `fit`, `transition`, then overlays, effects, voice, music, grade and grain.
 2. Draft, look, then render:
    ```bash
-   python $S/render_edl.py build/edl.json --out out/draft.mp4 --preview
-   python $S/render_edl.py build/edl.json --out out/final.mp4
+   python "$S"/render_edl.py build/edl.json --out out/draft.mp4 --preview
+   python "$S"/render_edl.py build/edl.json --out out/final.mp4
    ```
 3. Transparent overlays are rendered by HyperFrames or Remotion as `.webm` (VP9 with alpha) or `.mov` (ProRes 4444).
 
@@ -23,7 +23,7 @@ needs no browser. A device made elsewhere can still be laid over it as a transpa
 From the word timings, in the measured style:
 
 ```bash
-python $S/render_edl.py captions analysis/voice/transcript.json --out build/captions.ass --font "Montserrat" --size 0.07 \
+python "$S"/render_edl.py captions analysis/voice/transcript.json --out build/captions.ass --font "Montserrat" --size 0.07 \
   --upper --color FFFFFF --active FFE14D --words 3 --mode highlight --pos 0.75
 ```
 
@@ -36,9 +36,9 @@ the shot book route, captions are a device like any other, fed from `build/words
 shot from the timeline, applies the guard rules by itself, and splits the film into parts.
 
 ```bash
-python $S/normalize_clips.py MY_FILES --out build/clips --fps 30
-python $S/reframe.py selection build/selection.json --screens
-python $S/hf_build.py build/timeline.json --project project --selection build/selection.json --css $STYLE/style.css \
+python "$S"/normalize_clips.py MY_FILES --out build/clips --fps 30
+python "$S"/reframe.py selection build/selection.json --screens
+python "$S"/hf_build.py build/timeline.json --project project --selection build/selection.json --css $STYLE/style.css \
   --assets $STYLE/assets --templates $STYLE/pack/compositions --sfx-map build/sfx_map.json [--section 60 120]
 ```
 
@@ -76,10 +76,10 @@ It writes `partN.html` (each with 3 s of pre-roll), `timeline.json`, `parts.json
 **Before the render**, instead of the stills check:
 
 ```bash
-python $S/reframe.py plan project/timeline.json --root project          # every push ends on its subject
-python $S/qa_gate.py audit project --out project/audit --brands "Brand A,Brand B" --ref-text-h 9.5
-python $S/qa_gate.py review project/audit/part1                          # sheets for a fresh reviewer, per part
-python $S/qa_gate.py relevance project/timeline.json --out review/relevance   # each shot next to its words
+python "$S"/reframe.py plan project/timeline.json --root project          # every push ends on its subject
+python "$S"/qa_gate.py audit project --out project/audit --brands "Brand A,Brand B" --ref-text-h 9.5
+python "$S"/qa_gate.py review project/audit/part1                          # sheets for a fresh reviewer, per part
+python "$S"/qa_gate.py relevance project/timeline.json --out review/relevance   # each shot next to its words
 ```
 
 The audit reads every frame in Chrome (1 to 4 minutes per minute of film); its rules are in
@@ -90,7 +90,7 @@ the `--allow` file with the reference moment as the reason, and audit again.
 **Render and finish**: render each `partN.html` to `out/parts/partN.mp4`, then
 
 ```bash
-python $S/finish_film.py project --renders out/parts --audio build/mix.wav --grade "contrast=1.04:saturation=1.03" \
+python "$S"/finish_film.py project --renders out/parts --audio build/mix.wav --grade "contrast=1.04:saturation=1.03" \
   --vignette 0.35 --grain 3 --out out/final.mp4 --prelook out/final_prelook.mp4
 ```
 
@@ -124,7 +124,7 @@ They apply to any composition, shot book included. `shotbook.py` already avoids 
 
 - `assets/camera-rig.js` plays the measured camera records (shake, whip, focus pull, orbit). How to use it:
   [camera moves](camera-moves.md).
-- `python $S/lib/document_shot.py build/article.json --out build/article-render` makes one dark article page that
+- `python "$S"/lib/document_shot.py build/article.json --out build/article-render` makes one dark article page that
   scrolls while a red highlight sweeps over a phrase. Use it only when the reference does this. The JSON holds
   publisher, date, headline, emphasis, subtitle, excerpt, duration (1.2 to 8 s), and the local files photo, font, grain
   and gsap.

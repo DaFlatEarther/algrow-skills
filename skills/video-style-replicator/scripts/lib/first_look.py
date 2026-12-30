@@ -327,7 +327,13 @@ def spans(reap, video, sharp=True):
     whole = reap / "full" / f"{video}.mp4"                      # `channel full`, or our own sharp copy
     if sharp and whole.exists():
         return [(whole, 0.0, 1e9)]
-    out = [(p, x["start"], x["start"] + x["seconds"]) for x in d if (x["height"] >= 720) == sharp for p in [reap.resolve().parent / x["file"]] if p.exists()]
+    low = 720
+    if d and max(x["height"] for x in d) < 720:                  # nothing better is on its way: an old video, or a file of the user's own. Its best is then the sharp one
+        try:
+            low = max(x["height"] for x in d) if json.loads((reap / "start.json").read_text(encoding="utf-8")).get("sharp") == "done" else 720
+        except (OSError, ValueError):
+            pass
+    out = [(p, x["start"], x["start"] + x["seconds"]) for x in d if (x["height"] >= low) == sharp for p in [reap.resolve().parent / x["file"]] if p.exists()]
     if sharp:                                                    # single moments `channel clip` brought: a kit that came without its videos
         try:
             cut = json.loads((reap / "hd" / "clips.json").read_text(encoding="utf-8"))

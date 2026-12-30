@@ -2039,11 +2039,11 @@ def sheets(film, g, wait):
         import film_server
         r = film_server.review(str(P), list(g), str(out), wait=wait)
     except Exception as e:                           # noqa: BLE001
-        return f"no sheets ({type(e).__name__}: {e}): python $S/look.py stills {film._paths['project']} {' '.join(f'{i}@events' for i in g)} --out review/{out.name}.jpg"
+        return f"no sheets ({type(e).__name__}: {e}): python \"$S\"/look.py stills {film._paths['project']} {' '.join(f'{i}@events' for i in g)} --out review/{out.name}.jpg"
     if r is None:
-        return f"the stills server does not answer: python $S/look.py stills {film._paths['project']} {' '.join(g)} --out review/{out.name}.jpg"
+        return f"the stills server does not answer: python \"$S\"/look.py stills {film._paths['project']} {' '.join(g)} --out review/{out.name}.jpg"
     files = [f"review/{Path(x).name}" for x in r.get("sheets") or []]
-    return "LOOK AT, in one call: " + ", ".join(files) + (f"\nnot on them yet: {' '.join(r['waiting'])}: python $S/lib/film_server.py review {film._paths['project']} {' '.join(g)} --out review/{out.name}" if r.get("waiting") else "") + "".join(
+    return "LOOK AT, in one call: " + ", ".join(files) + (f"\nnot on them yet: {' '.join(r['waiting'])}: python \"$S\"/lib/film_server.py review {film._paths['project']} {' '.join(g)} --out review/{out.name}" if r.get("waiting") else "") + "".join(
         f"\nCANNOT BE SHOWN {i}: {e}" for i, e in (r.get("errors") or {}).items())
 
 
@@ -2085,8 +2085,8 @@ def review(film, a, b, say=print):
     P = film._paths["project"]
     recs = [json.loads(q.read_text(encoding="utf-8")) for q in sorted((film.FILM / P / "build" / "shots").glob("*.json"))]
     f.with_name("rev_shots.json").write_text(json.dumps({"fps": 30, "shots": sorted((r for r in recs if "start_f" in r), key=lambda r: r["start_f"])}), encoding="utf-8")
-    say(f"in the background, then look at review/motion_{name}/ and write review/{f.name}:\n  python $S/fast_render.py {P} --stretch {A:.2f}-{Z:.2f} --out review/{name}.mp4 --audio build/voice.wav --wait 240 && "
-        f"python $S/motion_check.py review/{name}.mp4 --project {P} --scenes build/tables/rev_shots.json --words build/words.json --voice build/voice.wav --only {','.join(ids)} --no-pages --out review/motion_{name}")
+    say(f"in the background, then look at review/motion_{name}/ and write review/{f.name}:\n  python \"$S\"/fast_render.py {P} --stretch {A:.2f}-{Z:.2f} --out review/{name}.mp4 --audio build/voice.wav --wait 240 && "
+        f"python \"$S\"/motion_check.py review/{name}.mp4 --project {P} --scenes build/tables/rev_shots.json --words build/words.json --voice build/voice.wav --only {','.join(ids)} --no-pages --out review/motion_{name}")
 
 
 def card(film):

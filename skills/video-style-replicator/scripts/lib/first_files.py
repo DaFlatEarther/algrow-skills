@@ -53,6 +53,14 @@ def _w(p, x):
     os.replace(tmp, p)
 
 
+def way(api, proxies):
+    """Algrow brings nothing although there is a key: says why, and what is used instead"""
+    import algrow_api
+    if api and api.dead and algrow_api.key():
+        other = proxies or os.environ.get("BROLL_PROXIES") or os.environ.get("BROLL_PROXIES_FILE")
+        print(f"Algrow gives nothing right now: {api.why}. Going on over " + ("the user's proxies" if other else "the user's own connection, slowly"), flush=True)
+
+
 # ---------------------------------------------------------------- which videos
 def listed(url, api, proxies=None):
     """the newest uploads: over Algrow (YouTube sees nothing of this connection), else one flat request"""
@@ -233,7 +241,7 @@ def own_way(run, jobs, proxies):
     try:
         pool = yt_fast.LanePool(yt_fast.load_lanes(proxies), per_lane=many)
     except (SystemExit, RuntimeError) as e:
-        return [(*j[:5], str(e)[:160]) for j in jobs]
+        return [(*j[:5], str(e)) for j in jobs]
     stop = []
 
     def one(j):
@@ -311,11 +319,13 @@ def work(a):
     if todo:
         import algrow_api
         api = algrow_api.Algrow()
-        run.say(f"{len(todo)} files asked for, " + ("all at once over Algrow" if not api.dead else f"over your own connection ({api.why[:80]})"))
+        run.say(f"{len(todo)} files asked for, " + ("all at once over Algrow" if not api.dead else f"one after the other, without Algrow ({api.why})"))
     late = {}
 
     def bring(js, key):
         left = over_algrow(run, api, js) if not api.dead else js
+        if left and left is not js:
+            run.say(f"Algrow did not bring {len(left)} of {len(js)} files: {left[0][5]}")
         late[key] = own_way(run, left, a.proxies) if left else []
     ts = []
     if api and not api.dead:                                      # both kinds together, the small ones first in the queue
@@ -335,8 +345,13 @@ def work(a):
     st = _j(out / "start.json")
     _w(out / "start.json", dict(st, small="done", missing=[f"{j[1]} {j[0]}p: {j[5]}" for j in miss]))
     drawn(run)
-    run.say(f"ALL SMALL COPIES READ{f', {len(miss)} missing: ' + miss[0][5] if miss else ''}. WRITE THE LIST NOW: {len(gs)} candidates out of {n} stretches in "
-            + ", ".join(run.rel(p) for p in pages) + f" -> {run.rel(out / 'effects.md')}")
+    lack = [v["id"] for v in vids if v["id"] in {j[1] for j in miss}]
+    where = f"{len(gs)} candidates out of {n} stretches in " + ", ".join(run.rel(p) for p in pages) + f" -> {run.rel(out / 'effects.md')}"
+    if lack:
+        run.say(f"{len(lack)} OF {len(vids)} VIDEOS ARE MISSING ({', '.join(run.names[v] for v in lack)}): {miss[0][5]}")
+        run.say(f"Run the same command again for them. Only when the user says that {len(vids) - len(lack)} are enough: `channel start --out {run.rel(out)} --enough`, then WRITE THE LIST NOW: {where}")
+    else:
+        run.say(f"ALL SMALL COPIES READ. WRITE THE LIST NOW: {where}")
     try:
         run.say("sound: " + sound(run))
     except Exception as e:                                       # noqa: BLE001 (never in the way of the pictures)
@@ -419,12 +434,21 @@ def start(a):
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     st, log = _j(out / "start.json"), out / "start.log"
+    if getattr(a, "enough", False):
+        if not st or not (out / "files.json").exists():
+            sys.exit("no video is here yet")
+        _w(out / "start.json", dict(st, enough=True))
+        return print(f"noted: the list is written from {len(_j(out / 'files.json'))} of {len(st['videos'])} videos. Say in the report that fewer were studied")
     if not st:
         if not a.url:
             sys.exit("give the channel link")
         import algrow_api
-        name, vids = listed(a.url, algrow_api.Algrow(), a.proxies)
-        picked = choose(vids, a.n, a.subject, a.seed)
+        api = algrow_api.Algrow()
+        way(api, a.proxies)
+        import reap_channel
+        one = reap_channel._vid(a.url)                              # the link of one video: that video, nothing else of its channel
+        name, vids = ("", []) if one else listed(a.url, api, a.proxies)
+        picked = choose(vids, 1 if one else a.n, a.subject, a.url if one else a.seed)
         if not picked:
             sys.exit("no videos found on that channel (check the link; for Shorts: `channel pick --kind short`)")
         st = {"url": a.url, "channel": name, "videos": [{k: v.get(k) for k in ("id", "title", "duration", "views", "outlier", "published")} for v in picked]}
@@ -435,8 +459,9 @@ def start(a):
             print(f"  V{i} = {v['id']}  {v.get('published') or '':10}  x{v.get('outlier', '-'):<5} {(v['duration'] or 0) // 60:>3} min  {v['title'][:70]}")
     if st.get("small") == st.get("sharp") == "done" and getattr(a, "more", 0):
         import algrow_api
-        known = {v["id"] for v in st["videos"]}
-        _, vids = listed(a.url or st.get("url"), algrow_api.Algrow(), a.proxies)
+        known, api = {v["id"] for v in st["videos"]}, algrow_api.Algrow()
+        way(api, a.proxies)
+        _, vids = listed(a.url or st.get("url"), api, a.proxies)
         picked = choose([v for v in vids if v["id"] not in known], a.more, a.subject)
         if not picked:
             sys.exit("every video of the channel's newest look is in the kit already")

@@ -404,7 +404,7 @@ def load_lanes(path=None):
     items = [p.strip() for p in (os.environ.get("BROLL_PROXIES") or "").split(",") if p.strip()]
     f = path or os.environ.get("BROLL_PROXIES_FILE")
     if f and Path(f).exists():
-        items += [ln.strip() for ln in Path(f).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+        items += [ln.strip() for ln in Path(f).read_text(encoding="utf-8-sig").splitlines() if ln.strip() and not ln.startswith("#")]
     lanes = [] if no_direct() and items else [Lane(None)]          # refuses when neither is allowed
     return lanes + [Lane(proxy_url(p)) for p in dict.fromkeys(items)]
 

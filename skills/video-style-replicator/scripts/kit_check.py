@@ -46,8 +46,9 @@ def code_of(style, d):
     """the file that draws an effect (devices/x.py) and its example page"""
     pk, out = Path(style) / "pack", []
     for f in (d.get("file"), f"devices/{d['id']}.py", f"devices/{d['id'].lower()}.py", f"devices/{d.get('name')}.py", d.get("template")):
-        if f and (pk / f).is_file() and (pk / f) not in out:
-            out.append(pk / f)
+        got = next((p for p in (pk / f).parent.glob("*") if p.name.lower() == Path(f).name.lower() and p.is_file()), None) if f else None      # its real name: d33.py is not D33.py on every computer
+        if got and got not in out:
+            out.append(got)
     return out
 
 
@@ -59,7 +60,7 @@ def picture(style, d, cache, at=.62):
     for f in [] if at != .62 else [st / "stills" / f"{i}.png", *sorted((st / "proof" / i).glob("ours*.png")), *sorted((st / "proof" / i).glob("ours*.jpg"))]:
         if f.is_file():
             return Image.open(f).convert("RGB")
-    for v in [*(st / "proof" / i).glob("ours*.mp4"), *(st / "proof" / i).glob("*.mp4")]:
+    for v in [*(st / "proof" / i).glob("ours/clip.mp4"), *(st / "proof" / i).glob("ours*.mp4"), *(st / "proof" / i).glob("*.mp4")]:
         if "side" in v.name:
             continue
         o = Path(cache) / f"{i}_{at}.jpg"
@@ -165,6 +166,14 @@ def sheet_all(a):
     print(out / "kit_sheet.jpg")
 
 
+def moves_of(style, d):
+    """how an effect moves, in words: its part, or its paragraph in BREAKDOWN.md"""
+    if d.get("motion"):
+        return d["motion"]
+    m = re.search(rf"^#+[^\n]*\b{re.escape(d['id'])}\b[^\n]*\n(.*?)(?=^#|\Z)", read(Path(style) / "BREAKDOWN.md"), re.M | re.S)
+    return re.sub(r"\s+", " ", m[1]).strip()[:700] if m and m[1].strip() else "look at its clip"
+
+
 def brief(a):
     D, out = devices(a.style), Path(a.out)
     bad = [i for i in a.parents if i not in D]
@@ -174,6 +183,8 @@ def brief(a):
     out.mkdir(parents=True, exist_ok=True)
     F, _ = kit_tokens(a.style, D)
     sj = jload(Path(a.style) / "style.json") or {}
+    used = [c for c in dict.fromkeys("#%02x%02x%02x" % c for f in (code_of(a.style, D[a.parents[0]]) or [])[:1] + [f for i in a.parents[1:] for f in code_of(a.style, D[i])[:1]]
+                                     for c in sorted(colours(read(f))) if strong(c))][:12]
     T = [f"# A new effect from {' + '.join(a.parents)}", "", f"The line: {a.line or '(write it here)'}", "",
          f"**{a.parents[0]} is the main parent**: copy its code and change it, never start from an empty page. It gives the ground, the light, the type, the depth and the",
          "finish. The others give one thing each: how the thing is shown, how it moves. Change only what the line needs: what is shown, how many, the order.",
@@ -183,7 +194,8 @@ def brief(a):
          "- Real pictures only. No invented document, post, name or number: when the line needs one and there is none, choose another picture.",
          "- Not in a corner of the frame, not cropped by accident, no black silhouettes, no lights switched off for bad news.",
          "- Many large layers in 3D break the browser: draw a wall of things on one canvas or bake it. Baked files are reused by name: a new crop needs a new name.", "",
-         "## The kit", f"- fonts: {', '.join(sorted(F)) or 'see theme.css'}", f"- palette: {json.dumps(sj.get('palette') or {}, ensure_ascii=False)}",
+         "## The kit", f"- fonts: {', '.join(sorted(F)) or 'see theme.css'}", f"- palette: {json.dumps(sj.get('palette') or {}, ensure_ascii=False)}"
+         + (f"; the strong colours these parents really draw with, they go first: {', '.join(used)}" if used else ""),
          f"- type: {json.dumps(sj.get('type_roles') or {}, ensure_ascii=False)[:1500]}", f"- DNA: read `{Path(a.style) / 'DNA.md'}`, Worlds, Finish and Never"]
     ims = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -193,8 +205,8 @@ def brief(a):
             if three:
                 three[len(three) // 2].save(out / f"{i}.jpg", quality=92)
                 ims.append([im.resize((800, 450)) for im in three])
-            T += ["", f"## {i}: {d.get('title') or d.get('name')}", f"- shows: {d.get('what') or d.get('trigger')}", f"- moves: {d.get('motion') or 'see BREAKDOWN.md'}",
-                  f"- picture: `{out / (i + '.jpg')}`; the clip: `{Path(a.style) / 'proof' / i}`"] + [f"- code: `{f}`" for f in code_of(a.style, d)]
+            T += ["", f"## {i}: {d.get('title') or d.get('name')}", f"- shows: {d.get('what') or d.get('trigger')}", f"- moves: {moves_of(a.style, d)}",
+                  f"- picture: `{out / (i + '.jpg')}`; the clip: `{next((p for p in (Path(a.style) / 'proof' / i).glob('ours/clip.mp4')), Path(a.style) / 'proof' / i)}`"] + [f"- code: `{f}`" for f in code_of(a.style, d)]
             for f in code_of(a.style, d)[:1]:
                 T += ["", "```" + f.suffix[1:], read(f)[:24000], "```"]
     if ims:

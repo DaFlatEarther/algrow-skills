@@ -1,14 +1,14 @@
 # Comparing a build with the reference
 
 Open this when you score a device (step 1), when a bar is OFF and you do not know why, when `run.py check fidelity`
-reports something, or when you compare a whole draft with the channel. `S=<skill_dir>/scripts`.
+reports something, or when you compare a whole draft with the channel. `S="<skill_dir>/scripts"`.
 
 ## One device: `compare.py diff`
 
 ```bash
-python $S/compare.py device PROJECT --scene compositions/NAME.html --fps REF_FPS --out DIR      # up to 10 s, frame by frame
-python $S/compare.py device PROJECT --start 8.6 --dur 1.6 --out DIR --ref REF.mp4 --ref-at 27.83 # a stretch of a film
-python $S/compare.py diff REF.mp4 --ref-from 27.83 --ref-to 29.43 DIR/clip.mp4 --mode device --box x,y,w,h --out DIR
+python "$S"/compare.py device PROJECT --scene compositions/NAME.html --fps REF_FPS --out DIR      # up to 10 s, frame by frame
+python "$S"/compare.py device PROJECT --start 8.6 --dur 1.6 --out DIR --ref REF.mp4 --ref-at 27.83 # a stretch of a film
+python "$S"/compare.py diff REF.mp4 --ref-from 27.83 --ref-to 29.43 DIR/clip.mp4 --mode device --box x,y,w,h --out DIR
 ```
 
 Render at the reference's frame rate: a 30 fps clip against a 60 fps reference repeats every frame and blurs the timing.
@@ -72,10 +72,10 @@ choose the category's measured device. Without any of them it guesses from words
 ## A whole draft against the channel
 
 ```bash
-python $S/analyze.py out/final.mp4 --out analysis/draft
-python $S/compare.py REF/merged.json analysis/draft/analysis.json                       # PASS / CLOSE / OFF per metric
-python $S/compare.py REF/analysis.json STILLS_DIR --timeline project/timeline.json      # before a render: look and planned pace
-python $S/compare.py stats FILE_OR_STILLS                                               # the look numbers alone
+python "$S"/analyze.py out/final.mp4 --out analysis/draft
+python "$S"/compare.py REF/merged.json analysis/draft/analysis.json                       # PASS / CLOSE / OFF per metric
+python "$S"/compare.py REF/analysis.json STILLS_DIR --timeline project/timeline.json      # before a render: look and planned pace
+python "$S"/compare.py stats FILE_OR_STILLS                                               # the look numbers alone
 ```
 
 - Tolerances follow the spread of the reference. Add `--camera REF_CAMERA DRAFT_CAMERA` and `--lighting REF_LOOK

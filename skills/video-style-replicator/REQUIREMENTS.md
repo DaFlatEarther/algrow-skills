@@ -4,7 +4,7 @@
 
 ## Always
 
-- Python 3.10 or newer, with `pip install -r scripts/requirements.txt`
+- Python 3.10 or newer, with `python -m pip install -r scripts/requirements.txt` (`python3` on a Mac or Linux). When pip answers "externally managed" (Homebrew, Debian): `python3 -m venv ~/.venvs/vsr`, `. ~/.venvs/vsr/bin/activate`, then the same command; that second line begins every new terminal
 - `ffmpeg` and `ffprobe` on PATH (ffmpeg 8 is recommended)
 - optional, Windows with several helpers at work: `python scripts/lib/ffgate_build.py` (needs `rustc`) builds a small gate
   in front of ffmpeg, so that not too many jobs run at once and the computer stays quick. Its source is `scripts/bin/ffgate.rs`;

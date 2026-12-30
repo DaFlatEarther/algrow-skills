@@ -222,8 +222,10 @@ def lacks(d):
 def reviews(style):
     """{id: (verdict, what differs, where it is written)}: the reviewer's rounds (style/review/round-N), else the lines of an older kit
     (parts/review*.md, the last round of COMPARE.md)"""
+    import own_effects
     import pack_verdicts
-    return {**in_words(style), **{i: (v["verdict"], v["note"], v["round"]) for i, v in pack_verdicts.verdicts(style)[0].items()}}
+    return {**in_words(style), **{i: (v["verdict"], v["note"], v["round"]) for i, v in pack_verdicts.verdicts(style)[0].items()},
+            **{i: ("own" if v[0] else "different", v[1], v[3]) for i, v in own_effects.verdicts(style)[0].items()}}
 
 
 def in_words(style):
@@ -360,7 +362,7 @@ def list_changed(style, reap):
     other, gone = [], []
     for f in sorted((Path(style) / "parts").glob("*.json")) if now else []:
         p = jload(f)
-        if not (ID.fullmatch(f.stem) and isinstance(p, dict)) or any(p.get(k) for k in ("trigger", "call", "look")) or page(style, p).is_file():
+        if not (ID.fullmatch(f.stem) and isinstance(p, dict)) or any(p.get(k) for k in ("trigger", "call", "look", "origin", "from_film")) or page(style, p).is_file():
             continue
         if f.stem not in now:
             gone.append(f.stem)
@@ -488,6 +490,7 @@ def merge(style, reap=None):
 def write_pages(style, reap=None):
     """-> {effects, open: [ids without a page], lacks: {id: [fields]}, bad: [...], changed: [files]}"""
     import drawn_mode
+    import own_effects
     import style_pack as SP
     style = Path(style)
     needed = drawn_mode.lacks if drawn_mode.of(style) == "drawn" else lacks
@@ -546,6 +549,8 @@ def write_pages(style, reap=None):
     for d in D:
         i, r, m = d["id"], d.get("reference") or {}, measured(style, d["id"])
         at = f"{r.get('video')}@{int(float(r.get('start') or 0) // 60)}:{float(r.get('start') or 0) % 60:04.1f}, {d['duration_s']:g} s" if r.get("video") else "-"
+        if own_effects.is_own(d):                                # nobody shall take it for an effect of the channel
+            at = own_effects.about(d)
         if d.get("verdict") == "cannot":
             Q.append(f"- {i}: cannot be made: {cell(d.get('differs'))}")
             continue

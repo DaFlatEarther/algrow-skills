@@ -1,7 +1,7 @@
 # B-roll sourcing: providers, the library, checks
 
 Open this when a search returns poor results, a clip is refused, you source an archive style, or you write the library
-topics. `S=<skill_dir>/scripts`. The order of sources and the commands are in step 3; logos, posts and official media are
+topics. `S="<skill_dir>/scripts"`. The order of sources and the commands are in step 3; logos, posts and official media are
 in [real assets](real-assets.md).
 
 ## Providers
@@ -57,7 +57,7 @@ kept: 269 requests and 47 minutes for 15 shots in one run. From a library, 97 se
 4. **Verdicts.** `{"s014": "AB", "s018": ""}`: letters in order of preference, empty when none fits. `--final` fails on
    any empty line, so a missing picture is never discovered in the film.
 5. **A second round** for empty lines: a few more topics, then `LIBCUT_OUT=broll_lib2 LIBCUT_ONLY=ids.json
-   LIBCUT_AVOID=broll_lib/picks.json python $S/source.py cut`, and `verdicts --dir broll_lib2 --merge`.
+   LIBCUT_AVOID=broll_lib/picks.json python "$S"/source.py cut`, and `verdicts --dir broll_lib2 --merge`.
 
 Notes:
 

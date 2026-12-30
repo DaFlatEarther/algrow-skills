@@ -28,7 +28,7 @@ sb.shot("s015", 1347, 1428, ref=REF, at=31.0, box="0,0,1920,1080", device="",
 
 ## Scenes that last
 
-When `SCENES.md` holds one world for many seconds, write the scene as one composition with `$S/scenekit.py` (its header is the manual): a fixed ground, one
+When `SCENES.md` holds one world for many seconds, write the scene as one composition with `"$S"/scenekit.py` (its header is the manual): a fixed ground, one
 camera path, and elements that enter on words (`words.json`), so nothing restarts at a line change. One camera move is one curve: through an opening, take the
 recipe of [camera moves](camera-moves.md) (R17). A line that leads the eye is `guide()` (R32), a lit tag on a page is `page(pills=)` (R26). Whatever
 flies keeps out of a clear zone round every text (R33). What leaves during a fast camera move fades out: thrown out at speed as well, it leaves streaks. Many
@@ -42,8 +42,8 @@ Motion blur for scenekit scenes is made between the local render of step 5 and `
 adds the look by itself, so this join is not for its films):
 
 ```bash
-python $S/motion_blur.py . && python $S/motion_blur_check.py project/renders      # look at every line with <<<
-python $S/motion_blur.py join project/renders project/renders_blur
+python "$S"/motion_blur.py . && python "$S"/motion_blur_check.py project/renders      # look at every line with <<<
+python "$S"/motion_blur.py join project/renders project/renders_blur
 ```
 
-Stopped half way: `python $S/motion_blur.py . --resume` keeps the finished pictures.
+Stopped half way: `python "$S"/motion_blur.py . --resume` keeps the finished pictures.

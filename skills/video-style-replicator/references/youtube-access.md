@@ -1,12 +1,12 @@
 # YouTube access: limits, speed, and what a block means
 
 Open this when YouTube refuses requests, when you plan a film longer than about 20 minutes, or when downloads are slow.
-`S=<skill_dir>/scripts`. Everything here works without cookies, accounts or keys, and stays that way.
+`S="<skill_dir>/scripts"`. Everything here works without cookies, accounts or keys, and stays that way.
 
 ## With Algrow
 
-When the user has Algrow, its downloader comes first, and it is never required. YouTube then sees nothing from the user's connection,
-and the limits below do not apply.
+When the user has Algrow, its downloader comes first, and it is never required. When it refuses (hourly limit, ended subscription), the scripts say why and go on
+over the user's own connection, slowly. While Algrow delivers, YouTube sees nothing from that connection, and the limits below do not apply.
 
 - **Ask for all the files together**, never one by one: 30 clips asked for at once came in 2 minutes, and one after the other they
   take most of an hour. Whole videos take 1 to 4 minutes each, side by side.

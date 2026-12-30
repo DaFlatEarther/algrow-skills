@@ -11,6 +11,7 @@
 
 Everything else the tools measure (scores, OFF, warnings, categories, fidelity, missing sections) is information: `info()` lists it for the report, it
 never keeps a kit open. Each check returns rows; the same reason for many effects is one row. Used by run.py."""
+import fnmatch
 import hashlib
 import json
 import re
@@ -20,6 +21,7 @@ from pathlib import Path
 import drawn_mode
 import finish_rules
 import music_answer
+import own_effects
 import pack_parts as PP
 import pack_review
 import pack_verdicts
@@ -131,13 +133,17 @@ def c_build(kit, waived=False):
             for k in PP.entry_errors(d) if d.get("moment") else []:
                 if d.get("box") or d.get("full_frame"):          # neither: prove.py finds the element by itself
                     say(i, k)
-            gone = [x["file"] for x in d.get("assets") or [] if isinstance(x, dict) and x.get("file") and Path(x["file"]).name.lower() not in names and not (kit.style.parent / x["file"]).exists()]
+            # one entry may name several files ("a.png, bird_*.png"); a name without an ending ("-", "(words)") is a source and no file
+            each = [f.strip() for x in d.get("assets") or [] if isinstance(x, dict) and x.get("file") for f in str(x["file"]).split(",") if re.search(r"\.\w{2,5}$", f.strip())]
+            gone = [f for f in each if not any(fnmatch.fnmatch(n, Path(f).name.lower()) for n in names) and not (kit.style.parent / f).exists()]
             if gone and re.search(r"assets/", t) and not any(Path(g).name in t for g in gone):
                 gone = []                                        # the list names a source file, the page uses its finished copy
             if gone:
                 say(i, f"a picture of its list is not in pack/assets ({', '.join(gone[:2])})")
         elif not str(d.get("trigger") or "").strip() or "TODO" in str(d.get("trigger")):
             say(i, "no trigger in style.json: which line calls it?")
+    for i, why in own_effects.build_rows(kit):
+        say(i, why)
     miss = rows(by)
     for i in kit.given_up:
         if len(str(kit.effects[i].get("differs") or "").split()) < 5:
@@ -218,13 +224,15 @@ def c_faults(kit):
 def to_review(kit):
     """the effects a round is made of: not those an older kit had already compared in words"""
     rounds, words = pack_verdicts.verdicts(kit.style)[0], PP.in_words(kit.style)
-    return [kit.effects[i] for i in built(kit) if i in rounds or words.get(i, ("",))[0] not in ("same", "match", "close")]
+    return [kit.effects[i] for i in built(kit) if not own_effects.is_own(kit.effects[i]) and (i in rounds or words.get(i, ("",))[0] not in ("same", "match", "close"))]
 
 
 def c_review(kit):
     ids = [i for i in fresh(kit) if not kit.filmed(i)]
     if not ids:
         return ["waits for film: a reviewer compares filmed effects with their originals"]
+    mine = [i for i in ids if own_effects.is_own(kit.effects[i])]                # no original to compare with: does it belong, does it do what was asked
+    asked = own_effects.review_rows(kit, mine) if mine else []
     devs = [d for d in to_review(kit) if d["id"] in ids]
     missing, good, excused, problems = pack_verdicts.standing(kit.style, devs)
     rounds, words = pack_verdicts.verdicts(kit.style)[0], PP.in_words(kit.style)
@@ -237,7 +245,7 @@ def c_review(kit):
     # a number outside its limit on most of the kit is not a row of exceptions: something is measured or matched wrong
     odd = [f"{bar} is outside its limit on {len(q)} of {len(devs)} effects, accepted each time ({', '.join(q[:15])}): the moments, the boxes or the movement are wrong"
            for bar, q in excused.items() if bar != "whole picture" and len(devs) >= 8 and len(q) > pack_verdicts.SAME * len(devs)]
-    return [b for _, b in problems] + rows(by) + odd
+    return [b for _, b in problems] + rows(by) + odd + asked
 
 
 def c_kit(kit):
@@ -264,8 +272,8 @@ def c_kit(kit):
         miss += drawn_mode.kit_rows(kit)
     for i in ids:
         m = re.search(r"""(?:src|href|url)\s*[=(:]\s*["']?([^"')\s>]*(?:^|/)(?:windows|preview_clips|reap)/[^"')\s>]*)""", PP.text(kit.page[i]))
-        if m:
-            miss.append(f"{i}: its page shows the channel's own video ({m.group(1)[:80]})")
+        if m or re.search(r"_taken/", PP.text(kit.page[i])):
+            miss.append(f"{i}: its page shows the channel's own video ({m.group(1)[:80] if m else 'other/_taken'})")
     return miss
 
 
@@ -299,6 +307,8 @@ def info(kit, passed=()):
 def told(kit):
     """the plain numbers for the user: what is in the kit, what the reviewer said, what is not in it"""
     ids = [i for i in built(kit) if kit.clip(i).exists()]
+    mine = [i for i in ids if own_effects.is_own(kit.effects[i])]
+    ids = [i for i in ids if i not in mine]
     v = {i: kit.reviews[i] for i in ids if i in kit.reviews}
     n = Counter("same" if q[0] == "match" else q[0] for q in v.values())
     out = [i for i in kit.rare if kit.reviews.get(i, ("",))[0] == "different"]
@@ -308,4 +318,4 @@ def told(kit):
     L += [f"- **{i} still differs**: {q[1]}" for i, q in v.items() if q[0] == "different"]
     L += [f"- **{i} was built and taken out again**, the reviewer called it different: {kit.reviews[i][1]}" for i in out]
     L += [f"- **{i} is not in the kit**: {kit.effects[i].get('differs')}" for i in kit.given_up]
-    return L + ["- Nobody listened to the reel's sound or watched it play: the reviewer saw still pictures. Ask the user to play it once."]
+    return L + own_effects.told(kit, mine) + ["- Nobody listened to the reel's sound or watched it play: the reviewer saw still pictures. Ask the user to play it once."]
