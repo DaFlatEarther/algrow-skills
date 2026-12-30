@@ -29,7 +29,7 @@ BLOBS = ROOT / "blobs"
 CACHE = ROOT / "cutcache"
 HFCACHE = ROOT / "hfcache"          # HyperFrames' extracted-frame cache, shared by snapshots, parts and re-renders
 CONFORM = "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30"
-CUT_FFMPEG = "/root/pp/bin/ffmpeg" if Path("/root/pp/bin/ffmpeg").exists() else "ffmpeg"   # ffmpeg 8.x (pod_pipeline up)
+CUT_FFMPEG = "/root/pp/bin/ffmpeg" if os.path.exists("/root/pp/bin/ffmpeg") else "ffmpeg"   # ffmpeg 8.x (pod_pipeline up); Path.exists() raises for a user who may not read /root
 
 
 def _ffver():
