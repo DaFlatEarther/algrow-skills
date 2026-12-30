@@ -40,7 +40,7 @@ If a HyperFrames skill is installed, look in its registry: many devices exist as
 Write one line per element:
 - **Matches**: "Captions: 3 words per card, yellow active word, pop-in: T1, will match."
 - **Close substitute**: "3D globe intro: T3 in the reference, rebuilt as a three.js globe (T2): same move and timing, simpler surface."
-- **Not possible with the current tools**: "The presenter on camera: needs the user's own footage."
+- **Not possible with the current tools**: "The presenter on camera, when there is no take of them. With their own raw take: [creator mode](creator.md)."
 
 Then propose the nearest look for every T3 element and let the user choose before you build.
 

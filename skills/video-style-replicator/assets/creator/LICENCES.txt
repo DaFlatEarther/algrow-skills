@@ -1,0 +1,4 @@
+What is in this folder, for scripts/creator.py
+Roboto.ttf    the plain font of captions and signs (variable: weight, width; Latin, Greek, Cyrillic, Vietnamese). SIL Open Font License 1.1, text in Roboto_OFL.txt
+yunet.onnx    finds the face in a picture (YuNet, OpenCV Zoo, https://github.com/opencv/opencv_zoo). MIT, text in YuNet_LICENSE.txt
+Not in here: the model that masks the person (Robust Video Matting, GPL-3). creator.py says where it comes from when something needs it.

@@ -19,7 +19,7 @@
 
 | Package | What it adds |
 |---|---|
-| `faster-whisper` (with `av<17`) | word timings of the narration; without it, bring a transcript with word times |
+| `faster-whisper` (with `av<17`) | word timings of the narration, or of a person's own take (`creator.py plan`); without it, bring a transcript with word times |
 | `torch`, `transformers`, `sentencepiece`, `protobuf` | the check that a clip shows its subject, and the grouping of the inventory (SigLIP, about 800 MB, downloaded once; a processor is enough) |
 | a graphics card | much faster stills and renders |
 
@@ -32,6 +32,7 @@
 | `demucs` | separates voice and effects (`analyze.py sound --stems`); quick only with a torch built for the graphics card, otherwise the tool takes a quick way without it |
 | `rembg` with `onnxruntime` (and `pymatting` for finer edges) | cut-outs from photos (`source.py cutout`) |
 | `fonttools` | `analyze.py text patch` |
+| the model of [Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting/releases/tag/v1.0.0) (`rvm_mobilenetv3_fp32.onnx`, 14 MB) | the mask of the person in [creator mode](references/creator.md), only when something passes behind them or they ask for another light. GPL-3, so it is not in this skill; it goes to `~/.cache/video-style-replicator/models/` |
 | `cairosvg`, Inkscape or `rsvg-convert` | SVG logos to PNG |
 | a RunPod account, an SSH key and `pod-dev.mjs` | rendering on a rented GPU ([render hosts](references/render-hosts.md)) |
 | `NARA_API_KEY` (free) | direct search of the US National Archives |
