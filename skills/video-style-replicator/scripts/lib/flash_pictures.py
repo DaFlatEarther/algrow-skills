@@ -99,6 +99,7 @@ def judge(changed, shots, first, last, least=ANY):
 
 def for_film(project, recs, kept=None):
     """(shots for judge(), least seconds of any picture) from the scenes of a project and the kit of its film. recs: the shot records; kept: {id: events of its page}"""
+    import film_rate
     import origin_check
     import real_pictures
     import shotbook
@@ -108,9 +109,9 @@ def for_film(project, recs, kept=None):
         dev = {d["id"]: d for d in json.loads((st / "style.json").read_text(encoding="utf-8")).get("devices") or []}
     if st and (st / "DNA.md").exists():
         dna = (st / "DNA.md").read_text(encoding="utf-8", errors="replace")
-    out = []
+    out, rate = [], film_rate.of(project)
     for r in recs:
-        m, a, b = r.get("meta") or {}, r["start_f"] / 30, r["end_f"] / 30
+        m, a, b = r.get("meta") or {}, r["start_f"] / rate, r["end_f"] / rate
         texts = [t for t in shotbook.film_texts(m.get("texts"), a, b)[0] if t.get("start") is not None]
         if not texts:
             texts = [dict(text=e["text"], start=a + e["on"], end=a + e["off"] if e.get("off") is not None else None) for e in (kept or {}).get(r["id"]) or [] if e.get("kind") == "text" and len(str(e.get("text") or "")) > 1]
@@ -119,9 +120,9 @@ def for_film(project, recs, kept=None):
     return out, own_time(st / "fingerprint.json") if st else ANY
 
 
-def from_page(r, g, least):
+def from_page(r, g, least, fps=30):
     """before the render, from the measured page of one scene (finish_rules): which picture lies over (nearly) the whole frame, and how long -> [(second of the scene, seconds)]"""
-    m, d, L = r.get("meta") or {}, (r["end_f"] - r["start_f"]) / 30, []
+    m, d, L = r.get("meta") or {}, (r["end_f"] - r["start_f"]) / fps, []
     if free(m) or free(r):
         return []
     said = [t for t, now in g.get("states") or [] if now]

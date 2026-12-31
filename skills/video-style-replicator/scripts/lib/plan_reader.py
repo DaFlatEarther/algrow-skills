@@ -84,6 +84,9 @@ def page(job, build, style):
          "Left what the voice says, right the picture somebody has planned for it. Nothing is searched, bought or built yet: every change is free now.", "", ASK, ""]
     if how:
         L += ["## How this channel puts pictures to words", "", how[:1800] + (" ..." if len(how) > 1800 else ""), ""]
+    share = section(_text(Path(style) / "DNA.md"), "Common ground").partition("### In words")[2].strip()
+    if share and "TODO" not in share:
+        L += ["## What all its videos do", "", share[:1500], ""]
     if re.search(r"(?mi)^\W*humou?r:\s*(?!none)\S", section(_text(Path(style) / "DNA.md"), "Humour")):
         L += [FUNNY, ""]
     L += ["## The film", "", "| id | time | the voice | the picture | words on it | how |", "|---|---|---|---|---|---|"]

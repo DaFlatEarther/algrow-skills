@@ -47,7 +47,7 @@ from pathlib import Path
 import cv2, numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
-import flash_pictures, look, priority, scene_clock, shimmer, shotbook
+import film_rate, flash_pictures, look, priority, scene_clock, shimmer, shotbook
 
 FPS, W, H = 10, 640, 360
 OFFS = (-.1, .1, .3, .6, 1.1)
@@ -452,7 +452,8 @@ def main():
     ap.add_argument("--first", type=float, help="film second at which this file starts (a preview of one passage). Not given: what fast_render.py --stretch wrote beside its file (FILM.first), else 0")
     a = ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True); priority.apply(); priority.guard_tree(types.SimpleNamespace(pid=os.getpid(), poll=lambda: None))      # below normal, and no efficiency mode for the browsers
     if a.first is None: a.first = float(f.read_text()) if (f := a.film.with_suffix(".first")).exists() else 0.0
-    d = shots_of(a); sc = d.get("scenes") or [dict(id=x["id"], f0=x["start_f"], f1=x["end_f"], built=shotbook.built((x.get("meta") or {}).get("type"), (x.get("meta") or {}).get("role"), shotbook.devices_named(x), {}), **{k: v for k, v in (("text", (x.get("meta") or {}).get("line")), ("words_span", (x.get("meta") or {}).get("words_span"))) if v}) for x in d["shots"]] if isinstance(d, dict) else d; only = set(filter(None, a.only.split(",")))
+    d = shots_of(a); k30 = 30 / film_rate.of(a.project)      # everything below counts in 30 a second
+    sc = d.get("scenes") or [dict(id=x["id"], f0=round(x["start_f"] * k30), f1=round(x["end_f"] * k30), built=shotbook.built((x.get("meta") or {}).get("type"), (x.get("meta") or {}).get("role"), shotbook.devices_named(x), {}), **{k: v for k, v in (("text", (x.get("meta") or {}).get("line")), ("words_span", (x.get("meta") or {}).get("words_span"))) if v}) for x in d["shots"]] if isinstance(d, dict) else d; only = set(filter(None, a.only.split(",")))
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(a.film)], capture_output=True, text=True).stdout)
     sc = [s for s in sc if s["f0"] / 30 >= a.first - .02 and s["f0"] / 30 - a.first < dur - .2]
     words = json.loads(a.words.read_text(encoding="utf-8")) if a.words else []; words = words.get("words", words) if isinstance(words, dict) else words
@@ -462,7 +463,7 @@ def main():
     bad += stuck(lum, mv, a.first)
     if words:
         T = [(x["id"], t) for x in (json.loads(p.read_text(encoding="utf-8")) for p in sorted((a.project / "build/shots").glob("*.json"))) if x.get("start_f") is not None and x["id"] in {s["id"] for s in sc}
-             for t in shotbook.film_texts((x.get("meta") or {}).get("texts"), x["start_f"] / 30, x["end_f"] / 30)[0] or [] if t.get("text") and t.get("end") is not None]
+             for t in shotbook.film_texts((x.get("meta") or {}).get("texts"), x["start_f"] * k30 / 30, x["end_f"] * k30 / 30)[0] or [] if t.get("text") and t.get("end") is not None]
         bad += [b for b in spoken(T, sc, words, shotbook.word_ends(shotbook.word_clock(words), a.voice)) if not only or b[1] in only]
     try:
         first, last = a.first - .02, a.first + dur + .02

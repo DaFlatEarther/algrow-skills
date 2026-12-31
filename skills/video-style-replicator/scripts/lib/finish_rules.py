@@ -978,7 +978,7 @@ def film_rules(recs, geo, thr, share, fps, least=.8):
         if not g:
             continue
         import flash_pictures
-        for at, stood in flash_pictures.from_page(r, g, least):              # rule R38: two whole pictures in one scene, one of them gone at once
+        for at, stood in flash_pictures.from_page(r, g, least, fps):              # rule R38: two whole pictures in one scene, one of them gone at once
             up.append((r["id"], ("B", round(t0 + at, 2), "flash-picture", f'{r["id"]} shows a whole picture for {stood:.2f} s only ({least:.1f} s is the least, 1.5 s with something to read): drop one of the pictures of '
                          "this scene or hold it longer; a declared montage has montage=True or designed=\"why\"")))
         nxt = recs[i + 1] if i + 1 < len(recs) else None

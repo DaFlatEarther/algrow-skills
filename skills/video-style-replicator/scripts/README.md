@@ -70,6 +70,7 @@ The rules they hold a film against stand in `RULES.md`, read by `lib/rulebook.py
 | `motion`, `easing`, `path`, `camera` | the movement of an element, its ease, the framing of each shot, full camera records (`camera summary`, `plan`, `compare`) |
 | `text` | `cards`, `font` (several lines at once), `patch` (one detail of an open font, in a renamed copy), `boxes`, `typeon` |
 | `look`, `sound`, `soundtrack`, `character`, `plate` | light and grade, sound design (`--stems` says which way it takes, `--stems-wait MIN` allows the slow one), music and silence of whole videos in numbers, drawn characters, a clean background |
+| `common` | what 6 to 12 videos of the channel share in editing, sound and in what they show for their words, as spreads for `DNA.md`; our film beside them (remarks only). |
 | `merge` | several analyses -> what is stable |
 
 ## `source.py`
@@ -116,6 +117,7 @@ The rules they hold a film against stand in `RULES.md`, read by `lib/rulebook.py
 - `awake.py start|status|stop --dir JOB` keeps the computer from sleeping: one process per job, 6 hours at most. `run.py` calls it.
 - `priority.py CMD ...` runs any command below normal priority; `priority.py power light|normal|full` says how much of the computer every script may take (`browsers()` and `heavy()` in it are the common budget), `priority.py watch --dir JOB` keeps the programs of a job off the slow cores (Windows).
 - The first use: `first_use.py` (the questions and the words the user sees), `profile_file.py` (the saved answers, who reads them), `voice_over.py` (script to voice, and what `run.py` says while a film has none), `computer.py` (what is installed, card, memory, disk; the lists of `doctor.py`).
+- `common_ground.py`, `edit_numbers.py`: the study behind `analyze.py common`: spreads, one reading of a video. `film_rate.py`: the pictures a second a film was planned at; whoever turns `start_f` into seconds asks it.
 - `recorded_audio.py` adds a credited soundtrack to a picture and verifies it.
 - The kit: `first_files.py` (which videos, all downloads together), `first_look.py` (candidate pages), `said_seen.py` (`channel said`: every picture with the words spoken over it, `reap/said/`), `channel_feel.py` (pace, word and picture, running object: asked of `DNA.md`, the plan and the film), `effect_moments.py` (one clip, still and strip per effect), `material_set.py` (demo pictures, list in
   `assets/material_set.json`), `pack_parts.py` (list and parts to all pages of the kit), `prove.py` (`compare.py prove`), `pack_gates.py` (the pack's own steps), `pack_verdicts.py` (the reviewer's sheets and verdicts),

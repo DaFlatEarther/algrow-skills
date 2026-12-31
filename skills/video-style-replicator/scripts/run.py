@@ -1088,7 +1088,7 @@ def k_kit(st):
 # ---- film
 def c_intake(st):
     miss = [f"{k} not recorded (start --{k} ...)" for k in ("ref", "content", "output") if not st.get(k)]
-    return miss, [f"{S}/run.py start --dir {st['dir']} --job film --ref ... --content \"topic: ...\" --output {st.get('output') or profile_file.usual(profile_file.read() or profile_file.DEFAULTS)}"]
+    return miss, [f"{S}/run.py start --dir {st['dir']} --job film --ref ... --content SCRIPT.txt|VOICE.mp3 --output {st.get('output') or profile_file.usual(profile_file.read() or profile_file.DEFAULTS)}"]
 
 
 def c_analyse(st):
@@ -2262,6 +2262,21 @@ def kit_can_grow(st):
         print(f"\nThe kit could not be read for its ideas: {type(e).__name__}: {e}")
 
 
+def first_video(st):
+    """a kit that has made no film yet is handed over with an open door, not with a duty: the user looks at the effects, and says when a video starts. Only then the script or the voice-over is asked for"""
+    if st["job"] != "pack" or st.get("with") or st.get("more"):
+        return
+    try:
+        if more_effects.book(P(st, "style"))["films"]:
+            return
+    except Exception:                                            # noqa: BLE001 - a kit whose book cannot be read has made no film we know of
+        pass
+    print("\nSAY THIS TO THE USER, in their language, with the reel and the sheet of the effects. Then wait; start no video by yourself:\n"
+          "  \"Your brand kit is done. Check your effects. If there is anything you want to change, let me know. And if you want to start on our first video, let me know.\"\n"
+          f"They want a change: repair that effect, prove and review it again (`--only ID`), `run.py finish`. They want the first video: ask for one thing, \"Send me your script, or your finished voice-over (mp3).\", "
+          f"then {S}/run.py start --dir FILM --job film --content SCRIPT.txt|VOICE.mp3 --set style={P(st, 'style').as_posix()} --set reap={P(st, 'reap').as_posix()}")
+
+
 def note_film(st):
     """this film into the kit it points to (style/films.json)"""
     style = P(st, "style")
@@ -2688,6 +2703,7 @@ def cmd_finish(a):
         if told:
             print("\n" + told[0])
         kit_can_grow(st)
+        first_video(st)
 
 
 def main():

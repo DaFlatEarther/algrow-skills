@@ -21,7 +21,7 @@ def questions(p=None, key=False, given=()):
             ("A", "This voice ID (paste it): I make the voice-over from your script", '--voice-id "ID"'),
             ("B", "My own voice-over: I give you an mp3 for each video", "--voice own")], recommended="A",
             why="You have no voice ID? Tell me how the voice should sound, and I send you three to listen to. I make it with the voice service you already have here: Algrow, "
-                "ElevenLabs or another one. You can start with a script, or with only a topic: then I write the script, and you read it first."),
+                "ElevenLabs or another one. Nothing to prepare now: I ask for your script or your voice-over when we start a video."),
          dict(id="music", ask="Do you want music in your videos?", options=[
             ("A", "Yes", "--music yes"), ("B", "No", "--music no"), ("C", "Ask me for each video", "--music each")], recommended="A",
             why="I only use free music that is allowed on videos that earn money. You get the credit lines ready to paste into the description. "

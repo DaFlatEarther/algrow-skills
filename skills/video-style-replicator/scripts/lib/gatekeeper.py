@@ -23,6 +23,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 S = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import film_rate  # noqa: E402
 NOWIN = 0x08000000 if os.name == "nt" else 0
 HELD, SEND = "held", "send"
 # hints that a program is often wrong about: they reach the reviewer, they never stop a film by themselves
@@ -79,7 +82,8 @@ class Film:
             import drawn_road
             return drawn_road.shots(self)
         R = [r for r in (jload(f) for f in (self.project / "build" / "shots").glob("*.json")) if r and "start_f" in r]
-        return sorted(((r["id"], r["start_f"] / 30, r["end_f"] / 30) for r in R), key=lambda x: x[1])
+        rate = film_rate.of(self.project)                                          # never 30 for granted: the reviewer of a film at 60 saw scenes of twice their length, their second half black
+        return sorted(((r["id"], r["start_f"] / rate, r["end_f"] / rate) for r in R), key=lambda x: x[1])
 
     def scene_at(self, t):
         return next((i for i, a, b in reversed(list(self.shots())) if a - .006 <= t < b), None)       # 133.03 is the beginning of the scene that starts at 133.033
@@ -318,6 +322,8 @@ def _whose(film, j, key):
 
 
 def of_print(film, code, text):
+    if g := re.search(r"(?ms)^REMARK common ground: .*?(?=^\S|\Z)", text):           # three numbers or more outside what the channel's videos share: said, never a stop
+        yield _row(False, "common-ground", None, None, " ".join(g[0].split())[7:])
     m = re.search(r"OUT OF RANGE: (.*)", text)
     if m:
         j = jload(film.review / "fingerprint.json", {}) or {}
@@ -470,6 +476,7 @@ def booked(film):
     """the arguments of `shotbook.py book` for this film"""
     tl = jload(film.build / "timeline.json", {}) or {}
     a = ["shotbook.py", "book", film.project, "--style", film.style / "style.json", "--words", film.build / "words.json", "--fade", tl.get("fade", 0), "--black", tl.get("black", 0)]
+    a += ["--fps", round(tl["fps"])] if tl.get("fps") else []                       # a film planned at 60 must not be booked at 30: it would run twice as long
     v = next((v for v in (film.build / "voice.wav", film.d / "audio" / "voice.wav") if v.exists()), None)
     return a + (["--voice", v] if v else [])
 
@@ -833,6 +840,8 @@ def review(film, say=print, everything=False):
             say("No reader is needed: nothing that changed can be seen, and nothing was asked for")
     stop, hints, off = sort_out(film, rows)
     tell(film, "REVIEW", stop, hints, say, len(off))
+    if g := re.search(r"(?ms)^REMARK common ground: .*?(?=^\S|\Z)", read(film.review / "checks" / "fingerprint.txt")):
+        say("\n" + g[0].rstrip())
     miss = answers(film)
     if miss:
         say("\nTHE REVIEWER\n  " + "\n  ".join(miss[:30]))

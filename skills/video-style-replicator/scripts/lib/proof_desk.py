@@ -452,7 +452,7 @@ class Camera:
         o, t0, told = self.order(), time.time(), False
         with self.cv:
             o.ready = True                                            # two calls of the same second: the later one lets the earlier one read its pages
-            self.cv.wait_for(lambda: all(x.ready or x.over for x in self.orders if x.no < o.no), timeout=3)
+            self.cv.wait_for(lambda: all(x.ready or x.over for x in self.orders if x.no < o.no), timeout=20)      # 3 s were too short on a busy computer: the third call overtook the first
             self.todo += [(o, shoot, task, n) for n, task in enumerate(shoot.work)]
             self.cv.notify_all()
             while shoot.open:

@@ -60,12 +60,15 @@ def pauses(a):
         return print(vp.said(N) if N else "too few sentences to measure")
     if not a.out or Path(a.out).resolve() == Path(a.take).resolve():
         sys.exit("--out: another file than the take, which stays as it is")
+    rare = vp.seldom(a.style)
     stops, k, was, now, lines = vp.respace(a.take, a.out, a.script, a.words, a.usual, a.pace)
     print("\n".join([f"{a.out}: {len(stops)} stops of the script" + (f", {100 * (k - 1):+.1f} % faster" if k != 1 else ""), *lines, f"  before: {vp.said(was)}", f"  now:    {vp.said(now)}"]))
     if a.pace and abs(now["wpm"] - a.pace) > 10:
         print(f"STILL {'SLOW' if now['wpm'] < a.pace else 'FAST'}: the channel speaks {a.pace:.0f} words a minute")
-    if not stops:
-        print("NO STOP in the script: write [1.2] where the picture answers and nothing is said")
+    if stops and rare:
+        print(f"REMARK {rare}. Keep the {len(stops)} stops only if they are in the user's own script")
+    if not stops and not rare:
+        print("no stop in the script. Right for most channels; one that stops its voice on purpose (`Common ground` or `Humour` in DNA.md): [1.2] where the picture answers")
 
 
 def main():
@@ -85,6 +88,7 @@ def main():
     q.add_argument("--words", required=True)
     q.add_argument("--usual", type=float, default=.33)
     q.add_argument("--pace", type=float)
+    q.add_argument("--style", help="the kit: says so when its channel hardly ever stops the voice")
     q.add_argument("--out")
     m = sub.add_parser("make")
     m.add_argument("script")

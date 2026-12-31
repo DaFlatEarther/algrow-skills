@@ -69,6 +69,12 @@ def edit_lines(rows, text, total):
             "`\"edit\": \"acts: the car turns green\"` (references/cuts-that-carry.md)"] if less else []
 
 
+def whole(reap):
+    """how many videos of the channel lie here from their first to their last second"""
+    import common_ground
+    return len(common_ground.files(reap)[0])
+
+
 def dna_rows(text, reap):
     """what is missing in DNA.md before anything is built. A film can copy forty effects well and still not feel like the channel: these are the reasons"""
     miss, said = [], Path(reap) / "said"
@@ -95,6 +101,12 @@ def dna_rows(text, reap):
         miss.append("DNA.md has no `## Sound`: `analyze.py soundtrack reap/full/*.mp4 --out style/sound.json` prints it, half a minute a video: level, pieces of music, dead stops, dead air a minute. Then say which sound belongs to which thing")
     elif "TODO" in s:
         miss.append("DNA.md, Sound: what no number knows is still TODO: what one piece of music belongs to, on which words it stops, the kinds of effects a minute, the sound that belongs to one thing (or `none`)")
+    c, out = section(text, "Common ground"), Path(reap).as_posix()
+    if c is None and whole(reap) >= 3:                                   # one or two videos share nothing one could measure
+        miss.append(f"DNA.md has no `## Common ground`: what 6 to 12 videos of the channel share, as spreads: `analyze.py common measure --out {out}` (it runs by itself behind `channel start`), "
+                    f"`common pairs NAME --out {out}`, then `common page --out {out} --style {Path(reap).parent.as_posix()}/style` (references/common-ground.md)")
+    elif c and "TODO" in c:
+        miss.append("DNA.md, Common ground: `### In words` still has TODO: what no number knows, from the phrases read against the pictures (references/common-ground.md)")
     if hold(text) is None:
         miss.append("DNA.md has no `## Ending`: what the last 20 s of two or three videos share, with `- hold: 1.5 s`, the seconds the last picture stands after the last word")
     return miss

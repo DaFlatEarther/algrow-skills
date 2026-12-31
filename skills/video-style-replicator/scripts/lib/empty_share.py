@@ -137,7 +137,9 @@ def _shots(project):
         d = json.loads(f.read_text(encoding="utf-8"))
         return [(r["id"], r["start_f"] / d.get("fps", 30), r["end_f"] / d.get("fps", 30)) for r in d.get("shots") or []]
     R = [json.loads(p.read_text(encoding="utf-8")) for p in (Path(project) / "build" / "shots").glob("*.json")]
-    return sorted(((r["id"], r["start_f"] / 30, r["end_f"] / 30) for r in R), key=lambda x: x[1])
+    import film_rate
+    rate = film_rate.of(project)
+    return sorted(((r["id"], r["start_f"] / rate, r["end_f"] / rate) for r in R), key=lambda x: x[1])
 
 
 def _key(project, i):

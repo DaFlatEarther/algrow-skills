@@ -50,7 +50,7 @@ own language, before anything else, and wait. Leave out what they have told you 
 After that ask only what you cannot work out, in one message:
 
 - **the reference**, always a link, never a style described in words: a channel is best, 2 or 3 of its videos are good, a single one mixes the style with its subject;
-- **the content**: a script, a finished voice-over, or only a topic. For the voice: a voice ID or an mp3, never which service they use;
+- **the content, only when they want a video**: their script or their finished voice-over. A channel link alone makes a kit; at its end `finish` prints the words that offer the first video, and only their yes brings this question. This skill writes no scripts. For the voice: a voice ID or an mp3, never which service they use;
 - **music**, when `run.py start` prints ASK THE USER NOW;
 - a rented render machine only when this one cannot do it: it costs them money.
 
@@ -114,7 +114,7 @@ review from the pictures only. "A fresh reviewer" is an agent that has seen neit
 
 Somebody who opens the film believes they are on the channel, and nothing in it looks broken. Five things decide it:
 
-- **The channel as a whole, before its effects**: one era, its few places, how long it stays, its colours, camera and way of talking (`style/DNA.md`).
+- **The channel as a whole, before its effects**: one era, its few places, how long it stays, its colours, camera and way of talking, and what its videos share, as spreads (`style/DNA.md`).
 - **What each picture is for**: the word it stands on, and the one object that carries the film and comes back changed.
 - **The right device on the right line**: chosen from what its entry says about when, needs and when not.
 - **Even quality**: a film is judged by its weakest effect. Rework that one, or leave it out.

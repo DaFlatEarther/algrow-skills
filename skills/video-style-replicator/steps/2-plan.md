@@ -2,7 +2,7 @@
 
 **Goal.** A film planned in scenes like the channel's own, in which every line has one clear picture and every device sits on a line it was made for.
 
-**You need** a kit (finished, or being built with `--job both`: its `DNA.md` and its list of devices are enough for the plan) and a script, a finished voice-over, or a topic.
+**You need** a kit (finished, or being built with `--job both`: its `DNA.md` and its list of devices are enough for the plan) and the user's script or finished voice-over.
 From the film's folder: `S="<skill_dir>/scripts"`, `STYLE=../<slug>-pack/style`.
 
 **At the end there is**, in `build/`: `SCENES.md`, `words.json`, `plan.json`, `timeline.json`, `done_by.json`, `voice.wav`, `reference-beats.json`.
@@ -13,15 +13,15 @@ From the film's folder: `S="<skill_dir>/scripts"`, `STYLE=../<slug>-pack/style`.
 ## Start
 
 **1. Open the job** (`run.py start`, [SKILL.md](../SKILL.md#the-commands)), pass on what it says to ask (its last lines are the first `status` already). With subagents, **send off the material agents in the first minute**
-(`assets/film_starter/MATERIAL.md`, [step 3](3-source.md)): they work from the script and `input/FACTS.md` (only a topic: once that stands) while you plan, and you plan with what `mat/pages.md`, `mat/footage.md` and
+(`assets/film_starter/MATERIAL.md`, [step 3](3-source.md)): they work from the script while you plan, and you plan with what `mat/pages.md`, `mat/footage.md` and
 `mat/clips_index.md` already show. A rented render machine, when the user agreed to one: now ([render hosts](../references/render-hosts.md)).
 
 ## Plan
 
 **2. The words with their times.** The real voice comes before every picture: a scene built on an estimated word has to be timed again.
 
-- **Only a topic?** Collect the facts in `input/FACTS.md`, one per line: `F01 | the fact | source | https://... | sure or shaky | "words of the page to show"` (the page and its words are captured from it). Then write `input/script.txt` the way the channel talks (`Voice and script` in `DNA.md`), in your own words.
-- **Check every number, date and quote of the script** before the voice is made; one without a source is changed or dropped. The user reads a script you wrote.
+- **No script, no voice-over?** Ask for one of the two and wait: this skill writes none.
+- **Check the numbers, dates and quotes of the script** before the voice is made (`input/FACTS.md`: `F01 | the fact | source | https://... | sure or shaky | "words of the page to show"`; the page and its words are captured from it). Wrong or without a source: tell the user, they decide.
 - **A script?** You make the voice, with the user's voice ID (`onboard.py` shows it; none yet: ask for an ID or an mp3, or send three voices of `voice.py find "calm narrator"`):
 
 ```bash
@@ -31,10 +31,10 @@ python "$S"/analyze.py input/voice.mp3 --transcribe --out analysis/voice       #
 ```
 
 `voice.py` needs the user's Algrow key on this computer. Without it: the voice tool among your own tools, with the same ID and the text of `voice.py text input/script.txt`. No voice tool at all: ask for the recording.
-The script is final first: one changed sentence is a whole paid take again.
+The script is final first: one changed sentence is a paid take again.
 
 Compare the pace it prints with the channel's: within 10 words per minute and 4 points of pauses. `--pace` closes a gap of up to 8 % by itself; a wider one: `--model eleven_multilingual_v2 --speed 1.2` (eleven_v4 ignores `--speed`), or another voice. `--transcribe` takes about as long as the voice itself: run it in the background.
-Stops: `[1.4]` in the script, then `voice.py pauses` (its `-h`) makes them real and gives the others the channel's usual length.
+**Pauses are editing**: some channels stop the voice on purpose, for a laugh or to show something, most never do. Only where `Common ground` counts such stops, or the script asks: `[1.4]` in the script, then `voice.py pauses --style $STYLE` (its `-h`). A voice-over the user brings keeps its pauses.
 **`## Humour` in `DNA.md`?** Voice, picture and sound of each beat are written together, before the voice: [funny beats](../references/funny-beats.md).
 
 **3. Read the kit**: `$STYLE/DNA.md`, then `$STYLE/pack/README.md` (when, needs, not when, for every device), then sections 2 to 4 of `$STYLE/STYLE.md`. Note the median shot length with p10 and p90, the

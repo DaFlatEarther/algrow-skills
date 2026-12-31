@@ -126,7 +126,11 @@ def cmd_measure(a):
         print(json.dumps({k: v for k, v in r.items() if k != "worlds"}))
     rng = ends(rows)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.out).write_text(json.dumps({"range": rng, "videos": rows}, indent=1), encoding="utf-8")
+    try:                                                 # what the videos share (lib/common_ground.py) stands in the same file and stays
+        more = {k: v for k, v in json.loads(Path(a.out).read_text(encoding="utf-8")).items() if k not in ("range", "videos")}
+    except (OSError, ValueError, AttributeError):
+        more = {}
+    Path(a.out).write_text(json.dumps({"range": rng, "videos": rows, **more}, indent=1), encoding="utf-8")
     if len(rows) < 2:
         print("NOTE one video only: the range is one point. Add a second whole video of the same era when there is one.")
     wide = [k for k, (lo, hi) in rng.items() if k in GATE and hi - lo > 3 * room(k, (lo, hi))]
@@ -136,7 +140,7 @@ def cmd_measure(a):
 
 
 def cmd_gate(a):
-    ref = json.loads(Path(a.ref).read_text(encoding="utf-8"))["range"]
+    kit = json.loads(Path(a.ref).read_text(encoding="utf-8")); ref = kit["range"]
     m = measure(a.film); bad = []; each = m.pop("_each")
     for k, (_, why) in GATE.items():
         if k not in ref:                                 # a kit measured before this number existed
@@ -157,6 +161,13 @@ def cmd_gate(a):
     bad += sorted(much)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps({"film": m, "reference": ref, "out": bad, "each": {"fps": FPS, **{k: each[k] for k in bad if k in each}}}, indent=1), encoding="utf-8")
+    if kit.get("common"):                                # remarks, never a reason to stop
+        try:
+            import common_ground
+            job = Path(a.out).resolve().parent.parent; mix = next((m for m in (job / "build" / "mix.wav", job / "audio" / "mix.wav") if m.exists()), None)
+            print("\n".join(common_ground.say_film(common_ground.film(a.film, kit["common"], next((w for w in (job / "build" / "words.json", job / "project" / "words.json") if w.exists()), None), mix), kit["common"])))
+        except Exception as e:                           # noqa: BLE001
+            print(f"common ground: not measured ({type(e).__name__}: {str(e)[:120]})")
     print("FINGERPRINT", "OUT OF RANGE: " + ", ".join(bad) if bad else "OK"); sys.exit(bool(bad))
 
 

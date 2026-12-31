@@ -30,6 +30,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import film_rate  # noqa: E402
 PARTS = ("film_server.py", "../look.py", "scene_clock.py", "scene_events.js", "tabs.py", "cdp_direct.py")
 IDLE = float(os.environ.get("VSR_SERVER_IDLE") or 900)                 # s without an order: it ends
 HIDDEN = 0x08000000 if os.name == "nt" else 0
@@ -382,7 +385,7 @@ class Server:
         for go in (1, 2, 3):
             q = L.Job(L.Stage(self.P, [sc]), times if t.times != () else [], save)
             if ev is None and r.get("start_f") is not None and not got:
-                q.walk = (self.js, t.sid, (r.get("cut_f", r["start_f"]) - r["start_f"]) / 30, 30, 1000 * self.C.PAGE_S)
+                q.walk = (self.js, t.sid, (r.get("cut_f", r["start_f"]) - r["start_f"]) / film_rate.of(self.P), 30, 1000 * self.C.PAGE_S)
             cells.clear()
             try:
                 L._film(desk, q, "jpeg", 92, self.pics)
@@ -561,7 +564,7 @@ class Server:
             if re.fullmatch(re.escape(out.stem) + r"_\d+", old.stem):
                 old.unlink(missing_ok=True)
         for name, r in shown:
-            a = self.C.read(self.P / "build" / "shots" / f"{name}.json", {}).get("start_f", 0) / 30
+            a = self.C.read(self.P / "build" / "shots" / f"{name}.json", {}).get("start_f", 0) / film_rate.of(self.P)
             ims += [(a + t, f"{name} {int((a + t) // 60)}:{(a + t) % 60:04.1f} +{t:.1f}", c, say(name, t)) for t, c in zip(r["times"], r["cells"])]
         ims.sort(key=lambda x: x[0])
         for k in range(0, len(ims), W * H):

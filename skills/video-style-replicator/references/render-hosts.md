@@ -76,6 +76,9 @@ python "$S"/pod_pipeline.py status project --state <slug>
 python "$S"/pod_pipeline.py down --state <slug>                         # at delivery
 ```
 
+**After the download** the film is held against stills of its own scenes (`FILM = SCENES`, a minute): a browser under load can lose the transparency of a cut-out for some pictures, and no program reports it. `BROKEN PICTURE`:
+the command it prints films those scenes again here and puts them in their place (`python "$S"/lib/film_true.py PROJECT FILM.mp4 --repair OUT.mp4`, good for any render, also a local one). Then add the sound.
+
 **Clips are described, not encoded here.** In a shot file:
 
 ```python

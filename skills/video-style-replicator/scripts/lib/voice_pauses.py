@@ -1,7 +1,7 @@
 """The pauses of a voice: where a performance differs from a reading.
 
 A synthetic voice leaves the same half second after every sentence. A channel that is funny or tense runs its sentences together and then stops for a second or two, while the
-picture answers. The script says where: `[1.4]` = nothing is said for 1.4 s. Everything else gets the channel's own usual pause. The words are the same recording, nothing is paid again."""
+picture answers. Most channels do not do that: their pauses are only breath. The script says where: `[1.4]` = nothing is said for 1.4 s. Everything else gets the channel's own usual pause. The words are the same recording, nothing is paid again."""
 import json
 import re
 import subprocess
@@ -89,8 +89,37 @@ def numbers(words, quiet=None):
                 same_pct=round(100 * float(np.mean([SAME[0] <= x < SAME[1] for x in ends]))), pause_pct=round(100 * sum(every) / T / 60, 1), wpm=round(len(tokens(" ".join(w for w, _, _ in W))) / T))
 
 
+def seldom(style):
+    """why this kit's channel is no channel of long stops, or None (it is one, or nobody measured it)"""
+    try:
+        v = json.loads((Path(style) / "fingerprint.json").read_text(encoding="utf-8"))["common"]["numbers"]["halts"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    x = [q for q in v["each"] if q is not None]
+    return f"the voice of this channel hardly ever stops ({float(np.median(x)):.1f} pauses of {LONG:g} s and more a minute in its videos)" if x and np.median(x) < .5 else None
+
+
 def said(N):
     return f"{N['usual_s']:.2f} s between sentences, {N['long_per_min']:g} pauses of {LONG:g} s and more a minute (longest {N['longest_s']:.1f} s), {N['same_pct']} % all alike, {N['pause_pct']:g} % of the time, {N['wpm']} words a minute"
+
+
+def whole(x, quiet, starts):
+    """a silence can lie INSIDE a word (before the d of "proceed", before the s of "shares"): a stop put there cuts the word in two. Where loud sound follows a silence and the next word is still far, the silence
+    is moved behind that sound, to the quietest place before the next word. A breath is far softer and stays where it is."""
+    h = int(.005 * SR)
+    db = 20 * np.log10(np.sqrt((x[:len(x) // h * h].reshape(-1, h) ** 2).mean(1)) + 1e-6)
+    loud, starts, out = float(np.percentile(db, 90)) - 20, np.asarray(sorted(starts)), []
+    for a, b in quiet:
+        k = int(np.searchsorted(starts, b - .02))
+        i, j = int(b * SR / h), int(((starts[k] if k < len(starts) else b) - .015) * SR / h)
+        seg = db[i:min(j, i + 110)]
+        if b - a < .16 and len(seg) >= 16:                                        # inside a word the voice is silent for a moment only
+            c = int(np.argmin(np.convolve(seg, np.ones(5) / 5, "same")[6:-2])) + 6
+            if (seg[:c] > loud).sum() >= 4 and seg[c] < loud - 6:
+                at = (i + c) * h / SR
+                a, b = at - .01, at + .01
+        out.append((a, b))
+    return out
 
 
 def wanted(words, stops, usual, quiet):
@@ -176,7 +205,8 @@ def respace(take, out, script, transcript, usual=.33, pace=None):
     W, quiet = flat(doc), scene_clock.pauses(take)
     text = Path(script).read_text(encoding="utf-8-sig")
     stops = place(vo.spoken(text, marks=True), W)
-    y, shifts = rebuild(decode(take), wanted(W, stops, usual, quiet))
+    x = decode(take)
+    y, shifts = rebuild(x, wanted(W, stops, usual, whole(x, quiet, [of(w)[1] for w in W])))
     k = 1.0
     new = shift_words(doc, shifts)
     was, now = numbers(W, quiet), numbers(flat(new))

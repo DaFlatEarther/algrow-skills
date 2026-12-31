@@ -511,6 +511,10 @@ def do_render(a):
                               preset=a.preset, **phases))
     if want and got != want:
         raise SystemExit(f"final has {got} frames, {want} planned")
+    if not (a.head or a.grade or a.look_png):           # a browser on a rented machine can lose the transparency of a cut-out for some pictures, and reports nothing
+        import film_true
+        if film_true.say(a.project, out):
+            raise SystemExit(f"repair it here, a minute: python {Path(film_true.__file__).as_posix()} {Path(a.project).as_posix()} {out.as_posix()} --repair {out.with_name(out.stem + '_whole.mp4').as_posix()}")
 
 
 # ---------------------------------------------------------------- scan / snap / status / up / down

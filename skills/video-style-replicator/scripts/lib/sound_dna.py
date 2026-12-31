@@ -255,6 +255,18 @@ def kit(out):
     return {}
 
 
+def shared(out):
+    """what the videos of the channel share (lib/common_ground.py), from the kit of this film; {} when nobody measured it"""
+    import origin_check
+    for d in [Path(out).resolve(), *list(Path(out).resolve().parents)[:4]]:
+        if (d / "RUN.json").is_file() or (d / "build").is_dir() and (d / "project").is_dir():
+            try:
+                return json.loads((origin_check.find_pack(d).parent / "fingerprint.json").read_text(encoding="utf-8")).get("common") or {}
+            except (AttributeError, OSError, ValueError):
+                return {}
+    return {}
+
+
 def under(out):
     """(--under for the film this mix belongs to, why). The mixer counts the voice as one channel, what is heard is 3 dB more"""
     k = kit(out).get("music")

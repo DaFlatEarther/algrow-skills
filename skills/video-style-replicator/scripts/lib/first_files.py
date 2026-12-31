@@ -364,6 +364,12 @@ def work(a):
     except Exception as e:                                       # noqa: BLE001 (never in the way of the pictures)
         run.say(f"words not read: {str(e)[:100]}")
     try:
+        import common_ground
+        common_ground.behind(out)
+        run.say(f"what the videos share is measured in {run.rel(out / 'common')} (its words: common.log): `common page` writes it into DNA.md")
+    except Exception as e:                                       # noqa: BLE001 (never in the way of the pictures)
+        run.say(f"common ground not measured: {str(e)[:100]}")
+    try:
         run.say("sound: " + sound(run))
     except Exception as e:                                       # noqa: BLE001 (never in the way of the pictures)
         run.say(f"sound not checked: {str(e)[:100]}")

@@ -57,6 +57,8 @@ mix     music: each --music FILE[@START] plays from START (film s, default 0; th
         rattle (rule R38, lib/sound_runs.py): more than 3 hits inside 0.6 s or 5 inside 1.5 s are thinned by themselves: the first hit, then one every 0.3 s at
         least, each softer, and the last; the print names what was taken out. --no-thin-runs leaves them, and the mix gets no receipt. The same kind of sound
         more than 4 times a minute, and highlights with a sound, are named; far more (8) and there is no receipt either.
+        --room-answer [DB]: after a stop@ the room answers for half a second, DB (12) under the music, made of the music itself: for a dry mix in which a dead stop sounds like a fault.
+        budget: how many sounds a viewer hears a minute, first 10 s, first 40 s, later, beside the channel when they were counted there; and a gesture that has several recordings.
         beside the channel: the last lines hold the use of music and silence against the kit (`## Sound` in DNA.md): level, pieces of music, dead stops, dead
         air, a minute each (lib/sound_dna.py). `run.py film` says them again, and stops at a line that is FAR OFF.
         No second call of `check` is needed. 10 minutes of film take 15 to 30 s and 1 GB, with a line per step: make the whole
@@ -85,6 +87,7 @@ if __name__ == "__main__" and _sys.argv[1:2] == ["music"]:           # answered 
 import clock as job_clock
 import music_answer
 import recorded_audio
+import common_ground
 import sound_dna
 import sound_runs
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
@@ -479,9 +482,10 @@ def level_steady(seg):
     return seg
 
 
-def soft_words(voice, music, room, most=6.0):
+def soft_words(voice, music, room, most=6.0, swell=None):
     """dB, every 10 ms, by which the music steps back under a word that is spoken softly, so that the voice keeps `room` dB; None when there is none.
-    Read as `check` reads it: 0.4 s at a time, wholly inside a spoken stretch"""
+    Read as `check` reads it: 0.4 s at a time, wholly inside a spoken stretch. swell: no second of music comes nearer than so many dB to the usual voice while somebody speaks:
+    a track that climbs is held down there, and only there"""
     db = lambda p: -0.691 + 10 * np.log10(p + 1e-12)                    # noqa: E731
     Ev, Em = energy(voice) * 2 / STEP, energy(music) / STEP
     on = db(np.convolve(Ev, np.ones(5) / 5, "same")) > lufs(voice) + BOTH - 18
@@ -499,9 +503,16 @@ def soft_words(voice, music, room, most=6.0):
             lack = room - float(db((cv[i + w] - cv[i]) / w) - db((cm[i + w] - cm[i]) / w))
             if lack > 0:
                 need[i:i + w] = np.maximum(need[i:i + w], min(most, lack))
+    from scipy.ndimage import maximum_filter1d
+    if swell is not None:
+        said = np.zeros(len(Ev))
+        for a, b in runs:
+            said[a:b] = b - a >= 12
+        lack = swell - (lufs(voice) + BOTH - db(np.convolve(Em, np.ones(100) / 100, "same")))
+        lack[np.convolve(said, np.ones(100), "same") < 30] = 0
+        need = np.maximum(need, maximum_filter1d(np.clip(lack, 0, 14), 101))
     if not need.any():
         return None
-    from scipy.ndimage import maximum_filter1d
     k = np.hanning(33)[1:-1]
     return np.convolve(maximum_filter1d(need, 31), k / k.sum(), "same")
 
@@ -673,7 +684,7 @@ def cmd_mix(a):
         L_mu_sp = lufs(*picked(music, sp)) if sp.any() else lufs(music)
         L_vo_sp = lufs(*picked(vo, sp)) if sp.any() else L_vo
         music *= 10 ** (((L_vo_sp - a.under) - L_mu_sp) / 20)              # exactly --under dB under the voice
-        dip = soft_words(vo, music, a.margin + 1.5)
+        dip = soft_words(vo, music, a.margin + 1.5, swell=12.5)
         if dip is not None:
             def under_them(i, j):
                 music[i:j] *= (10 ** (-np.interp(np.arange(i, j) / STEP, np.arange(len(dip)) + .5, dip) / 20))[:, None].astype(np.float32)
@@ -684,6 +695,8 @@ def cmd_mix(a):
             up = np.clip((np.arange(k, n) - k - 0.05 * SR) / (0.9 * SR), 0, 1)
             music[k:] *= (10 ** (a.end_lift * (1 - np.cos(np.pi * up)) / 2 / 20))[:, None]
         del said
+    if stops and a.room_answer is not None:
+        room_answer(music, stops, a.room_answer)
     say(f"2/5 {len(specs)} piece{'s' * (len(specs) != 1)} of music levelled and set under the voice" + (f", {len(stops)} cut dead" if stops else "") if specs else "2/5 no music in this film")
     # ---- effects: each hit's loudest 400 ms set relative to the voice
     fx = np.zeros((n, 2), np.float32)
@@ -830,7 +843,9 @@ def cmd_mix(a):
     bed[f0:] = False                                                     # the ending fades on purpose
     N = sound_dna.of_mix(vo[:f1], music[:f1], fx[:f1], bed[:f1], a.cue_rows or [])
     if N:
+        N["budget"] = common_ground.budget(a.cue_rows or [], f1 / SR)
         Path(f"{a.out}.sound.json").write_text(json.dumps(dict(N, has_music=bool(specs)), indent=1), encoding="utf-8")
+        print("\n".join(common_ground.budget_lines(a.cue_rows or [], f1 / SR, sound_dna.shared(a.out))))
         near, far = sound_dna.compare(N, sound_dna.kit(a.out), bool(specs))
         if near or far:
             print("\n".join(["sound, ours beside the channel:"] + ["  " + x for x in near] + ["  FAR OFF " + x for x in far]))
@@ -839,6 +854,25 @@ def cmd_mix(a):
                  "(its volume, --sfx-gain, --sfx-under) or the music (--under) at the seconds above and mix again")
     if rattle:
         sys.exit("the sounds rattle: no receipt written, so the finish refuses this mix (rule R38).\n" + "\n".join("STOP " + x for x in rattle))
+
+
+def room_answer(music, stops, under=12.0):
+    """a dead stop in a dry mix can sound like a fault: the room answers for a moment. Made of the last third of a second of the music itself, `under` dB below it and gone after half a second,
+    so that it still falls 20 dB in 0.2 s and stays a dead stop"""
+    n, k = len(music), int(.35 * SR)
+    t = np.arange(int(.6 * SR)) / SR
+    R = np.random.default_rng(7).standard_normal((len(t), 2)) * np.exp(-t / .15)[:, None]
+    sos = butter(2, [180, 3800], btype="bandpass", fs=SR, output="sos")
+    for s in stops:
+        z = min(n, s + len(t))
+        e = music[max(0, s - int(.06 * SR) - k):max(0, s - int(.06 * SR))].astype(np.float64)
+        if len(e) < k or z - s < SR // 10 or np.abs(music[s + SR // 50:s + SR // 5]).max(initial=0) > 1e-3:       # the next piece is there already: nothing to answer
+            continue
+        w = np.stack([np.fft.irfft(np.fft.rfft(e[:, c], k + len(t)) * np.fft.rfft(R[:, c], k + len(t)))[k - 1:][:len(t)] for c in (0, 1)], 1)
+        w = sosfilt(sos, w, axis=0)
+        w *= np.sqrt((e ** 2).mean()) * 10 ** (-under / 20) / (np.sqrt((w[:SR // 10] ** 2).mean()) + 1e-9)
+        w[-SR // 20:] *= np.linspace(1, 0, SR // 20 + (1 if SR % 20 else 0))[:, None]
+        music[s:z] += w[:z - s].astype(music.dtype)
 
 
 def lengths(dirs):
@@ -886,7 +920,7 @@ def clock(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
-def balance(voice, music, sfx, margin=4.0, music_gap=15.0, sfx_gap=12.0):
+def balance(voice, music, sfx, margin=4.0, music_gap=15.0, sfx_gap=12.0, swell_gap=11.0):
     """the voice against music + effects over the whole film -> (stats, problems [{start, end, what, db, need}])"""
     n = max(len(x) for x in (voice, music, sfx))
 
@@ -937,6 +971,11 @@ def balance(voice, music, sfx, margin=4.0, music_gap=15.0, sfx_gap=12.0):
     for i, g in zip(ok, bed):
         if g < music_gap:
             hits.append((i / 100, (i + 1) / 100, "music", "under speech", float(g), music_gap))
+    swell = np.convolve(pm, np.ones(100) / 100, "same")                  # 2b. a swell: one second of music against the usual voice, wherever somebody speaks within that second
+    near = np.convolve(spoken, np.ones(100), "same") >= 30
+    rise = level - db(swell)
+    for i in np.flatnonzero(near & (rise < swell_gap))[::5]:
+        hits.append((max(0, i - 50) / 100, (i + 50) / 100, "music", "swells up beside the voice", float(rise[i]), swell_gap))
     quiet = []                                                           # 3. where nobody speaks
     free = np.r_[0, np.cumsum(spoken)]
     for i in range(0, len(pv) - 40 + 1, 10):
@@ -951,7 +990,7 @@ def balance(voice, music, sfx, margin=4.0, music_gap=15.0, sfx_gap=12.0):
     loudest = min((99.0, 0.0), (float(gaps.min()), float(at[gaps.argmin()] / 100))) if len(at) else (99.0, 0.0)
     hits += [(i / 100, (i + 40) / 100, "effect", "too loud by itself", float(g), sfx_gap) for i, g in zip(at.tolist(), gaps) if g < sfx_gap]
     problems = []
-    for where in ("over a word", "under speech", "in a pause", "too loud by itself"):
+    for where in ("over a word", "under speech", "swells up beside the voice", "in a pause", "too loud by itself"):
         rows = sorted(h for h in hits if h[3] == where)
         for a, b, who, _, g, need in rows:
             last = problems[-1] if problems and problems[-1]["where"] == where else None
@@ -1064,6 +1103,7 @@ def main():
     m.add_argument("--out", required=True)
     m.add_argument("--music", action="append", help="FILE, FILE@START (film s), FILE@START+OFFSET (s inside the track), silence@START (fades out) or stop@SECONDS (cut dead); repeat")
     m.add_argument("--under", type=float, help="music dB under the voice while it speaks (default: the kit's own level, else 19)")
+    m.add_argument("--room-answer", type=float, nargs="?", const=12.0, metavar="DB", help="after a stop@ the room answers for half a second, DB (12) under the music")
     m.add_argument("--gap-lift", type=float, help="music dB higher in the pauses (default 5; 2 when --under is less than 19; 0 in a film with stops)")
     m.add_argument("--end-lift", type=float, default=7.0, help="music dB higher after the last word, over the ending")
     m.add_argument("--dip", type=float, default=0.0, help="dB taken out of 1-4 kHz under speech")

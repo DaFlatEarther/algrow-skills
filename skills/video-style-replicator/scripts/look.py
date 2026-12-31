@@ -81,6 +81,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import cdp_direct  # noqa: E402
+import film_rate  # noqa: E402
 import film_server  # noqa: E402
 import priority  # noqa: E402
 import tabs  # noqa: E402
@@ -1781,7 +1782,7 @@ def spoken(project):
     def at(i, t):
         if i not in T:                             # one page for several shots of the plan (c02 = c02a, c02b): its own record says where it begins
             try:
-                T[i] = json.loads((P / "build" / "shots" / f"{i}.json").read_text(encoding="utf-8"))["start_f"] / 30
+                T[i] = json.loads((P / "build" / "shots" / f"{i}.json").read_text(encoding="utf-8"))["start_f"] / film_rate.of(P)
             except (OSError, ValueError, KeyError, TypeError):
                 T[i] = None
         if T[i] is None or not W:

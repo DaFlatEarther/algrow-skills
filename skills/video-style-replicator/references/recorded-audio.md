@@ -60,7 +60,8 @@ brighter than the channel's bed. It also prints how far that bed sits under the 
 **Order: voice, music, mix, voice check, and only then the final render.** `mix` ends with the check: the voice at least 4 dB
 above music plus effects in every 0.4 s of speech, the music 15 dB under it over any 5 s, nothing near its level in the pauses.
 On a FAIL it names the seconds and writes no receipt, so `run.py film` refuses the mix. Lower that cue or the music and mix
-again. For stems made elsewhere: `python "$S"/mix_audio.py check STEMS_DIR`.
+again. For stems made elsewhere: `python "$S"/mix_audio.py check STEMS_DIR`. A mix that did not come from `mix_audio.py mix` goes to nobody before this check says PASS.
+`swells up beside the voice`: the average is right, but the piece climbs for a second or more while somebody speaks. Hold those seconds down (a gain curve on the music, 0.3 s soft on both sides), not the whole piece.
 
 Pass --audio-sources build/audio-sources.json to mix_audio.py mix. Include the prepared voice, every music track and every original effect file resolved from the cue list. The mixer checks the input list, writes the mix receipt and preserves the existing level and ducking controls. finish_film.py verifies that receipt before accepting the mix and writes the new receipt beside the MP4.
 

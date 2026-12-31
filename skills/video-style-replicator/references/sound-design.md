@@ -38,6 +38,7 @@ The level comes from the kit by itself (never louder than 21 dB under the voice 
 
 - Three to five things that come back get **one sound each, always the same recording, at the same distance to the picture**: the purchase, the counter, the machine of this film. After the third time the viewer hears it before they see it, and then it can carry a joke: it comes at the wrong thing, or it does not come. No more than 8 a minute (R38).
 - A counter ticks while the number runs and ends with the number.
+- Say for each sound what it lies on **and what stays silent**: a channel may click on its numbers and on nothing else. Then so does the film.
 - Everything else that lands gets its own sound once, or none. A cut has no sound; in one measured channel 6 of 10 shots had none.
 - Most effects lie 13 to 19 dB under the voice. One in twenty is as near as R27 allows, alone in silence: that one is the punch line.
 
@@ -55,5 +56,9 @@ Thing + what it does + on what: "a steel drawer slides shut on felt", "a coin dr
 - The music fades where it should stop, or stops one word too late.
 - The silence is filled "so that it is not empty".
 - Music so far down that nobody hears it. Then it can neither stop nor start.
+
+`mix` prints the **budget**: sounds a minute in the first 10 s, the first 40 s and later, beside the channel's own when they were counted, and each gesture that has several recordings. The parts may differ much: a dense start says nothing about the rest. Over the budget, take away first what only accompanies a cut.
+
+A dead stop that sounds like a fault in a dry mix: `--room-answer` lets the room answer for half a second, 12 dB under the music and made of it. Not when the channel's stops are bare.
 
 The last lines of `mix` hold our film against the channel: level, pieces, dead stops, dead air. `run.py film` says them again and stops at what is FAR OFF; right for this film all the same: `- sound-far film: why` in `review/DISMISSED.md`.

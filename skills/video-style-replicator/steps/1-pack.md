@@ -90,6 +90,14 @@ Write it while the sheets are open; it decides which effects matter, and every f
 - `## Scenes`: 8 to 12 real scenes, `### name VIDEO@m:ss-m:ss`: the ground, what is added on which word, the camera's path, the last image. The recipes of the film.
 - `## Sound`: `python "$S"/analyze.py soundtrack reap/full/*.mp4 --out style/sound.json` prints it, half a minute a video: how far music and effects lie under the voice, pieces of music, dead stops and dead air a minute, the share without music. You add what no number
   knows: what one piece belongs to and on which words it stops, `- effects: 12 a minute | their kinds`, `- its own sound: the purchase = a till, 48 times` (`--like SECOND` finds them all). How a film uses it: [music and sound](../references/sound-design.md).
+- `## Common ground`: what 6 to 12 videos share, as spreads. `channel start` measures them in the background; read two of them phrase by phrase against the pictures (one agent a video), then write the page:
+
+  ```bash
+  python "$S"/analyze.py common pairs NAME --out reap            # strips and phrases of one video; the lines to fill in: reap/common/NAME.rows
+  python "$S"/analyze.py common page --out reap --style style    # the section, its numbers as lowest and highest. Yours: the lines under `### In words`
+  ```
+
+  This is what gives a new film the same feel and pace, and every writer reads it: [common ground](../references/common-ground.md) holds the questions and what to do with fewer videos.
 - `## Ending`: the last 20 s of two or three videos: what stands there, how it leaves (a word, an end card, a last picture that fades). `- hold: 1.5 s`: how long the last picture stands after the last word.
 - `## Never`: what this channel does not do.
 - `## Voice and script`: words per minute, share of pauses, sentence length, how it opens and closes, tone. No cloning.
@@ -177,7 +185,7 @@ would see and every `FAULT` line, then run the same line once more: only what ch
 3. `python "$S"/analyze.py pack reel style --audio-sources style/audio-sources.json` joins the proof clips: every effect once, on one subject, with its recorded sounds ([recorded audio](../references/recorded-audio.md)).
 4. `python "$S"/run.py finish --dir .` makes the kit's pages from the parts and names everything still open in one pass. Lines under "Information" keep nothing open.
 
-Then look at the reel whole, in sheets of its motion (step 5), and say who has listened to it. Give the user the reel, one sheet of all effects beside their originals, the list of what still differs, and the minutes by kind of work from `RUN_REPORT.md`.
+Then look at the reel whole, in sheets of its motion (step 5), and say who has listened to it. Give the user the reel, one sheet of all effects beside their originals, the list of what still differs, and the minutes by kind of work from `RUN_REPORT.md`. Close with the words `finish` prints: they check the effects, change what they like, and say when the first video starts. Nobody has to start one now.
 
 ## More effects later
 

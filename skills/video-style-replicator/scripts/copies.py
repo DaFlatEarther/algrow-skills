@@ -221,7 +221,9 @@ def find_shots(film):
     """the seconds at which the film's pictures begin, from the project beside it"""
     for p in (film.parent.parent / "project" / "shots.json", film.parent / "project" / "shots.json"):
         try:
-            return [x.get("cut_f", x["start_f"]) / 30 for x in json.loads(p.read_text(encoding="utf-8"))["shots"]]
+            import film_rate
+            rate = film_rate.of(p.parent)
+            return [x.get("cut_f", x["start_f"]) / rate for x in json.loads(p.read_text(encoding="utf-8"))["shots"]]
         except (OSError, ValueError, KeyError, TypeError):
             pass
     return []

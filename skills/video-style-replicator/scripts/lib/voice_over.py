@@ -88,7 +88,7 @@ def todo(st, me="voice.py", first="onboard.py"):
     if (p.get("voice") or now.get("voice")) == "own":
         return out + ["The user brings the voice-over themselves: ask for the mp3 now" + (", spoken from this script" if s else "") + f". Put it into {Path(st['dir']) / 'input' / 'voice.mp3'}"]
     if not s:
-        out.append(f"No script yet: write it (steps/2-plan.md, action 1) into {Path(st['dir']) / 'input' / 'script.txt'} and let the user read it before the voice is made")
+        return [f"No script yet. ASK THE USER: \"Send me your script, or your finished voice-over (mp3).\" Then {Path(st['dir']) / 'input' / 'script.txt'} or input/voice.mp3. Never write it for them: nothing is planned before it is there"]
     if not v:
         out.append(f"No voice chosen yet. ASK THE USER: \"Send me a voice ID, or a finished voice-over (mp3).\" They know none: `{me} find \"calm narrator\"` gives three to listen to. Keep it: {first} save --voice-id ID")
     return out + [f"{me} make {s or 'input/script.txt'} --voice {v or 'ID'} --out {Path(st['dir']) / 'input' / 'voice.mp3'}   (or the voice tool among your own tools, with this ID; its file goes to the same place)"]

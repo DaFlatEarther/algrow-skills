@@ -149,9 +149,11 @@ def sheet(job, stills):
     from PIL import Image, ImageDraw
     import kit_check
     job, S, n = Path(job), [], 0
+    import film_rate
+    rate = film_rate.of(job / "project")
     for f in (job / "project" / "build" / "shots").glob("*.json"):
         r = json.loads(read(f))
-        p = kit_check.still_of(stills, (r["start_f"] + .62 * (r["end_f"] - r["start_f"])) / 30)
+        p = kit_check.still_of(stills, (r["start_f"] + .62 * (r["end_f"] - r["start_f"])) / rate)
         if p:
             S.append((r["start_f"], r["id"], p[1]))
     S.sort()

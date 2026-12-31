@@ -52,6 +52,7 @@ ANALYZE = {
     "look": ("look_grade", "the look and lighting of a picture; compare"),
     "sound": ("sound_map", "sound design: SFX per minute by kind, share on cuts, music bed"),
     "soundtrack": ("sound_dna", "how the channel uses music and silence on whole videos: level, pieces, dead stops, dead air, sounds that come back -> `## Sound` of DNA.md"),
+    "common": ("common_ground", "what 6 to 12 videos of the channel share in editing, sound and in what they show for their words, as spreads -> `## Common ground` of DNA.md (measure / pairs / listen / page / film)"),
     "changes": ("shot_changes", "the shared shot-change detector; compare pace by segment type"),
 }
 SOURCE = {
