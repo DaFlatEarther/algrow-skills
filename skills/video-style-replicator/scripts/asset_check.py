@@ -2,6 +2,7 @@
 """asset_check.py - are the pictures clean enough to be on screen? Rule R30. Before anything is built with them.
 
     asset_check.py project/assets --kit style/pack/assets --out review     -> review/CLEAN.md + review/clean.jpg (the kit's own files are left out)
+    asset_check.py project/assets --kit style/pack/assets --bring          the kit's fonts and the files its devices name: not the pictures of its earlier films (a device fetches its own picture by itself)
     asset_check.py PROJECT --used [--out review]                           only what the scenes show, with the size they show it at (after the stills)
 
 Cut-outs:   cut-flat   the photo was already cropped there: a straight side on the top, the left or the right
@@ -14,10 +15,12 @@ Cut-outs:   cut-flat   the photo was already cropped there: a straight side on t
 All:        small      fewer pixels than the place it fills (needs --used); without it: under 450 px on its long side
             soft       a big file with little in it: a small picture that was blown up
             blocky     heavy jpeg squares
+            mirrored   the photo goes on as its own mirror picture: a second bottle hangs upside down, a table edge runs in saw teeth. Take the photo larger, or lay it on its own soft copy
+Clips:      doubled    a clip you made slower by a command of your own shows every word and edge twice (--used). STOP: cut it with source_queue.py cut, slow=1.6 makes real pictures
 Look at every line on the sheet (each picture on green, faults named). Clean it or take another picture and run this again; when you looked and it is
 fine (the straight side stays outside the frame, the blur is wanted), `- asset NAME: why` in review/DISMISSED.md. Check pictures before the kit treats
 them: a red rim light looks like a halo. About 0.2 s per picture."""
-import argparse, json, re, sys, warnings
+import argparse, json, re, shutil, sys, warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -118,6 +121,25 @@ def quality(a, place, full):
     return out
 
 
+def mirrored(im):
+    """a photo made larger by its own mirror picture: a line, off the middle, with the same picture on both sides of it. What is the same by nature (a front, a logo) has its line in the
+    middle, or is only alike; a wall, a sky or a printed page has too little on it to tell"""
+    k = 640 / max(im.size); im = im.convert("L"); im = im.resize((max(8, int(im.width * k)), max(8, int(im.height * k))), Image.BOX) if k < 1 else im
+    g = np.asarray(im, np.float32); best = (0, "", 0)
+    if min(g.shape) < 200 or np.bincount(g.astype(int).ravel() >> 2).max() > .4 * g.size:          # too small, or a page: one flat colour with words on it
+        return []
+    for name, q in (("left or right", g), ("top or bottom", g.T)):
+        W = q.shape[1]; w = max(10, int(.05 * W))
+        for x in range(w, W - w):
+            a, b = q[:, x - w:x][:, ::-1], q[:, x:x + w]; rows = a.std(1) > 3
+            if abs(x / W - .5) < .03 or rows.mean() < .3 or a.std() < 12 or np.abs(a - b).mean() > .35 * a.std():
+                continue
+            r = float(np.corrcoef((a - a.mean(1, keepdims=True))[rows].ravel(), (b - b.mean(1, keepdims=True))[rows].ravel())[0, 1])
+            if r > best[0]:
+                best = (r, name, x / W)
+    return [("mirrored", f"the photo goes on as its own mirror picture on the {best[1]}, from {best[2]:.0%} on: the seam shows")] if best[0] > .94 else []
+
+
 def one(p, place=None):
     try:
         im = Image.open(p); im.load()
@@ -127,6 +149,7 @@ def one(p, place=None):
     al = "A" in im.getbands() or "transparency" in im.info
     a = np.asarray(im2.convert("RGBA" if al else "RGB")); alpha = al and (a[..., 3] < 20).mean() > .02
     out = cutout(a, place) if alpha else []
+    out += [] if alpha else mirrored(im2)
     c = im                                                       # the middle, at its own size: detail and jpeg squares are read there
     if k < 1:
         x, y = max(0, im.width // 2 - 700) // 8 * 8, max(0, im.height // 2 - 500) // 8 * 8; c = im.crop((x, y, min(im.width, x + 1400), min(im.height, y + 1000)))
@@ -159,9 +182,26 @@ def used(pr):
     return out
 
 
+def bring(kit, to):
+    """what a new film needs of the kit's files: its fonts, and what theme.css and the devices write into a scene by name. Everything else there belongs to the kit's own examples and to films made before"""
+    code = [kit.parent / "theme.css", *(f for f in sorted((kit.parent / "devices").glob("*.py")) if not f.name.startswith(("demo", "prep")))]
+    named = set(re.findall(r"assets/([\w./-]+\.\w{2,5})\b", "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in code if f.is_file())))
+    F = [f for f in sorted(kit.rglob("*")) if f.is_file() and (f.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2") or f.relative_to(kit).as_posix() in named or f.name == "gsap.min.js")]
+    new = 0
+    for f in F:
+        t = to / f.relative_to(kit)
+        if not t.exists():
+            t.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, t)
+            new += 1
+    print(f"{new} files of the kit brought to {to}, {len(F) - new} were there. Its {sum(f.is_file() for f in kit.rglob('*')) - len(F)} others are pictures of its examples and of earlier films: a device that needs one fetches it itself")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", nargs="+"); ap.add_argument("--used", action="store_true"); ap.add_argument("--kit"); ap.add_argument("--out"); a = ap.parse_args()
+    ap.add_argument("what", nargs="+"); ap.add_argument("--used", action="store_true"); ap.add_argument("--kit"); ap.add_argument("--bring", action="store_true"); ap.add_argument("--out"); a = ap.parse_args()
+    if a.bring:
+        return bring(Path(a.kit or ap.error("--bring: from which --kit?")), Path(a.what[0]))
     kit = {f.name for f in Path(a.kit).rglob("*")} if a.kit else set()
     F = {}
     for w in a.what:
@@ -171,7 +211,16 @@ def main():
     with ThreadPoolExecutor(4) as ex:
         R = dict(zip(F, ex.map(lambda f: one(f, F[f]), F)))
     bad = [(f, r, im) for f, (r, im) in R.items() if r]
-    lines = [f"- look {f.name}: " + "; ".join(f"{k} ({w})" for k, w in r) for f, r, _ in bad] + ["", f"{len(F)} pictures, {len(bad)} to look at"]
+    twice = []
+    if a.used:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+        import doubled
+        C = [f for w in a.what for f in doubled.own_clips(w)]
+        with ThreadPoolExecutor(3) as ex:
+            twice = [(f, s) for f, s in zip(C, ex.map(doubled.share, C)) if s >= doubled.SEEN]
+    lines = [f"- look {f.name}: " + "; ".join(f"{k} ({w})" for k, w in r) for f, r, _ in bad]
+    lines += [f"- STOP {f.name}: doubled ({s:.0%} of its pictures are two pictures at once, words and edges stand there twice). Cut it with source_queue.py cut: slow=1.6 makes real pictures in between" for f, s in twice]
+    lines += ["", f"{len(F)} pictures, {len(bad)} to look at"]
     print("\n".join(lines))
     if a.out:
         Path(a.out).mkdir(parents=True, exist_ok=True); (Path(a.out) / "CLEAN.md").write_text("\n".join(["# Are the pictures clean (R30)", ""] + lines) + "\n", encoding="utf-8")
@@ -183,7 +232,7 @@ def main():
                 im.thumbnail((W - 10, H - 70)); bg.paste(im, ((W - 10 - im.width) // 2, (H - 70 - im.height) // 2), im)
             s.paste(bg, (x + 5, y + 5)); d.text((x + 8, y + H - 62), f.name[:44], fill="#fff", font_size=18); d.text((x + 8, y + H - 38), ", ".join(k for k, _ in r)[:46], fill="#ffd23c", font_size=20)
         s.save(Path(a.out) / "clean.jpg", quality=88); print(Path(a.out) / "clean.jpg")
-    sys.exit(1 if bad else 0)
+    sys.exit(1 if bad or twice else 0)
 
 
 if __name__ == "__main__":

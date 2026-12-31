@@ -18,6 +18,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import channel_feel
 import drawn_mode
 import finish_rules
 import music_answer
@@ -86,7 +87,8 @@ class Kit:
         return self._filmed[i]
 
 
-def c_list(kit):
+def c_list(kit, grows=False):
+    """grows: a finished kit gets more effects, its DNA.md is not asked for anything new"""
     miss, S = [], kit.style
     if not kit.effects:
         return [f"no list of effects: one line each in {PP.list_file(kit.reap)}, then `analyze.py pack init`"]
@@ -102,6 +104,8 @@ def c_list(kit):
         miss += drawn_mode.list_rows(kit)
     elif drawn_mode.proposed(S, kit.reap):
         miss.append(drawn_mode.line(S, kit.reap))
+    elif not grows:
+        miss += channel_feel.dna_rows(PP.text(S / "DNA.md"), kit.reap)
     return miss
 
 
@@ -262,7 +266,7 @@ def c_kit(kit):
         if gone or late:
             miss.append(f"the reel is older than {', '.join((gone + late)[:12])}: `analyze.py pack reel` joins it again (nothing is drawn again)")
     sm = PP.jload(S / "sfx_map.json") or {}
-    if music_answer.of_kit(S).get("answer") != "no" and (not sm.get("music_bed") or "TODO" in json.dumps(sm.get("music_bed"))):
+    if music_answer.of_kit(S).get("answer") != "no" and not getattr(kit, "no_music", False) and (not sm.get("music_bed") or "TODO" in json.dumps(sm.get("music_bed"))):
         miss.append("sfx_map.json says nothing about the music: `music_bed` {kind, pulse, db_under_voice}")
     if not sm.get("events") and not sm.get("effects") and not sm.get("silent") and not any(d.get("sound") for d in kit.effects.values()):
         miss.append("sfx_map.json names no sound: `events` {what lands on what}, or `silent`: \"why\" when the channel's effects make none")

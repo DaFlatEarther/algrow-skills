@@ -2,6 +2,7 @@
     to = mercator(2, 47, 40)                          px from (lon 2, lat 47), 40 px a degree      to = albers(-96, 38, 30) for a wide country (USA, Russia, Canada)
     L = lands(dict(hero=["FRA"], land=None), to)      {"hero": SVG path, "land": SVG path of all others, "lakes": SVG path}
     land(L["land"], fill="#1c1c20", edge="#4d4d50")   -> <svg>, its zero is the point (lon, lat) of `to`: put it into a div at the middle of the frame
+For a film drawn in code (any engine): python sh_map.py mercator,-10,60,40 hero=ISL,GBR land= --js sets/coast.js      TOON.map.coast = {hero, land, lakes}: SVG paths for K.shape
 Coarse on purpose (a line may be .05 degree beside the real one): up to about 60 px a degree. Closer than that, or for streets, take a real map picture and map_push()."""
 import functools
 import json
@@ -78,3 +79,16 @@ def land(d, fill="none", edge="none", px=2, part="", glow=0):
     p = lambda more: f'<path d="{d}" fill-rule="evenodd" stroke-linejoin="round" {more}/>'
     return (f'<svg{f" data-part={chr(34)}{part}{chr(34)}" if part else ""} width="10" height="10" style="position:absolute;left:0;top:0;overflow:visible">'
             + (p(f'fill="none" stroke="{edge}" stroke-width="{3 * px}" style="filter:blur({glow}px);opacity:.8"') if glow else "") + p(f'fill="{fill}" stroke="{edge}" stroke-width="{px}"') + "</svg>")
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="real outlines of countries as SVG paths in a file that a drawn film can load")
+    ap.add_argument("to", help="mercator,LON,LAT,PX_A_DEGREE or albers,LON,LAT,PX_A_DEGREE: the point in the middle")
+    ap.add_argument("want", nargs="+", help="NAME=ISL,GBR (codes or names; a continent too), NAME= for all others")
+    ap.add_argument("--js", required=True)
+    a = ap.parse_args()
+    kind, *q = a.to.split(",")
+    got = lands({k: v.split(",") if v else None for k, v in (w.split("=", 1) for w in a.want)}, {"mercator": mercator, "albers": albers}[kind](*map(float, q)))
+    Path(a.js).write_text(f"// Natural Earth, public domain; {a.to}\n(TOON.map = TOON.map || {{}})[{json.dumps(Path(a.js).stem)}] = {json.dumps(got)};\n", encoding="utf-8")
+    print(f"{a.js}: " + ", ".join(f"{k} {len(v) // 1000} kB" for k, v in got.items()))

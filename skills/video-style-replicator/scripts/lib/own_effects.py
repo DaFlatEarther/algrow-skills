@@ -651,6 +651,40 @@ def told(kit, ids):
     return L
 
 
+# ----------------------------------------------------------------------------------- how somebody finds out that a kit can grow
+IDEAS = [(r"chart|graph|curve|\bbars?\b", "a chart that draws itself while the voice gives the numbers"),
+         (r"\bmaps?\b|globe|countr(?:y|ies)|\broute", "a map that flies to a place and draws the way there"),
+         (r"versus|\bvs\b|compar|side by side", "two things side by side, compared point by point"),
+         (r"timeline|calendar|year (?:by|to) year|\beras?\b", "a timeline that travels from year to year"),
+         (r"count(?:s|er|down|ing)|ticks|odometer", "a number that counts up or down to its value"),
+         (r"rank|\btiers?\b|podium|bracket|leaderboard|\btop \d", "a ranking that fills up place by place"),
+         (r"explod|cutaway|cut open|taken apart|\binside\b", "an object taken apart, every piece with its name"),
+         (r"\bweb\b|network|\btree\b|diagram|connect", "who is linked to whom, drawn line by line"),
+         (r"\bsizes?\b.*(?:compar|beside)|size_|\bscale of\b", "sizes lined up from small to huge"),
+         (r"crowd|pictogram|out of (?:ten|10|100)|hundred", "a crowd of small figures that shows a share, like 9 out of 10"),
+         (r"\bchat|messages?\b|comments?\b|\bposts?\b", "messages that come in one after the other"),
+         (r"\bsteps?\b|\blist\b|checklist|point by point", "a list that builds point by point")]
+
+
+def missing(style, reap, n=3):
+    """what other channels often have and this kit does not, in words a person would use. A proposal by the words of its effects: the agent looks at the sheet"""
+    eff, built, _, _ = ME.stock(style, reap)
+    have = " \n".join(f"{ME.plain(eff[i])} {eff[i].get('what') or ''} {eff[i].get('trigger') or ''}" for i in built).lower()
+    return [say for rx, say in IDEAS if not re.search(rx, have)][:n]
+
+
+def invite(style, reap, run, kit, when="kit", ideas=True):
+    """the block for the agent that tells the user how their kit gets effects its channel never had. when: kit (just finished), film (its first video), asked"""
+    n = len(ME.stock(style, reap)[1])
+    first = {"kit": f"Your kit is ready, with {n} effects. Want one it doesn't have?", "film": "Was there something you missed in this video? Your kit can get new effects.", "asked": f"Your kit holds {n} effects, and you can add as many as you like."}[when]
+    L = [{"asked": "THE USER WANTS TO KNOW HOW THEIR KIT GROWS. Answer in their own language:"}.get(when, "TELL THE USER, in the same message and in their own language, that this kit can grow:"),
+         f"  Say: \"{first} Send me a channel or a video you like, a picture, or just describe what you want to see, and I make it in your kit's style. You see drafts first, and nothing joins the kit before you say yes.\""]
+    got = missing(style, reap) if ideas else []
+    if got:
+        L.append("  They have no idea what to ask for? This kit has nothing yet like: " + "; ".join(got) + f". Look at {Path(style).as_posix()}/kit_sheet.jpg first, and name only what fits their subject.")
+    return L + [f"  Their words: {run} idea --dir {kit} \"what it should show, and what happens\"", f"  A channel or a video: {run} idea --dir {kit} --from LINK", f"  A picture or a clip: {run} idea --dir {kit} \"what they mean by it\" --picture FILE"]
+
+
 def lines(st, style, S):
     """where every open one stands, for `run.py idea` alone"""
     L = []

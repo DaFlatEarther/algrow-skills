@@ -758,6 +758,8 @@ def join_reel(a):
         src = Path(a.audio_sources)
         rows = json.loads(src.read_text(encoding="utf-8-sig"))
         rows = [r for r in rows if r.get("device") in (None, *marks)]
+        if len(lost := [r["file"] for r in rows if r.get("role") == "sfx" and not r.get("device") and "at" not in r]) > 1:
+            sys.exit(f"{len(lost)} effects have no place in the reel ({', '.join(map(str, lost[:4]))} ...): all of them would sound at second 0. Give each row \"device\": \"D07\" and \"at\": its second in that device")
         rows = [{**{k: v for k, v in r.items() if k != "device"}, **({"at": round(marks[r["device"]]["start"] + float(r.get("at") or 0), 3)} if r.get("device") else {}),
                  "file": str((src.resolve().parent / r["file"]).resolve())} for r in rows]
         man = sd / "reel_audio_sources.json"

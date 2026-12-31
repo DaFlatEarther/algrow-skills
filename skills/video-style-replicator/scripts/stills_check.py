@@ -18,7 +18,7 @@ check writes
                              (shots.json: ref, at): LOOK AT THEM before rendering - scale, closeness, stacking, what moves
     audit/stills_NN.jpg      the stills in order, with their times
 Checks (blockers): a declared title / headline found by OCR closer than 2.5 % of the frame to an edge (text-cut);
-finish rules (SKILL.md "Finish rules"): `check` also opens every shot page and measures it (lib/finish_rules.py: outlines,
+finish rules (RULES.md): `check` also opens every shot page and measures it (lib/finish_rules.py: outlines,
 insets, short shots and layers, cut text, labels that leave, card margins, split phrases), and looks at what the devices
 declare on the stills themselves:
   card-margin  text inside a card closer than its `pad` (>= 6 % of the card width) to a card edge (cards=[...])
@@ -32,6 +32,11 @@ declare on the stills themselves:
     python stills_check.py pack STYLE_DIR [--only ID,ID]    (the same rules on every device's proof project:
                                                             STYLE_DIR/proof/FINISH.md, required by run.py)
     python stills_check.py byeye PROJECT --out review/FINISH_BYEYE.md   (the by-eye sheet: one row per shot to answer)
+  empty-share  (rule R37, lib/empty_share.py) more than 1.6 times as many pictures of empty white, paper or one flat colour as the channel's emptiest video,
+               read from the style's fingerprint.json; the worst scenes are named. A kit without that number: a note, no blocker.
+    python stills_check.py empty PROJECT [--stills DIR | --video FILM] [--style style.json] [--beside VIDEO...]   (this check alone; without stills it takes
+                                                            them itself, only of scenes that changed; --beside: PROJECT/audit/beside.jpg,
+                                                            ten pictures of the channel beside ten of the film)
 Warnings: a declared title / headline the OCR could not read as written (text-ocr-miss: look at the still; it is
 mostly a stylised title that reads cleanly by eye; --strict makes it a blocker again, text-unreadable), a
 still that is almost flat (one colour over > 92 % of the frame) outside the first and last 0.2 s.
@@ -60,6 +65,8 @@ THUMB = (320, 180)
 
 
 def load(pr):
+    if not (pr / "timeline.json").exists():
+        sys.exit(f"{pr / 'timeline.json'} is not there: book the scenes first (shotbook.py book {pr} --style STYLE/style.json --words build/words.json)")
     tl = json.loads((pr / "timeline.json").read_text(encoding="utf-8"))
     sh = json.loads((pr / "shots.json").read_text(encoding="utf-8")) if (pr / "shots.json").exists() else {"shots": []}
     return tl, sh
@@ -78,6 +85,13 @@ def shot_times(tl, sh):
     return rows
 
 
+def texts_of(r):
+    """the texts of one row of the timeline that have a time: [{"text", "start", "end"}] in film seconds; without an end they stay to the end of the scene"""
+    _lib()
+    import shotbook
+    return [dict(x, start=float(x["start"]), end=float(x["end"] if x.get("end") is not None else r["end"])) for x in shotbook.declared(r.get("texts")) if x.get("start") is not None and x.get("text")]
+
+
 def at_list(tl, sh):
     ts = set()
     for _, s0, s1, _ in shot_times(tl, sh):
@@ -85,7 +99,7 @@ def at_list(tl, sh):
         for f in (min(0.12, d / 4), d / 2, d - min(0.12, d / 4)):
             ts.add(round(s0 + f, 2))
     for r in tl["shots"]:
-        for x in r.get("texts", []):
+        for x in texts_of(r):
             ts.add(round(x["start"] + 0.05, 2))
             ts.add(round(x["end"] - 0.05, 2))
         for t in finish_times(r):
@@ -401,6 +415,31 @@ def _lib():
     return finish_rules
 
 
+def _empty():
+    _lib()
+    import empty_share
+    return empty_share
+
+
+def empty_cmd(a):
+    """rule R37 alone: is the film emptier than the channel?"""
+    below_normal()
+    es, pr = _empty(), Path(a.project)
+    ref = es.style_range(pr, a.style)
+    rows = es.of_project(pr, a.stills, a.video)
+    if a.beside:
+        print("ten of the channel | ten of the film ->", es.beside(pr, a.beside, rows, a.stills, a.video))
+    if not rows:
+        sys.exit("no picture of the film could be read")
+    stop, notes, film = es.judge(rows, ref or {})
+    for k, v in film.items():
+        print(f"{k:16s} film {v:5.1f} %" + (f"   the channel's videos {ref[k][0]:.1f} to {ref[k][1]:.1f}" if ref and k in ref else ""))
+    if stop and es.dismissed(pr):
+        stop, notes = [], notes + [f"judged false in review/DISMISSED.md: {x}" for x in stop]
+    print("\n".join([f"note: {x}" for x in notes] + [f"STOP {x}" for x in stop] or [f"OK: as full as the channel ({len(rows)} scenes)"]))
+    sys.exit(1 if stop else 0)
+
+
 def rules_of(pr, out, style=None, only=None, jobs=2):
     """the finish rules measured in the shot pages (lib/finish_rules.py)"""
     return _lib().run(pr, out, style or find_style(pr), only=only, jobs=max(1, min(4, jobs)))
@@ -564,12 +603,12 @@ def check(a):
     # full frame only as long as its OCR needs it
     want_ocr = {}
     for r in tl["shots"]:
-        for x in r.get("texts", []):
+        for x in texts_of(r):
             if x.get("kind") not in ("title", "headline", None) and not x.get("essential"):
                 continue
             for t in (round(x["start"] + 0.05, 2), round(x["end"] - 0.05, 2)):
                 want_ocr.setdefault(t, []).append((r, x))
-    thumbs, flat = {}, {}
+    thumbs, flat, bare = {}, {}, {}
 
     def read(t):
         p = still(stills, t, listing)
@@ -580,6 +619,7 @@ def check(a):
         q = (a_ // 24)
         _, counts = np.unique(q[:, 0] * 10000 + q[:, 1] * 100 + q[:, 2], return_counts=True)
         fl = counts.max() / len(q) > 0.92
+        bare[t] = _empty().of_image(im)
         found = []
         if t in want_ocr:
             W, H = im.size
@@ -662,6 +702,13 @@ def check(a):
                              ", ".join(f"{k} {'cuts in' if v < 0 else 'gap'} {abs(v):.0f} px" for k, v in bad.items()) +
                              f" (tolerance {tol:.0f} px): compute the box from the target's real bounds"))
     t_ocr = time.time() - t_start - t_frames
+    es = _empty()
+    ref_ = es.style_range(pr, a.style)
+    if ref_ is not None:                                        # as empty as the channel, not more (R37)
+        got_ = [(sid, s1 - s0, [bare[t] for t in sorted(bare) if s0 <= t < s1]) for sid, s0, s1, _ in shot_times(tl, sh)]
+        much, notes, _ = es.judge([x for x in got_ if x[2]], ref_) if bare else ([], [], {})
+        rows += [(0.0, "empty-share", x) for x in much]
+        warns += [(0.0, "empty-share", x) for x in notes]
     for t in times:
         if t in flat and flat[t] and 0.2 < t < tl.get("total", 1e9) - 0.2:
             warns.append((t, "flat", "one colour over 92 % of the frame"))
@@ -751,12 +798,18 @@ def main():
     k.add_argument("style_dir")
     k.add_argument("--only", help="device ids, comma separated")
     k.add_argument("--jobs", type=int, default=2)
+    e = sp.add_parser("empty")
+    e.add_argument("project")
+    e.add_argument("--stills", help="snapshot folder (at-<t>s.png); without it and without --video the stills are taken now")
+    e.add_argument("--video", help="the finished film")
+    e.add_argument("--style")
+    e.add_argument("--beside", nargs="+", metavar="VIDEO", help="whole videos of the channel: writes PROJECT/audit/beside.jpg")
     b = sp.add_parser("byeye")
     b.add_argument("project", help="project folder or its timeline.json")
     b.add_argument("--out", required=True)
     a = ap.parse_args()
-    if a.cmd in ("rules", "pack", "byeye"):
-        dict(rules=rules_cmd, pack=pack_cmd, byeye=byeye_cmd)[a.cmd](a)
+    if a.cmd in ("rules", "pack", "byeye", "empty"):
+        dict(rules=rules_cmd, pack=pack_cmd, byeye=byeye_cmd, empty=empty_cmd)[a.cmd](a)
     elif a.cmd == "times":
         tl, sh = load(Path(a.project))
         print(",".join(f"{t:g}" for t in at_list(tl, sh)))

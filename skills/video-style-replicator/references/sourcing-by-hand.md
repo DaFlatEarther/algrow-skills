@@ -35,7 +35,7 @@ connection blocked with "429" within minutes, for hours). The queue paces every 
 the same file twice:
 
 ```bash
-python "$S"/source_queue.py search commons "EXACT NAME" --n 20           # also openverse, archive (--video), nasa
+python "$S"/source_queue.py search commons "EXACT NAME" --n 20           # also openverse, flickr (CC, 1024 px at most), archive (--video), nasa
 python "$S"/source_queue.py capture https://... --out captures/s021 --when 20190517   # archived copy, then the live page
 python "$S"/source_queue.py capture https://... --out captures/s021 --narrow --find "the quoted words"     # a page the camera comes close to
 python "$S"/source.py capture pdf https://... --page 3 --find "the phrase" --out captures/s030
@@ -46,7 +46,7 @@ Use the queue for Commons, Openverse, archive.org, the Wayback Machine and news 
 separate scripts hitting the same site get everyone blocked. It refuses YouTube, which has its own budget in
 `source.py`. If a program already uses port 8765, set `VSR_QUEUE_PORT`.
 
-A capture that prints `NOT COMPLETE` or `CUT` is not finished: look at it, then take it again or use `--top`.
+A capture that prints `NOT COMPLETE` is not finished: look at it, then take it again. `CUT`: words asked for further down lie in `NAME_2`; for anything else there, `--top`.
 A page that is quoted is captured narrow (470 px wide, sharp): its column then fits the frame when the camera is close, and `NAME.json` gives the boxes of
 each `--find` phrase, line by line. Copy that file beside the picture into `project/assets/`: `edge_check.py` then follows the marked words.
 

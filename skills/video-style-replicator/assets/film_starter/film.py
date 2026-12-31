@@ -58,6 +58,10 @@ from shotbook import Book, layer, svgblur as _blurdef, vid  # noqa: E402
 from scenekit import find, lit as _lit, load_words  # noqa: E402
 
 os.chdir(FILM)
+_theme = FILM / _paths["project"] / "theme.css"
+if not _theme.exists() and (STYLE / "pack" / "theme.css").exists():         # without it a second clip of a scene is a black picture in the stills: nothing says where `.full` lies
+    _theme.parent.mkdir(parents=True, exist_ok=True)
+    _theme.write_bytes((STYLE / "pack" / "theme.css").read_bytes())
 
 
 class _Book(Book):
@@ -66,26 +70,31 @@ class _Book(Book):
         return super().shot(sid, *a, meta={**({"line": T[sid]["line"]} if T.get(sid, {}).get("line") else {}), **(meta or {})}, **k)
 
 
-B = _Book(str(FILM / _paths["project"]), fps=30)
 _load = lambda f: json.loads((FILM / "build" / f).read_text(encoding="utf-8"))
 _line = _load("timeline.json")
+FPS = float(_line.get("fps") or 30)              # pictures a second: those of the channel
+FPS = int(FPS) if FPS == int(FPS) else FPS
+B = _Book(str(FILM / _paths["project"]), fps=FPS)
 T = {x["id"]: x for x in _line["shots"]}
 _WORDS = load_words(FILM / "build" / "words.json")
 _DONE = _load("done_by.json") if (FILM / "build" / "done_by.json").exists() else {}
 
 
 def F(i):
-    return round(T[i]["start"] * 30), round(T[i]["end"] * 30)
+    return round(T[i]["start"] * FPS), round(T[i]["end"] * FPS)
 
 
 def D(i):
     a, b = F(i)
-    return (b - a) / 30
+    return (b - a) / FPS
 
 
 def W(i, phrase, end=False, after=0.0):
-    a = F(i)[0] / 30
-    return round(find(phrase, a - .15 + after, end, _WORDS) - a, 3)
+    a, b = F(i)[0] / FPS, F(i)[1] / FPS
+    t = find(phrase, a - .15 + after, end, _WORDS)
+    if t > b + 1.5:                                                       # said again much later in the film: this scene has other words
+        raise SystemExit(f"{i}: {phrase!r} is not said in this scene ({a:.1f} to {b:.1f} s); the next time is {t:.1f} s. The words of a scene stand in its book page")
+    return round(t - a, 3)
 
 
 def DONE(i):
@@ -96,7 +105,7 @@ def DONE(i):
 
 def M(i, **more):
     x = T[i]
-    meta = {k: x[k] for k in ("type", "role", "subject", "world") if x.get(k)}
+    meta = {k: x[k] for k in ("type", "role", "subject", "world", "new_effect") if x.get(k)}
     meta.setdefault("role", "footage" if x.get("type") in ("footage", "broll") else "graphics")
     return {**meta, **more}
 
@@ -418,6 +427,15 @@ def scene(f):
     return f
 
 
+def rules(step):
+    """the rules of this step as RULES.md has them now, for the page of the one who works at it: nobody has to go and read them"""
+    try:
+        import rulebook
+        return rulebook.card(step)
+    except (ImportError, OSError, ValueError):          # a project beside a skill without them
+        return ""
+
+
 def tables(n, first=None, last=None, number=1, drafts=True):
     """whole parts together (`chapter` of the plan when it is there), the shares as equal as the parts allow"""
     ids, out = [i for i in T if first is None or first <= i[:len(first)] and i[:len(last or first)] <= (last or first)], FILM / "build" / "tables"
@@ -452,8 +470,8 @@ def tables(n, first=None, last=None, number=1, drafts=True):
             rows_.append(f"(before yours: {order[p - 1]}, {T[order[p - 1]].get('subject', '')[:90]})")
         for i in g:
             x, (a, b) = T[i], F(i)
-            said = [f"{y['word']}@{y['start'] - a / 30:.2f}" for y in _WORDS if a / 30 - .1 <= y["start"] < b / 30 - .05]
-            rows_ += [f"## {i} | {a}-{b} | {D(i):.2f} s, from {a / 30:.2f} | {DONE(i):.2f} | {x.get('reference_device') or x.get('type')} | {x.get('world', '')} | {x.get('arrive') or x.get('transition_in') or 'cut'}",
+            said = [f"{y['word']}@{y['start'] - a / FPS:.2f}" for y in _WORDS if a / FPS - .1 <= y["start"] < b / FPS - .05]
+            rows_ += [f"## {i} | {a}-{b} | {D(i):.2f} s, from {a / FPS:.2f} | {DONE(i):.2f} | {x.get('reference_device') or x.get('type')} | {x.get('world', '')} | {x.get('arrive') or x.get('transition_in') or 'cut'}",
                       f"   picture: {x.get('subject', '')}", "   said (seconds inside the shot): " + " ".join(said)]
             if made and i in made:
                 rows_ += dr.material_lines(sys.modules[__name__], i, made[i][4], made[i][3])
@@ -462,8 +480,10 @@ def tables(n, first=None, last=None, number=1, drafts=True):
         if dev:
             mine = sorted({str(T[i].get("reference_device")).upper() for i in g} & set(dev))
             rows_ += ["", "# Your devices: what they are for, their arguments, the call of the kit's demo"] + [dev[d].card() for d in mine]
+        if card := rules("build"):
+            rows_ += ["", "# The rules. A program measures them before the film is made, and what breaks one comes back to you (all of one: run.py rules R39)", "", card]
         (out / f"{w}.md").write_text("\n".join(rows_) + "\n", encoding="utf-8")
-        print(f"build/tables/{w}.md: {g[0]} to {g[-1]}, {len(g)} scenes, {F(g[-1])[1] / 30 - F(g[0])[0] / 30:.0f} s")
+        print(f"build/tables/{w}.md: {g[0]} to {g[-1]}, {len(g)} scenes, {F(g[-1])[1] / FPS - F(g[0])[0] / FPS:.0f} s")
 
 
 def main(a):

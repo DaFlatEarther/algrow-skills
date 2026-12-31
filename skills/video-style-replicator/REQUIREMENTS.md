@@ -1,6 +1,7 @@
 # Requirements
 
-`python scripts/doctor.py` prints OK or MISSING for each of these.
+`python scripts/doctor.py` prints OK or MISSING for each of these. `python scripts/onboard.py ask` says it in plain words, with the one command that installs
+what is missing.
 
 ## Always
 
@@ -21,6 +22,7 @@
 |---|---|
 | `faster-whisper` (with `av<17`) | word timings of the narration, or of a person's own take (`creator.py plan`); without it, bring a transcript with word times |
 | `torch`, `transformers`, `sentencepiece`, `protobuf` | the check that a clip shows its subject, and the grouping of the inventory (SigLIP, about 800 MB, downloaded once; a processor is enough) |
+| `torch`, `transformers` and `python scripts/hear.py install` | ears for the sounds: which recording fits what happens in the picture, and a page of the finished film with what is heard under its pictures (CLAP, Apache-2.0, 618 MB, and AST, BSD-3-Clause, 346 MB, downloaded once; a processor is enough) |
 | a graphics card | much faster stills and renders |
 
 ## Optional

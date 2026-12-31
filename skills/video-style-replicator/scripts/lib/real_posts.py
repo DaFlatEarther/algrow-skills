@@ -90,7 +90,7 @@ def youtube_comments(vid, n=12, lane_pool=None):
     import yt_dlp
     import yt_fast
     if not lane_pool and yt_fast.no_direct():
-        raise SystemExit(yt_fast.REFUSED)
+        raise SystemExit(yt_fast.profile_file.refused())
     ln = lane_pool.take(timeout=5) if lane_pool else None
     if lane_pool and ln is None:
         return []

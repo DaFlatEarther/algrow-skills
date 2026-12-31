@@ -60,6 +60,17 @@ def nframes(f):
         return 0
 
 
+def as_it_is(f, report, fps):
+    """a whole film in one piece to which nothing is done: its picture is copied, only the sound is new (a film drawn in code: two minutes and a half became one second)"""
+    r = report[0]
+    if r["pre"] or r["missing"] or r["frames"] != r["keep"]:
+        return False
+    q = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt,color_space,color_range,r_frame_rate", "-of", "json", str(f)],
+                                  capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout or "{}").get("streams") or [{}]
+    n, _, d = str(q[0].get("r_frame_rate") or "0/1").partition("/")
+    return (q[0].get("codec_name"), q[0].get("pix_fmt"), q[0].get("color_space"), q[0].get("color_range")) == ("h264", "yuv420p", "bt709", "tv") and abs(float(n) / float(d or 1) - fps) < .01
+
+
 def size_of(f):
     o = sh(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(f)],
            text=True).stdout.strip().split(",")
@@ -98,6 +109,9 @@ def main():
         if _o:
             Path(_o).resolve().parent.mkdir(parents=True, exist_ok=True)
     lower_self()
+    if not a.check:
+        import gatekeeper
+        job = gatekeeper.before_join(a.project)        # the lock: a film job is joined only after a clean `run.py look`
     kit = film_look.read(a.look, grade=a.grade, vignette=a.vignette, png=a.look_png, grain=a.grain) if a.look else {}
     if kit:
         a.grade, a.vignette, a.look_png, a.grain = kit.get("grade", ""), kit.get("vignette", 0.), kit.get("png"), kit.get("grain", 0.)
@@ -162,14 +176,15 @@ def main():
              else ["-c:v", "libx264", "-preset", a.preset, "-crf", str(a.crf), "-threads", str(a.threads)])
     enc = [*codec, "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
            "-color_range", "tv", "-r", f"{fps:g}"]
+    asis = as_it_is(rd / a.pattern.format(k=parts[0]["part"]), report, fps) if len(parts) == 1 and not (look or a.look_png or a.grain or fade or black or a.prelook or kit) else False
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, *extra_in]
     if a.audio:
         audio_sources=recorded_audio.verify(a.audio)
         cmd += ["-i", a.audio]
-    cmd += ["-filter_complex", fc, "-map", "[v]"]
+    cmd += ["-map", "0:v:0"] if asis else ["-filter_complex", fc, "-map", "[v]"]
     if a.audio:
         cmd += ["-map", f"{len(parts) + (1 if a.look_png else 0)}:a", "-c:a", "aac", "-b:a", "192k", "-af", f"apad,atrim=0:{total:.4f}"]
-    cmd += [*enc, "-frames:v", str(total_frames), "-movflags", "+faststart", a.out]
+    cmd += [*(["-c:v", "copy"] if asis else enc), "-frames:v", str(total_frames), "-movflags", "+faststart", a.out]
     if a.prelook:
         cmd += ["-map", "[raw]", *enc, "-frames:v", str(total_frames), "-an", a.prelook]
     r = sh(cmd, text=True, errors="replace")
@@ -183,6 +198,7 @@ def main():
           f"fade to black {t_fade:.2f}-{t_fade + fade:.2f} s, black to {total:.2f} s" + (f"; pre-look copy {a.prelook}" if a.prelook else ""))
     if got != total_frames:
         sys.exit(1)
+    gatekeeper.joined(job, a.out)
 
 
 if __name__ == "__main__":

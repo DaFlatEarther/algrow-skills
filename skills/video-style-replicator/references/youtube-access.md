@@ -5,8 +5,9 @@ Open this when YouTube refuses requests, when you plan a film longer than about 
 
 ## With Algrow
 
-When the user has Algrow, its downloader comes first, and it is never required. When it refuses (hourly limit, ended subscription), the scripts say why and go on
-over the user's own connection, slowly. While Algrow delivers, YouTube sees nothing from that connection, and the limits below do not apply.
+When the user has Algrow, its downloader comes first, and it is never required. When it refuses (hourly limit, ended subscription), the scripts say why and leave the user's own
+connection alone until they have said yes to it (`onboard.py save --downloads home`). YouTube then sees nothing from the user's connection,
+and the limits below do not apply.
 
 - **Ask for all the files together**, never one by one: 30 clips asked for at once came in 2 minutes, and one after the other they
   take most of an hour. Whole videos take 1 to 4 minutes each, side by side.
@@ -75,7 +76,8 @@ So 8 MB ranges, 4 at a time, and no gain beyond (`BROLL_YT_STREAMS`, or `--strea
 ## Proxies
 
 Optional and never needed. `BROLL_PROXIES="http://user:pass@host:port,..."`, or a file named in `BROLL_PROXIES_FILE`:
-one per line, `http://user:pass@host:port` or `host:port:user:pass`; each is its own lane with its own budget. `BROLL_NO_DIRECT=1`
+one per line, `http://user:pass@host:port` or `host:port:user:pass`; each is its own lane with its own budget. For good: `python "$S"/onboard.py save --proxies-file PATH`
+keeps the path (never the proxies), and every download reads it when neither variable is set; `save --downloads home` ends that. `BROLL_NO_DIRECT=1`
 leaves the home connection out while it rests. Use only proxies the user gave for this, read them from their file, never print or copy them. Fixed residential-provider addresses vary a lot (of four tested, one passed
 everything, the others were refused after 1 to 5 lookups), so test each. Proxies are for spreading a large job, not for
 getting round a block or an access rule.

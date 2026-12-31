@@ -1,155 +1,91 @@
-# Step 4: build the shots
+# Step 4: build the shots, the sounds and the mix
 
-**Goal.** Every shot of the plan exists as its own composition, made by calling the pack's devices with the film's
-content, and the whole film is booked into one project without a blocker.
+**Goal.** Every shot of the plan exists as its own composition, made by calling the kit's devices with this film's content; its sounds are placed and mixed.
 
-**You need** `build/timeline.json`, the files in `project/assets/` (with `gsap.min.js` and the pack's own assets), and
-the pack. Run the commands from the film's job folder. `S="<skill_dir>/scripts"`, `STYLE=../<slug>-pack/style`.
+**You need** `build/timeline.json`, the files in `project/assets/` (scenes can be written before their files arrive), the kit. From the film's folder: `S="<skill_dir>/scripts"`, `STYLE=../<slug>-pack/style`.
 
-**You leave behind** `project/index.html`, `project/timeline.json`, `project/shots.json`,
-`project/build_report.json`, and `audio/cues.json`. `run.py` checks: `build`.
+**At the end there is** a page for every shot in `project/compositions/`, `audio/cues.json`, `build/mix.wav` with `build/stems/`.
 
-**A channel made in code**: `python "$S"/drawn.py start .` makes `project/` from the kit, with the look that was measured on the reference (no gloss on a drawing that has none); first the cast and the empty places are looked at (`review/CAST.md`), then the writers draw, one file of shots each ([drawn animation](../references/drawn-animation.md), 4 and 6). The rest of this page is not for it.
+**A channel made in code**: `python "$S"/drawn.py start .` makes `project/` from the kit; first the cast and the empty places are looked at (`review/CAST.md`), then the writers draw, one file of shots each
+([drawn animation](../references/drawn-animation.md), 4 and 6). Of this page only section 4 is for it.
 
-## Actions
+## 1. Tables and drafts
 
-**1. Start the render host now** if you use a rented one (`pod_pipeline.py up`, see
-[render hosts](../references/render-hosts.md)). It takes a few minutes and is needed at the end of this step.
-
-**2. Turn the timeline into frames.** For each shot, `start_f = round(start * 30)`, and its end is the next shot's
-start. Shots touch exactly: no gap, no overlap. With several builders, fix this list first and give each builder one
-chapter, one file (`shots/c1.py`, `shots/c2.py`...). Nobody writes in another's file.
-
-**Film while you write.** As soon as the first scene is there, start this in the background, with the look, fade and black of the end and the `--theme` that `book` gets (every filmed piece hangs on that file):
+Copy `film.py`, `drafts.py` and `go.py` from `<skill_dir>/assets/film_starter/` to `shots/`. They give every scene file the kit, the frames and word times of the plan, and:
 
 ```bash
-python "$S"/fast_render.py project --out project/renders --watch --total SECONDS --theme $STYLE/pack/theme.css --look $STYLE/look.json --fade 3.5 --black 1.0      # --stop ends it
+python shots/film.py tables 12            # one page per writer: build/tables/wN.md (words, material, calls of the devices, the rules of this step) and shots/wN.py with a draft of every scene
+python shots/film.py tables 6 a e         # only the parts a to e; later the rest: 6 f j 7
+python shots/film.py go w3 [--ok IDS] [--hold IDS] [--fixed IDS]     # makes what changed, its records and stills (look/w3.jpg), names what a viewer would notice
+python shots/film.py draft w3             # writes the untouched drafts again when more material has come
+python shots/film.py review               # who has which block of scenes, which findings are open
 ```
 
-It films every scene that is there and has its record (`mat/*.md` or `ASSETS.md`), takes a scene again when it changed and has been quiet for a minute, and shares the machine with the stills of the writers: at least half of the browsers stay with the film. A missing file stops only its own scene.
+Give each writer `assets/film_starter/WRITER.md` with its blanks filled, about 10 scenes each; 2 or 3 standing reviewers with `REVIEWER.md` take accepted scenes while the writers are still there. Nobody writes in another's file.
+Alone, work through the same page yourself. A draft is a start: a scene somebody changed counts as accepted, an untouched draft only after `--ok ID`. Drafts are as good as the plan: exact `text`; a `;` or "then" in `subject` is a second clip, "on 'word'" its moment.
 
-Copy `film.py`, `drafts.py` **and** `go.py` from `<skill_dir>/assets/film_starter/` to `shots/`. They give every scene file the kit, the frames and word times of the plan, plain footage in one line, and:
+**Film while you write.** When the first scene is there, in the background:
 
 ```bash
-python shots/film.py tables 12            # per writer: build/tables/wN.md (words, material, calls of the devices) and shots/wN.py with a draft of every scene
-python shots/film.py tables 6 a e         # only the parts a to e, while the end is still being planned; then: tables 6 f j 7
-python shots/film.py go w3 [--ok IDS] [--hold IDS] [--fixed IDS]     # makes what changed, its records and stills (look/w3.jpg), names what is late, missing, used twice, empty, gone too soon or a sound without its event
-python shots/film.py review               # blocks of 4 to 6 scenes: ready, with a reviewer, open findings; `review next`: a reviewer takes one; `review 0 200`: the filmed stretch, for motion
-python shots/film.py stop                 # ends the helper of `go`; it ends by itself 15 minutes after the last call
+python "$S"/fast_render.py project --out project/renders --watch --stay --total SECONDS --theme $STYLE/pack/theme.css --look $STYLE/look.json --fade 3.5 --black 1.0  # to --stop
 ```
 
-A draft is the call of the planned device with the words, seconds and files that fit best. It is a start: a scene that somebody changed counts as accepted and is filmed (`--hold ID`: not yet); an untouched draft is filmed only after `--ok ID`.
-`go` asks one small helper of the film, which keeps the kit loaded; a newer call of the same writer replaces the older one, nothing is left behind. `python shots/film.py draft w3` writes the untouched
-ones again when more material has come; a changed scene is never touched. The drafts are as good as the plan and the lists: name in the plan the exact words on screen (`"text": "NEW CEO / JUNE 2016"`), and "2 clips: ...; ... on 'word'".
-With several writers, give each one the page `assets/film_starter/WRITER.md` with its blanks filled: about 10 scenes each; 2 or 3 standing reviewers with `REVIEWER.md` take the accepted scenes, 4 to 6 at a time, while the writers are still there. Alone, work through the same page yourself.
+It films every accepted scene that has its record, again when it changed and has been quiet for a minute. It only makes pieces; `run.py film` joins them.
 
-**3. Write the shots.** One file per chapter; each call writes `project/compositions/<id>.html` and
-`project/build/shots/<id>.json`:
+## 2. Write the scenes
 
-The call of a device is in the writer's table; the same without `film.py`, scenes with one world for many seconds (`scenekit.py`) and motion blur: [shots by hand](../references/shots-by-hand.md).
+The writer's table holds the call of each device. Without `film.py`, for scenes that stay in one place for long (`scenekit.py`) and for motion blur: [shots by hand](../references/shots-by-hand.md).
 
-- `draw(t)` is called for every frame with `t` in seconds since the shot started. Everything on screen is computed from
-  `t`: no timers, no randomness, no CSS animation. Helpers (`out`, `ein`, `mid`, `move`, `hl`, `reveal`, `vblur`) are
-  listed at the top of `"$S"/shotbook.py`.
-- `ref`, `at` and `box` name the one reference moment the shot is compared with. Plain footage has one too: a footage
-  shot of the reference with the same role.
-- `windows` lists every piece of footage (seconds in the source). The book scans them for hidden cuts.
-- `texts` lists every title with its exact words and the film seconds during which it is settled and readable. The
-  stills check and the gate read them from the picture.
-- An element that marks words on a page carries `data-mark="the words"`, so that the checks can follow it.
-- `cards`, `insets` and `boxes` are declared by the devices that place text in a card, footage in a frame or a box round
-  a target.
-- Something that breaks a finish rule on purpose says so in at least 3 words: `designed="..."` on a very short shot,
-  `labels=[{"text": "...", "leaves": "..."}]` on a text that goes before the cut.
+- `draw(t)` is called for every frame with `t` in seconds since the shot began, and everything is computed from it: no timers, no randomness, no CSS animation. Helpers: top of `"$S"/shotbook.py`.
+- `ref`, `at`, `box` name the one moment of the reference the shot is compared with, plain footage too. `windows` lists every piece of footage (seconds in the source).
+- `texts` lists every title with its exact words and the film seconds in which it stands settled; marked words on a page carry `data-mark="the words"`; `cards`, `insets`, `boxes` come from the devices. The checks measure what is declared.
+- What breaks a rule on purpose says so in the meta, in three words or more: `designed="..."` on a very short shot, `labels=[{"text": "...", "leaves": "..."}]`, `in_place={"wallet": "a hand holds it so"}` for what really lies turned,
+  `turn={"ticket": -14}` for what a canvas draws turned.
+- Every device of your own sends its times through `in_time()` of the kit's `common.py`; `python "$S"/shotbook.py late project IDS` says which text or marker is complete too late, and the second to write instead.
+- A picture with engraved lines, a map's grid, a barcode or small print that no helper of the kit prepares (`cropped()`, `cutout()` do): `python "$S"/lib/calm.py IN OUT --shown WIDTH_IN_THE_FILM` (R40). A page: `type="page"` in the meta.
 
-**Before each shot, say in one sentence** what the viewer looks at, what moves, and why it moves at that instant. That
-is `look`, `moves` and `why`. When you cannot answer the third, the movement is decoration: remove it.
+**Before each shot say in one sentence** what the viewer looks at, what moves, and why it moves at that instant (`look`, `moves`, `why`). No answer to the third: the movement is decoration, take it out.
 
-**Everything complete in time.** A text or a marker that is finished only at the cut is the fault viewers name most. Every device of your own sends its times through `in_time()` of the
-pack's `common.py`. After writing: `python "$S"/shotbook.py late project IDS`, and write the seconds it gives.
+## 3. Join them
 
-**4. Join the shots.** Most cuts are the plain cut the reference uses. For each cut, check three things on paper:
+Read [transitions](../references/transitions.md) before the first scene. How a scene arrives is one word in its meta: `arrive="slide u"` (`whip l`, `push`, `dissolve`; the plain cut is the default), at the channel's rate; both pictures move by themselves.
+`python "$S"/lib/transitions.py project --look look/changes` shows every change frame by frame. The clip of an arriving scene is cut with half a second in front (`cutclip(..., before=.5)`); a sentence that types itself arrives by a cut.
 
-- The first frame of a shot is already the picture, not an empty background waiting for something to arrive.
-- A device finishes: it enters, can be read, and leaves or is cut after its hold. It is not cut mid-movement.
-- A zoom arrives somewhere: it settles on its subject and holds for a moment, or it carries into the next shot. A zoom cut
-  while it is still fast looks like a mistake.
-- Consecutive shots about one thing follow each other directly.
+For each cut: the first frame is already the picture; a device enters, can be read and is over; a zoom lands and holds, or carries into the next shot. An entrance that returns in more than a quarter of the shots is noticed: vary it.
+Moves with measured numbers: [camera moves](../references/camera-moves.md).
 
-Before the first scene, read [transitions](../references/transitions.md): both pictures move, and `"$S"/transitions_pairs.py` shows every change before the render.
-In the shot book the change is one word in the meta of the scene that arrives: `arrive="slide u"` (`whip l`, `push`, `dissolve`; a hard cut is the default), at
-the reference's rate. Film length, cues and words stay as they are. `python "$S"/lib/transitions.py project --look look/changes` shows all of them frame by frame. Cut the clip of an
-arriving scene with half a second in front (`cutclip(..., before=.5)`); a sentence that types itself arrives by a cut.
-`cut` is the default. An entrance style that returns in more than a quarter of the shots becomes visible: vary it with
-the pack's other entrances.
+## 4. Sounds and the mix
 
-**5. Write the sound cues** as you build, as scene + event, so that a sound moves with its picture: `["pen", "d05 marker 1", "run", 0.22]` in `audio/cues_wX.json`. Before the mix, and again after any cut or text moved:
-`python "$S"/shotbook.py cues project audio/cues_w*.json --out audio/cues.json`. The file it writes: `audio/cues.json`, a list of `["file-stem", film_second, duration, volume]`.
-Follow `style/sfx_map.json` (which event gets which sound) and use recorded files only. A sound lands on the frame
-where the thing happens. Write moves, hits, paper and pen strokes with their plain names (`whoosh`, `hit`, `paper`, `pen`), a volume that says how big the thing is (0.2 a
-small label, 0.6 the whole picture; a level measured on the channel, in dB under the voice, is `0.5 * 10^((18 - dB) / 10)`) and, for a whoosh, how long the move lasts. Then every one gets its own recording. A sound says
-what the eye sees: `pen` for crossing out, never glass or a crack where nothing breaks (R31):
+**Cues** hang on what the eye sees, so that a sound moves with its picture: `["paper", "d05 part slip", "run", 0.22, "a slip lands on a table"]` in `audio/cues_wN.json` (sound, event, offset or length, volume 0.2 for a small label to 0.6 for the whole picture; a level measured on the channel, in dB under
+the voice, is `0.5 * 10^((18 - dB) / 10)`; the note: for `hear.py choose`). Which event gets which sound: `$STYLE/sfx_map.json`. Many things in one go are one recording as long as the move (R38).
 
 ```bash
-python "$S"/sfx_vary.py audio/cues.json --out audio/sfx --sources build/audio-sources.json     # OK: varied; answer every `look` line
+python "$S"/shotbook.py cues project audio/cues_w*.json --out audio/cues.json                                # again after any cut or text moved
+python "$S"/sfx_vary.py audio/cues.json --out audio/sfx --sources build/audio-sources.json                   # every whoosh, hit, paper and pen its own recording; answer each `look` line
+python "$S"/mix_audio.py mix --audio-sources build/audio-sources.json --voice build/voice.wav --timeline build/timeline.json \
+  --music audio/music1.mp3 --music audio/music2.mp3@312.5 --cues audio/cues.json --sfx-dir audio/sfx \
+  --target -16 --fade 3.5 --black 1.0 --out build/mix.wav --stems build/stems
 ```
 
-**6. Book the film.**
+- Does the user want music? `run.py music --dir .` shows the answer. No: leave out `--music`. The kit's `$STYLE/music/` comes first; how a track is chosen, where a film has none, the form of `audio-sources.json`: [recorded audio](../references/recorded-audio.md).
+- `mix` ends with the voice check and names the seconds that fail: lower that cue or the music, mix again. A mix that failed is refused by `film`. `thinned:` = hits that rattled; give that move one recording.
+- Music cut on the word, one sound per thing, levels: [music and sound](../references/sound-design.md). **`--fade` and `--black` are the same** in the timeline, the camera and the mix.
 
-```bash
-python shots/c1.py && python shots/c2.py                 # every shot file
-python "$S"/shotbook.py book project --words build/words.json --total TOTAL --theme $STYLE/pack/theme.css \
-  --style $STYLE/style.json --fade 3.5 --black 1.0       # TOTAL, fade and black as in step 2
-```
+## What the renderer needs
 
-It writes the project and prints `BLOCK` lines for gaps, a missing reference moment, a source cut inside a window, a
-length that does not match, effects that break in the renderer, and the same device twice in a row. Fix each one in
-the shot or the plan. For the device mix, choose another device from the usage entries or give the shot plain footage.
-It ends with `look` lines: words that are cut off by the next scene, empty dark starts, a picture that comes back, devices that return early. Go through them
-**before** the render, by eye; they never stop you. Give `--voice voice.wav` when it does not lie beside `words.json`.
+- Every `<video>` has an id and a window: use `vid()`. No `backdrop-filter`, no vignette, grain or grade in the page: they are laid over the finished film. Fonts are local files from the kit's `theme.css`.
+- A device's icons and fonts that are missing in `project/assets/` render as nothing, without an error.
+- Settings the booking reads from `style.json`, when the defaults do not suit the channel: `"variety": {"no_repeat_within": 4, "min_distinct_per_min": 5}`, `"blocked_devices": {"D12": "reason"}`.
+- A composition that renders wrongly: [HyperFrames traps](../references/other-routes.md#hyperframes-traps). A film in several projects, clips cut on a rented host: `shotbook.py book -h` (`--prior`, `--no-cut-scan`).
 
-Settings the book reads from `style.json`, when the defaults do not suit the channel: `"variety":
-{"no_repeat_within": 4, "min_distinct_per_min": 5}`, and `"blocked_devices": {"D12": "reason"}` for a device you decided
-not to use.
+## Mistakes that really happen
 
-Then let the builders check their own shots, without any still:
-
-```bash
-python "$S"/stills_check.py rules project --only s014,s015      # the finish rules, measured in the shot's page
-```
-
-It needs one booking first. After that it reads the newest version of each shot.
-
-A film built as several projects passes `--prior PART1/project/timeline.json`, so the device mix is checked across them.
-
-If the clips are cut on a rented host, their files are not here: book with `--no-cut-scan` and let
-`pod_pipeline.py scan project` do that check.
-
-## Rules the renderer imposes
-
-- Every `<video>` needs an id and a window; use `vid()`, which sets both.
-- No `backdrop-filter`, and no vignette, grain or grade in the page: they are added to the finished film, where they
-  stay constant.
-- Fonts are local files loaded in the pack's `theme.css`, never a system font that the render machine may not have.
-- Above about 70 clips in one composition, extracting frames can fail. Split the render, not the film (step 5).
-
-More traps, for a composition that renders wrongly: [other routes](../references/other-routes.md#hyperframes-traps).
-Camera moves with measured numbers: [camera moves](../references/camera-moves.md).
-
-## What good looks like
-
-Shot files are short: mostly calls to pack devices with the film's content. When you find yourself rewriting a device
-inside a shot, the pack's version needs an argument; add it there, so the next film has it.
-
-## Common mistakes
-
-- **A device's own icons or fonts missing from `project/assets/`.** They render as nothing, without an error.
+- **A device rewritten inside a shot.** It needs an argument in the kit instead, so that the next film has it. Shot files are short: mostly calls.
 - **Longer words than the device was proven with.** Respect the text length in `needs`, or shorten the copy.
-- **Coordinates guessed for a highlight or a box.** Take them from the capture (`source.py capture pdf --find` gives
-  them) or from text recognition on the image.
-- **Rendering shot after shot to look at them.** The next step shows all of them at once, much faster.
+- **Places of a highlight guessed by eye.** Take the boxes from the capture (`crops`, `capture --find`).
+- **Filming shot after shot to look at them.** `go` and `look` show all of them at once.
 
-## Done when
+What most often lifts a scene from sloppy to clean: the real objects of the line, cut out and lit, instead of a list of words; one sentence read in one go, with the weight on the word the voice stresses; a camera that travels between
+things rather than a card that pops; the sound on the moment its effect moves.
 
-`project/build_report.json` has an empty `blocking` list and `run.py check build --dir .` passes. Next:
-[5-check-and-render.md](5-check-and-render.md).
+**Done:** every scene is accepted and `status` moves on. Next: [look, film, review](5-check-and-render.md).

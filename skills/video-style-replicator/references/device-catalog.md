@@ -1,6 +1,6 @@
 # Device catalog: what to look for on the frames
 
-Open this in step 1 while you answer `inventory/CATEGORIES.md` and describe devices: it lists what exists and what to
+Open this on [the long way](channel-reap.md#the-long-way-sweep-and-inventory-of-10-whole-videos) of a pack while you answer `inventory/CATEGORIES.md` and describe devices: it lists what exists and what to
 measure on each.
 
 A **device** is a visual element that repeats with a rule. Go through this list on the inventory sheets, then study each

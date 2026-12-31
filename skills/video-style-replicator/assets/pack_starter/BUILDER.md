@@ -24,10 +24,10 @@ While you write: `python "$S"/look.py stills pack NAME@0.1,0.5,1.5 --out look/<I
 **Large moving maps and pages go on one `<canvas>` or WebGL**, never as a big `<img>` under a 3D transform: it looks whole in stills and loses pieces in the film (`FAULT lost-pieces`). The first build of a map view takes a minute and 1.2 GB: build your views early, one at a time.
 **The demo is as long as its moment**, or nobody sees the end of the effect (`WARNING` of `prove`).
 
-## Finish, one line each (whole text: SKILL.md)
+## Finish, one line each (in full: `python "$S"/lib/rulebook.py card build`)
 - The subject is there and moving in the first frame; no empty card, no empty dark screen; nothing shows before its word, nothing leaves before the cut.
 - Every text whole inside the frame, at the camera's closest point too; 48 px from the edge, two lines never touch; a sentence is complete 0.5 s before the cut.
-- The camera goes one way, on one curve, and never stands still. No bounce, no tilt or swing of cards, nothing on a cord (`thread()` only where the channel ties its cards).
+- The camera goes one way, on one curve, and never stands still. No bounce, no tilt or swing of cards and of what is read (a body leans as theirs does), nothing on a cord (`thread()` only where the channel ties its cards).
 - A marker or an outline lies exactly on the real words or the real shape; the page's own letters, never typed again.
 - Cut-outs are whole (head, chin, neck), without halo; a cropped edge stays outside the frame.
 - A clip fills its frame; no black bars, no logo, caption or watermark of others, no cut inside unless you made it. **Several clips one after the other: each starts at its own second** (`start=`), or the later ones run out and stand still.

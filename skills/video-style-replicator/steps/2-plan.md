@@ -1,213 +1,134 @@
-# Step 2: the plan
+# Steps 1 and 2: start, then the plan
 
-**Goal.** A film planned in scenes like the channel's own, then a timed list of shots in which every line of the narration
-has one clear picture, and every device sits on a line it was made for.
+**Goal.** A film planned in scenes like the channel's own, in which every line has one clear picture and every device sits on a line it was made for.
 
-**You need** the pack's `DNA.md` and its list of devices (they need not be built yet: with `run.py start --job both` the plan, the sources and
-the sound begin with the first list, only the render waits for the finished pack),
-the narration as audio (one file, or one per chapter), and a film job started with `--set reap=...` and
-`--set style=...` pointing at the pack. Run the commands from the film's job folder. `S="<skill_dir>/scripts"`, and
-`STYLE=../<slug>-pack/style`.
+**You need** a kit (finished, or being built with `--job both`: its `DNA.md` and its list of devices are enough for the plan) and a script, a finished voice-over, or a topic.
+From the film's folder: `S="<skill_dir>/scripts"`, `STYLE=../<slug>-pack/style`.
 
-**You leave behind** `build/SCENES.md`, `build/words.json`, `build/plan.json`, `build/timeline.json`, `build/voice.wav`,
-`build/reference-beats.json`.
+**At the end there is**, in `build/`: `SCENES.md`, `words.json`, `plan.json`, `timeline.json`, `done_by.json`, `voice.wav`, `reference-beats.json`.
 
-`run.py` checks: `setup`, `intake`, `analyse`, `sweep`, `inventory`, `categories` and `spec` (all already satisfied by
-the pack, except `confirm spec` for this film), then `plan`.
+**A channel made in code**: 1, 2 and 9 as here. `plan.json` says for every sentence place, who, action, joke, camera, `size` and what comes back ([drawn animation](../references/drawn-animation.md), 4);
+`python "$S"/drawn.py plan .` checks it. No shares of footage, no device from a photo.
 
-**The material starts now, not after the plan.** With subagents, hand out `assets/film_starter/MATERIAL.md` in the first minute: pages, downloads, photos and sounds are fetched from the script and
-`input/FACTS.md` while you plan. You plan with what `mat/pages.md`, `mat/videos.md` and `mat/clips_index.md` already show, and nobody waits for the last file.
+## Start
 
-**A channel made in code**: script, voice and word times as below; `plan.json` says for every sentence place, who, action, joke, camera, `size` (far, whole, half, face, thing) and what comes back ([drawn animation](../references/drawn-animation.md), 4), `python "$S"/drawn.py plan .` checks it. No shares of footage, no device from a photo.
+**1. Open the job** (`run.py start`, [SKILL.md](../SKILL.md#the-commands)), pass on what it says to ask (its last lines are the first `status` already). With subagents, **send off the material agents in the first minute**
+(`assets/film_starter/MATERIAL.md`, [step 3](3-source.md)): they work from the script and `input/FACTS.md` (only a topic: once that stands) while you plan, and you plan with what `mat/pages.md`, `mat/footage.md` and
+`mat/clips_index.md` already show. A rented render machine, when the user agreed to one: now ([render hosts](../references/render-hosts.md)).
 
-## Actions
+## Plan
 
-**1. Time the words.** The real voice comes before everything: an event placed on an estimated word is wrong by up to a second, and every
-scene built on it has to be timed again.
+**2. The words with their times.** The real voice comes before every picture: a scene built on an estimated word has to be timed again.
+
+- **Only a topic?** Collect the facts in `input/FACTS.md`, one per line: `F01 | the fact | source | https://... | sure or shaky | "words of the page to show"` (the page and its words are captured from it). Then write `input/script.txt` the way the channel talks (`Voice and script` in `DNA.md`), in your own words.
+- **Check every number, date and quote of the script** before the voice is made; one without a source is changed or dropped. The user reads a script you wrote.
+- **A script?** You make the voice, with the user's voice ID (`onboard.py` shows it; none yet: ask for an ID or an mp3, or send three voices of `voice.py find "calm narrator"`):
 
 ```bash
-python "$S"/analyze.py VOICE.mp3 --transcribe --out analysis/voice       # -> analysis/voice/transcript.json
+python "$S"/voice.py make input/script.txt --voice ID --try                    # the first sentences, a small paid take: the right voice and pace? A voice you know: skip it
+python "$S"/voice.py make input/script.txt --voice ID --out input/voice.mp3 --pace 175    # the whole script, in one take, brought to the channel's words per minute (DNA.md)
+python "$S"/analyze.py input/voice.mp3 --transcribe --out analysis/voice       # -> analysis/voice/transcript.json
 ```
 
-The skill does not make a voice, and a film cannot be built without one: the cuts are timed on its words. If the user has
-only a script, ask for the recording.
+`voice.py` needs the user's Algrow key on this computer. Without it: the voice tool among your own tools, with the same ID and the text of `voice.py text input/script.txt`. No voice tool at all: ask for the recording.
+The script is final first: one changed sentence is a whole paid take again.
 
-Compare the two numbers it prints with `Voice and script` in `DNA.md`: within about 10 words per minute and 4 points of pauses the film
-gets the channel's rhythm. A voice that speaks fast and then stops for long breaks the rhythm of every scene, whatever the pictures do: say so and
-ask for another take or voice before building.
+Compare the pace it prints with the channel's: within 10 words per minute and 4 points of pauses. `--pace` closes a gap of up to 8 % by itself; a wider one: `--model eleven_multilingual_v2 --speed 1.2` (eleven_v4 ignores `--speed`), or another voice. `--transcribe` takes about as long as the voice itself: run it in the background.
+Stops: `[1.4]` in the script, then `voice.py pauses` (its `-h`) makes them real and gives the others the channel's usual length.
+**`## Humour` in `DNA.md`?** Voice, picture and sound of each beat are written together, before the voice: [funny beats](../references/funny-beats.md).
 
-To make a pause longer, split the recording in the middle of a real silence (measure the level: below -50 dB for 0.1 s or more), never at a
-time taken from the transcript: those times are off by up to 0.3 s, and a split inside a word makes the voice stutter.
+**3. Read the kit**: `$STYLE/DNA.md`, then `$STYLE/pack/README.md` (when, needs, not when, for every device), then sections 2 to 4 of `$STYLE/STYLE.md`. Note the median shot length with p10 and p90, the
+share of each kind of shot, the pace of the first 30 seconds, and how long plain footage lasts.
 
-**2. Read the pack** before writing any shot: `$STYLE/DNA.md` first (the worlds, the pace, the storyboarded scenes, what
-the channel never does), then `$STYLE/pack/README.md` (when, needs, not when, for every device) and
-sections 2 to 4 of `$STYLE/STYLE.md` (pace, shot mix, camera). Note four numbers: the median shot length with its p10
-and p90, the share of each shot type, the pace of the first 30 seconds, and how long a stretch of plain footage lasts.
+**4. The scenes, before any shot or device.** A scene is one stay in one place of `DNA.md`. `build/SCENES.md`, one `### S01 <first words> - <last words>` per scene:
 
-**3. Plan the scenes, before any shot or device.** A scene is one stay in one world of `DNA.md`. Write `build/SCENES.md`, one
-`### S01 <first words> - <last words>` per scene:
+```
+### S02 It began in 1971 - were rare
+- Shots: b01, b02, b04
+- World: the first shop, old photos on a dark table; 14 s
+- Materials: footage 6, photos 5, pages 3
+- From: VIDEO@12:28 | the line stops at one date, its object comes down on it
+- Running object: the coupon, whole and bright, on "coupon"
+```
 
-- **World** and length. The lengths and the share of each world follow the `Pace` and `Worlds` sections. If the channel stays
-  15 seconds in one dark room, so does the film: a new line adds something to the room, it does not change the room.
-- **Materials** with their seconds: `footage 9, pages 4`. Then `python "$S"/materials_check.py $STYLE/DNA.md build/SCENES.md` compares the film with
-  the channel, names what is far from its share and stops on a material the channel does not have (3D above all), too little footage, or too many built places (rule R21).
-- **Recipe**: which storyboarded scene of `DNA.md` it is built like. Two scenes in a row never use the same recipe.
-- **Additions**: what appears on which spoken word, one line each. Times are given as words, never as seconds, so a new
-  voice only moves the clock.
-- **Camera**: one path through the whole scene, one direction at a time.
-- **From** (helps, not required): the reference moment it is built after, `- From: VIDEO@9:32 | C67 | what is kept`, with the pack device or `custom`.
+- **World** and length, after `Worlds` and `Pace`. A new line adds something to the place, it does not change the place.
+- **Materials** with their seconds: `footage 9, pages 4`; `python "$S"/materials_check.py $STYLE/DNA.md build/SCENES.md` holds them against the channel's shares (R21, R37). Plan written first: `film.py tables` makes this file out of it.
+- **Recipe**: the scene of `DNA.md` it is built like (`- From: VIDEO@9:32 | what is kept of it` lets the checks lay the two side by side). Two in a row never use the same one.
+- **Running object**, when `DNA.md` says the channel has one: which one is this film's own choice, made before the first scene; its state here and when it is seen (R35). A channel without one: only when the subject offers a thing that changes by itself.
+- **Why this picture**: the word it stands on, and what it does there: shows the noun, puts the number on it, proves it, makes the joke. A picture without such a word goes out.
+- **Additions**: what appears on which spoken word. Words, never seconds, so a new voice only moves the clock.
+- **Camera**: one path through the scene.
 
-**Density does not fall with length.** About five scene ideas a minute (a new thing to look at, not a new effect), or the channel's own number when
-`Pace` gives one. A 10-minute film needs about 50 of them: when the list is short, find more real pictures, do not stretch the scenes you have.
+**5. Split the scenes into shots.** First the number: minutes of film x the channel's cuts a minute (`Pace` in `DNA.md`); 15 % either way passes, more is a STOP later. One visual idea each, cut where the channel cuts (`cut_alignment` in `merged.json`), with its spread of lengths, long holds included. For each line, in this order:
 
-**Check the facts of the script** before the voice is made: every number, date and quote on screen has a source written in the scene, and a line
-without one is changed or dropped.
-
-Then read the list as a viewer: could these be scenes of the channel's next video? A channel that cuts to a new picture every
-two seconds gets scenes of one or two shots; that is also a pace, and `fingerprint.json` says which one it is.
-
-**4. Split the scenes into shots.** One visual idea per shot, cut where the reference cuts (`cut_alignment` in
-`merged.json`: sentence starts, stressed words or music). Take the lengths from the reference's distribution, not from
-its average: a few long holds among quick shots is part of a style. When the subject of the picture changes, start a
-new shot.
-
-**5. Choose the picture of each line, in this order.**
-
-1. **What must be seen?** Say it as an object, a place, a person or a page: `"subject": "the store page with its 4.2
-   rating"`. "Success" or "growth" is not a subject.
-2. **Is it footage or a device?** The real subject on plain footage is the backbone of most films. A device earns its
-   place when the line gives its trigger.
-3. **Which device?** Go through the usage entries with three questions. A device needs three yes answers:
-   - Does the line match `trigger`? The function must match, not a shared word.
-   - Can `needs` be met: will footage of that shape exist, does the text fit, are the facts known, does the shot last
-     `min_s`?
-   - Is it clear of `not_when`?
-4. **If two devices fit**, take the one used least recently. **If none fits**, use plain footage of the subject. When
-   the line needs a picture that neither footage nor the pack can give, plan a new device (below). Do not bend the
-   nearest device to the line: this is the mistake viewers notice first.
+1. **What must be seen?** An object, a place, a person, a page: "the store page with its 4.2 rating". "Success" is none.
+2. **Footage or a device?** The subject on plain footage carries most films. A device earns its place when the line gives its trigger.
+3. **Which device?** Three yes: the line has the function of `trigger` (not a shared word); `needs` can be met (footage of that shape, text that fits, known facts, at least `min_s`); clear of `not_when`.
+   Two fit: the one used least recently. None fits: plain footage, or "A line no device fits" below. Never bend the nearest one.
 
 **6. Write `build/plan.json`**, one entry per shot in film order:
 
 ```json
 {"topic": {"entities": ["<the film's subject>"], "exclude_channels": ["<the reference channel>"]},
  "shots": [
-  {"id": "s014", "anchor": "in March the company", "line": "In March the company announced it on stage.",
-   "type": "footage", "role": "footage", "reference_device": "D07",
-   "why_device": "announced on stage = trigger; landscape keynote footage exists; shot lasts 3.4 s",
-   "subject": "the presenter on stage with the product behind them", "text": "March 2019",
-   "real": {"entities": ["<name>"], "event": "<event>", "date": "2019-03"},
-   "queries": ["<event> keynote stage"], "transition_in": "cut"},
+  {"id": "s014", "anchor": "in March the company", "line": "In March the company announced it on stage.", "type": "footage", "role": "footage",
+   "reference_device": "D07", "why_device": "announced on stage = trigger; landscape footage exists; the shot lasts 3.4 s", "world": "stage",
+   "subject": "the presenter on stage with the product behind them", "text": "March 2019", "transition_in": "cut",
+   "real": {"entities": ["<name>"], "event": "<event>", "date": "2019-03"}, "show": "a person on a stage before a screen", "queries": ["<event> keynote stage"], "must": "<name>"},
   {"id": "s015", "anchor": "people queued for hours", "line": "People queued for hours.", "type": "broll", "role": "footage",
-   "subject": "a long queue outside a shop", "real": false, "queries": ["queue outside store", "people waiting line street"]}
- ]}
+   "subject": "a long queue outside a shop", "real": false, "show": "people in a queue on a pavement", "queries": ["queue outside store", "people waiting line street"]}]}
 ```
 
-- `anchor` is the first words of the line exactly as transcribed, wrong names included; the timeline is cut on them. `python "$S"/build_timeline.py --say WORDS.json` prints the transcript as sentences with seconds.
-- `"is": "the joke of the chapter, seen to its end"` only where the picture does not explain itself: reviewers read it. `"again": "why"` when the film returns to a person or a picture on purpose.
-- `real` names what the line is really about, or `false` for a generic line. Step 3 searches with it.
-- `type` decides the search: `footage` and `broll` lines get video candidates in step 3; `graphics`, `cards` and `photo`
-  lines do not. A device that holds a clip is `footage`.
-- `reference_device` is an id of `style.json`. Leave it out on plain footage.
-- `"world": "desk"` names the place the shot stands in, the scene of `SCENES.md` it belongs to. Shots in a row with the same name are
-  one place: things come and go in it, the ground stays.
-- **The plan fixes the names of the files**: `clip_<id>.mp4`, `page_<id>.png`, `ph_<name>.jpg`, `cut_<name>.png`, `av_<handle>.png` in `project/assets/`. Scenes are written with these names while the files are still on their way.
-- A scene that shows a page names it, with the words to mark: `"page": {"name": "variety_moviepass_price", "mark": ["$9.95 a month"], "head": true}` (`head`: the headline too; a list for several pages). The name is
-  the one in `mat/pages.md`, the words are **copied from `captures/NAME.txt`**, never from memory: `python "$S"/material.py crops build/plan.json` cuts the pieces of all scenes in one call and gives the box of each mark.
-- **Ids are keys, never positions.** All sourced files hang on them. When you add a shot later, give it a new id
-  (`s014b`) and never renumber.
-- A date and the event it introduces belong together: put the event directly after the date, with nothing between.
+| Field | |
+|---|---|
+| `id` | a key, never a position: the files hang on it. A shot added later is `s014b` |
+| `anchor` | the first words of the line as `python "$S"/build_timeline.py --say WORDS.json` prints them (a word heard wrong already stands there as the script writes it) |
+| `type` | `footage` and `broll` get clips in step 3 (also a device that holds a clip); `graphics`, `cards`, `photo` do not |
+| `reference_device` | an id of `style.json`; none on plain footage or an idea of this film (`new_effect`) |
+| `real` | what the line is really about; `false` for a generic line |
+| `show`, `queries`, `must` | for every footage shot: what a camera sees; 2 or 3 searches (the thing, its surroundings or use); the name that proves it. Another time: place and years in both. `python "$S"/source.py clips check build/plan.json` names the gaps |
+| `text` | the exact words on the screen; the drafts are made from it |
+| `page` | `{"name": "store_price", "mark": ["$9.95 a month"], "head": true}`: the name in `mat/pages.md`, the words copied from `captures/NAME.txt` |
+| `materials` | in every scene somebody makes: what fills the frame, in the words of `DNA.md` (`"white stage 2, photos 1"`) |
+| `world`, `pictures`, `running` | the place it stands in; how many pictures one shot shows; the state of the running object where it is seen |
+| `arrive` | how it comes in ([step 4](4-build.md)); written before the cuts are set |
+| `edit` | what happens: `"acts: the car turns green"` ([ten ways](../references/cuts-that-carry.md); the channel's stand in `## Editing`) |
+| `new_effect`, `again`, `is` | an idea of this film (below); why a person or picture comes back; what an unclear picture is for |
 
-Every footage shot also gets what the clip search needs, here or in `build/searches.json`: `show` (what a camera sees), 2 or 3 `queries` (the thing itself, then its surroundings or its
-use) and `must` (the name that proves it is the right one). A line about another time: place and years in both ("Milan street, 1930s"). `python "$S"/source.py clips check build/plan.json` names the shots without them. Anonymous people only when the line speaks of people in general.
+**File names are fixed here**, so that scenes are written while the files are on their way: `clip_<id>.mp4`, `page_<id>.png`, `ph_<name>.jpg`, `cut_<name>.png`, `av_<handle>.png` in `project/assets/`.
+A date and the event it introduces belong together, with nothing between.
 
-**7. Check the mix** on the whole list before timing it, and before any shot is written (changing the plan is free now). `python "$S"/shotbook.py plan`
-prints black cards, repeated devices, date cards, the share of real pictures and how often the place changes, from `plan.json`; answer its warnings by eye:
+**7. The ending is a shot like any other** (R14), built as `## Ending` of `DNA.md` says. An older kit without that section: watch the last 20 s of two or three of the channel's videos and write it, with `- hold: 1.5 s`
+(seconds of still picture between the last word and the fade; longer: `--tail` of `build_timeline.py` = hold + fade + black).
+Room for end-screen cards only when the channel leaves it. Its own fade and black, else 3.5 s and 1 s.
 
-- each device at most at its measured rate (`per_min`); when the script has more triggers than that, keep the strongest
-  moments and give the others footage or another device;
-- never the same device twice in a row, and not again within the next 2 to 6 shots (a larger pack means a wider gap);
-- places: "the plan changes place 16 times a minute, the channel 4 to 11" is the fault a viewer feels first (every line a new
-  picture, nothing lasts). Two whole films were built that way because it was only measured at the end. Give neighbouring lines one
-  world and let the next picture arrive inside it;
-- at least half as many *different* devices per minute as the reference shows device shots per minute.
-
-`shotbook.py` blocks on these in step 4. Fixing them now costs nothing.
-
-**8. Build the timeline and level the voice.**
+**8. Timeline, voice, check, cuts**, in this order:
 
 ```bash
-python "$S"/build_timeline.py build/plan.json --words analysis/voice/transcript.json --out build/timeline.json
-python "$S"/mix_audio.py voice --in VOICE.mp3 --out build/voice.wav --total TOTAL      # "total" in timeline.json
-# one audio file per chapter: write build/chunks.json (format: build_timeline.py -h), then
-python "$S"/build_timeline.py build/plan.json --chunks build/chunks.json --out build/timeline.json
-python "$S"/mix_audio.py voice build/voice_layout.json --out build/voice.wav
-```
-
-**Then put the cuts into the voice's pauses, once, before any scene is written:**
-
-```bash
+python "$S"/build_timeline.py build/plan.json --words analysis/voice/transcript.json --out build/timeline.json      # stops on an anchor it cannot find
+python "$S"/mix_audio.py voice --in input/voice.mp3 --out build/voice.wav --total TOTAL                              # "total" in timeline.json
 python "$S"/shotbook.py plan build/plan.json --style $STYLE/style.json --timeline build/timeline.json --voice build/voice.wav --cuts
 ```
 
-A transcript gives a word's start up to 0.7 s wrong, so cuts taken from it fall on the last word. This moves each cut to just before the next word, inside the real pause, and writes `build/done_by.json`:
-the second at which everything in a scene must be complete. Write `arrive` in the plan before it, because an arrival needs room after the last word. Cuts do not move any more after this.
+The last line judges the whole list while a change is free: black cards, devices that come back too soon, places a minute, real pictures against made ones, words that are gone before they are read. **It says STOP: change the plan
+and run it again.** Too many places is the commonest one: give neighbouring lines one world and let the next picture arrive inside it. Then it moves every cut into a real pause of the voice, once: cuts do not move any more after this.
+One audio file per chapter: `--chunks`, see `build_timeline.py -h`.
 
-**Design the ending here; it is a shot like any other.** Watch the last 20 s of two or three reference videos and take the
-ending they share: a subscribe word on black or on the last image, credits, an end card, or a last picture that fades.
-Then plan the last shot around the script's last line: the picture says that line, holds after the last word, and the
-reference's closing element comes in on the hold. Rules:
-
-- Write it in `style.json`: `"ending": {"kind": "subscribe word", "hold": 1.5, "evidence": "VIDEO_ID@TIME"}`. `hold` = seconds
-  of still picture between the last word and the fade. For more than 1.5 s, give `build_timeline.py` `--tail` =
-  hold + fade + black. `shotbook.py` refuses a film that holds less (1.5 s by default).
-- Leave the 5 to 20 s that YouTube's end-screen cards need only when the reference does.
-- Never the same outro on every channel, and nothing the reference would not show.
-
-Use the reference's fade and black too. When nothing is measured, 3.5 s of fade and 1 s of black. Pass the same `--fade` and `--black` to `build_timeline.py` now, and later to
-`shotbook.py`, `mix_audio.py mix` and the finish.
-
-`build_timeline.py` stops on an anchor it cannot find and prints what the transcript says there. It also names shots that are too short, a last card that has nothing to do with the last line, and a kind of picture
-that comes too often.
-
-**9. Check the pairing.** `python "$S"/run.py check plan --dir .` writes `build/reference-beats.json`: each designed shot
-with the measured device it will be compared with. Read it once. It also guesses devices from words in the lines, and
-those guesses can be wrong; set `reference_device` explicitly where it guessed badly.
-
-Tell the user in a few lines what this film will show and what cannot match, then
-`python "$S"/run.py confirm spec --dir . --how "..."`.
+**9. Close the step.** `run.py status` writes `review/ASK_PLAN.md`: a fresh reader gets it while you start on the material, and changes a wrong picture while that costs a line. It also pairs each designed shot with its measured device (`build/reference-beats.json`): read it once, set `reference_device` where it guessed wrong. Tell the user in a few lines what the film
+will show and what cannot match, and store that with the `confirm` line that `status` prints. Next: [step 3](3-source.md).
 
 ## A line no device fits
 
-First try the kit again: another device, plain footage of the subject, or two devices one after the other. When none of them carries the
-line, **remix, never draw from nothing** (rule R29). A scene that comes out of your own head is what viewers notice first, however clean it is.
+First the kit again: another device, plain footage, or two devices one after the other. When none of them carries the line, remix two or three devices of the kit, never draw from nothing (R29): [remix](../references/remix.md).
 
-How, step by step (`kit_check.py sheet`, `kit_check.py brief`, what a remix may change, how it is named and kept): [remix](../references/remix.md). In short: two or three devices of the kit as parents, the main one's code copied and changed only where the line needs it,
-no font, colour, card shape, shadow or ease that the kit does not have, its still beside `parents.jpg`, `device_source="derived"` in the shot. Remix when a line needs it, not to add variety.
+## New ideas in the style
 
-## What good looks like
+The kit is the language, not the text. Before you look through it, ask of each line: what would this channel show if it had never made a video? About two ideas a minute are this film's own (R36), each with a name, seen
+again when it can grow: `"new_effect": "N03 route app"`. Ground, type, colours, light and pace are the kit's; only the idea is new ([new effects](../references/new-effects.md), 2). Lay the list of the channel's jokes
+(`reap/said/`) beside the plan: none of them comes back, not even with other names.
 
-Read only the `line` and `subject` columns, aloud. Each pair makes sense without explanation. Reading only the
-`reference_device` column, you see a varied sequence with stretches of footage between, not a parade of effects.
+## Mistakes that really happen
 
-## Common mistakes
-
-- **Redrawn evidence.** The reference films real software, pages and games with their clutter; a tidy redraw with only the needed
-  words looks like somebody else. Redraw only what cannot be captured.
-- **Filler.** The reference links one real logo to three pills; the copy scatters 46 pills to say "everywhere". Use 46 real names, or three.
-- **A pack effect made again from memory.** The date line came back without the logo that stood on it. Call the device.
-- **A tic.** A small label, arrow or frame seen once in the reference and then put on every scene.
-- **One device per line.** Every effect is right and the film still feels like a showreel. Devices are parts of a scene.
-- **Matching on a word.** "Television" in a sentence about sales is not a reason for the TV frame.
-- **Choosing the device first and looking for footage to fill it.** That is how a vertical clip ends up in a landscape
-  screen.
-- **A text list of things that could be shown.** A line that names features, places or products shows them, one after the
-  other. A list card only where the reference uses one for that kind of line.
-- **Two ideas in one shot.** The picture then fits one half of the line.
-- **A device too short to be understood.** If a viewer needs 2 seconds to read it and the line lasts 1.2, merge lines or
-  use footage.
-- **A one-second fragment between two related shots.** It reads as an editing error. Attach it to a neighbour.
-
-## Done when
-
-`run.py check plan --dir .` passes, every shot has a `subject`, and every `reference_device` has a `why_device` that
-answers the three questions. Next: [3-source.md](3-source.md).
+- **One device per line.** Every effect is right and the film feels like a showreel. Devices are parts of a scene; stretches of footage stand between them.
+- **Filler and tics**: 46 pills to say "everywhere" where the channel links one logo to three names.
+- **Too short to be understood**: it needs 2 s and the line lasts 1.2. Merge lines, or use footage. A fragment of a second between two related shots belongs to its neighbour.

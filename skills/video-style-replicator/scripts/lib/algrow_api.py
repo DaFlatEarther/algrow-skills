@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 import moments as ym
+import profile_file
 
 API = "https://api.algrow.online"
 LOG = Path.home() / ".cache" / "video-style-replicator" / "algrow.jsonl"
@@ -50,24 +51,6 @@ def key():
     return k
 
 
-NOT_NOW = {401: "Algrow does not accept the key of this computer", 402: "the Algrow subscription is not active (a payment is open, or the plan ended): the billing page on Algrow shows it",
-           403: "the Algrow plan does not include downloads for this key"}
-
-
-def not_now(wait=6):
-    """why Algrow takes no downloads with this key, "" when it does. One question that costs no download: a key alone says nothing, with an ended
-    subscription the first request is refused"""
-    try:
-        q = urllib.request.Request(API + "/api/usage", headers={"Authorization": "Bearer " + key(), "Accept": "application/json", "User-Agent": "video-style-replicator/1.0"})
-        urllib.request.urlopen(q, timeout=wait).close()
-    except urllib.error.HTTPError as e:
-        e.close()
-        return NOT_NOW.get(e.code, "")                           # any other answer: it is there, the downloads themselves will tell
-    except (OSError, ValueError):
-        return "Algrow cannot be reached right now"
-    return ""
-
-
 class Stop(RuntimeError):
     """no more downloads in this run"""
 
@@ -76,15 +59,22 @@ class Late(RuntimeError):
     """no answer in time. The server goes on with it: the same request can find it ready later"""
 
 
-def used():
-    """downloads of the last hour, by every skill that uses this key"""
-    n = 0
+def times():
+    """when the downloads of the last hour were made, by every skill that uses this key"""
+    out = []
     for f in LOGS:
         try:
-            n += sum(1 for x in f.read_text().splitlines()[-2000:] if json.loads(x)["t"] > time.time() - 3600)
+            out += [t for x in f.read_text().splitlines()[-2000:] if (t := json.loads(x)["t"]) > time.time() - 3600]
         except (OSError, ValueError, KeyError):
             pass
-    return n
+    return sorted(out)
+
+
+def used():
+    return len(times())
+
+
+clock = lambda t: time.strftime("%H:%M", time.localtime(t + 59))      # the full minute after it
 
 
 def repair():
@@ -129,7 +119,7 @@ class Algrow:
         except RuntimeError as e:
             self.dead, self.why = True, str(e)
             return
-        if plan not in PLANS and (why := not_now()):      # the health page answers without a plan too
+        if plan not in PLANS and (why := profile_file.algrow_state()["why"]):      # the health page answers without a plan too
             self.dead, self.why = True, why
             return
         self.plan = plan
@@ -147,12 +137,18 @@ class Algrow:
         """what may be fetched now: the hour's rest without what is kept for wishes and repairs"""
         return max(0, self.hour - self.used() - self.kept_back())
 
+    def free_at(self, n=1):
+        """when n downloads more may be made: the hour rolls, each one is free again 60 minutes after it was made"""
+        T, room = times(), self.hour - self.kept_back()
+        k = min(n, room) - (room - len(T))
+        return T[k - 1] + 3600 if k > 0 else time.time()
+
     def says(self):
         """one line for every command that downloads"""
         if self.hour >= 10 ** 6:
             return f"{self.used()} downloads in this hour, no limit"
         left, back = max(0, self.hour - self.used()), self.kept_back()
-        return f"{left} of {self.hour} downloads left this hour" + (f" ({back} of them are kept for wishes: --wish)" if back else "")
+        return f"{left} of {self.hour} downloads left this hour" + (f" ({back} of them are kept for wishes: --wish)" if back else "") + ("" if self.left() else f", the next is free at {clock(self.free_at())}")
 
     def call(self, method, path, body=None, tmo=270):
         h = {"Authorization": "Bearer " + self.k, "Accept": "application/json", "User-Agent": "video-style-replicator/1.0"}
@@ -196,7 +192,7 @@ class Algrow:
                 except RuntimeError as e:
                     c, t = getattr(e, "code", 0), getattr(e, "text", "")
                     if c in (401, 402, 403) or c == 429 and re.search(r"(?i)hour|upgrade|plan", t) and not MANY.search(t):
-                        self.dead, self.why = True, NOT_NOW.get(c) or str(e)
+                        self.dead, self.why = True, profile_file.NOT_NOW.get(c) or str(e)
                         raise Stop(self.why) from None
                     if c not in (429, 504):
                         raise

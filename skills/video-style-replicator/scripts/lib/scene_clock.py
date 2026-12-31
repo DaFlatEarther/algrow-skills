@@ -9,7 +9,7 @@ Used by shotbook.py (plan, book, cues, and while a scene is written), motion_che
   pauses    the real pauses of the voice, from its sound. A transcript is off by up to 0.3 s.
   events    what happens in a scene and when, read from the scene's own page in a browser without a picture being made (kept by the page's content).
             Without a browser: from the data-on / data-a / data-b marks of the page.
-  cue       a sound written as scene + event, ["pen", "d05 marker 1", 1.2, 0.3], is put on the film's clock, and moves when its scene moves.
+  cue       a sound written as scene + event, ["paper_land", "d05 part slip", 1.2, 0.3], is put on the film's clock, and moves when its scene moves.
 """
 import hashlib
 import html
@@ -133,6 +133,13 @@ def timing(rows, words, quiet, fps=30):
                 row.update(pause=[round(said, 2), round(nxt, 2)] if there else None, said=round(said - a / fps, 2))
                 cuts.append((q["id"], b / fps, round(to * fps) / fps, said, there))
         out[str(r["id"])] = row
+    # a picture without a word (the last one, an insert in a long pause): its cuts lie in one pause, or after the last word. They stay where the plan has them, or all would fall on one place
+    last = max(words, key=lambda w: w["start"]) if words else None
+    for k, (i, at, to, said, there) in enumerate(cuts):
+        if last["start"] < at - .02:
+            cuts[k] = (i, at, round(max(at, last["end"] + AFTER) * fps) / fps, last["end"], there)
+        elif any(abs(cuts[j][3] - said) < .01 for j in (k - 1, k + 1) if 0 <= j < len(cuts)):
+            cuts[k] = (i, at, round(max(at, said + AFTER) * fps) / fps, said, there)
     return out, cuts
 
 
@@ -324,6 +331,12 @@ def _word(text, on, words, t0):
     return min(c, key=lambda t: abs(t - on)) if c else None
 
 
+def _covers(a, b):
+    """does the box a cover half of the box b?"""
+    w, h = (max(0, min(a[i + 2], b[i + 2]) - max(a[i], b[i])) for i in (0, 1)) if a and b else (0, 0)
+    return w * h > .5 * max(1, (b[2] - b[0]) * (b[3] - b[1])) if a and b else False
+
+
 def shots_of(project):
     return sorted((r for f in (Path(project) / "build" / "shots").glob("*.json") if (r := read(f))), key=lambda r: r["start_f"])
 
@@ -347,6 +360,8 @@ def late(project, ids=None, words=(), fps=30, say=None, E=None):
                 continue
             seen.append(k)
             inside = e["off"] is not None and e["off"] < leaves - .04
+            if inside and e["kind"] == "text" and re.fullmatch(r"[\W\d_]+", e["text"]) and e.get("box") and any(o is not e and o["kind"] == "text" and abs(o["on"] - e["off"]) < .1 and _covers(o.get("box"), e["box"]) for o in E[r["id"]]):
+                continue                                                           # a counter that ends in the words that take its place
             goes = e["off"] if inside else leaves
             stands = goes - e["done"]
             if stands >= need - .08:
@@ -374,6 +389,8 @@ def late_line(x):
     fix = f"write {x['write'][0]:.2f} to {x['write'][1]:.2f} (now {x['on']:.2f} to {x['done']:.2f})"
     if x["short"] > SLACK:
         fix += f", and let {'that' if x['inside'] else 'the next shot'} begin {x['short']:.2f} s later: faster it would be hard to read"
+    if x["event"].startswith("marker") and not x["text"]:
+        fix += '. A light or a bar that is meant to run on to the cut: data-moves="1" on it, and it is no marker'
     return f"{x['id']}: {what} is complete at {x['done']:.2f} s of the shot ({say_time(x['film'])}), {then} {later} {x['goes']:.2f}: {fix}"
 
 
@@ -432,8 +449,10 @@ def cues(project, files, fps=30, say=print):
     used = {str(c[1]).split()[0] for _, c in rows if isinstance(c[1], str) and c[1].split()}
     free = [float(c[1]) for _, c in rows if not isinstance(c[1], str)]
     used |= {r["id"] for r in R if any(r["start_f"] / fps - .5 <= t <= r["end_f"] / fps + .5 for t in free)}
-    E, out = events(project, used, say, fps), []
+    E, out, on_marks = events(project, used, say, fps), [], []
     for f, c in rows:
+        import sound_runs
+        mark = isinstance(c[1], str) and re.search(r"\bmarker\b", c[1]) or len(c) > 4 and sound_runs.MARK.search(str(c[4]))
         what = f"{c[0]}{' (' + str(c[4])[:50] + ')' if len(c) > 4 else ''}"
         run = None
         if isinstance(c[1], str) and not re.fullmatch(r"\s*\d+(\.\d+)?\s*", c[1]):
@@ -453,5 +472,11 @@ def cues(project, files, fps=30, say=print):
                 look.append(f"{f}: {what} at {say_time(c[1])} has no event: write \"{name}{f' {d:+.2f}' if abs(d) >= .03 else ''}\", then it moves with the scene")
         if len(c) > 2 and c[2] == "run":
             c[2] = run or .5
+        if mark:
+            on_marks.append(c[1])
         out.append(c)
+    n, at = sound_runs.most(sorted(on_marks)) if on_marks else (0, 0)
+    if n > sound_runs.MARKS:
+        look.append(f"{n} markers and underlines have a sound inside the minute from {say_time(at)}: silent (rule R38), but for the first one of a chapter or the punch line")
+    look += [x + " (the mix thins it)" for x in (sound_runs.judge(sorted(out, key=lambda c: c[1]))[0] if out else []) if "inside 0.6 s" in x]
     return sorted(out, key=lambda c: c[1]), bad, look

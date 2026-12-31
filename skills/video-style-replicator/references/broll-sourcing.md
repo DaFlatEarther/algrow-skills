@@ -1,7 +1,7 @@
 # B-roll sourcing: providers, the library, checks
 
 Open this when a search returns poor results, a clip is refused, you source an archive style, or you write the library
-topics. `S="<skill_dir>/scripts"`. The order of sources and the commands are in step 3; logos, posts and official media are
+topics. `S="<skill_dir>/scripts"`. The order of sources and the commands are in [step 3](../steps/3-source.md); logos, posts and official media are
 in [real assets](real-assets.md).
 
 ## Providers

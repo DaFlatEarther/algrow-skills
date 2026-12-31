@@ -1099,6 +1099,29 @@ def best_overlap(ref, cand, shift):
     return best, R, C
 
 
+def inside_outline(crop, inner):
+    """the letters of outlined type: what the line closes in. The ground seen through an o or an e is closed in as well: it has the colour of the ground, the letters have another, or fill far more"""
+    g, best = luma(crop), None
+    thr = cv2.threshold(g[inner.any(1)][:, inner.any(0)], 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0]
+    lab_ = cv2.cvtColor(crop, cv2.COLOR_RGB2LAB).astype(np.float32)
+    for line in (g < thr * .8, g > 255 - (255 - thr) * .8):                    # a dark line, a light line
+        n, lab, st, _ = cv2.connectedComponentsWithStats((~line).astype(np.uint8), 4)
+        shut = [j for j in range(1, n) if st[j][0] > 0 and st[j][1] > 0 and st[j][0] + st[j][2] < g.shape[1] and st[j][1] + st[j][3] < g.shape[0] and st[j][4] >= 12]
+        if not shut:
+            continue
+        open_ = np.isin(lab, [j for j in range(1, n) if j not in shut]) & ~line
+        ground = np.median(lab_[open_], 0) if open_.sum() > 50 else np.zeros(3)
+        core = {j: np.median(lab_[lab == j], 0) for j in shut}
+        face = max(shut, key=lambda j: st[j][4])                                # the largest closed piece is a letter
+        far = {j: float(np.linalg.norm(c - core[face])) for j, c in core.items()}
+        same = float(np.linalg.norm(core[face] - ground)) < 6                    # letters and ground of one colour: size alone tells them apart
+        keep = [j for j in shut if far[j] < 25 and (same or np.linalg.norm(core[j] - core[face]) <= np.linalg.norm(core[j] - ground))]
+        mk = np.isin(lab, keep) & inner
+        if mk.sum() > 30 and (best is None or len(keep) * mk.sum() > best[0]):
+            best = (len(keep) * int(mk.sum()), mk)
+    return best
+
+
 def ref_glyphs(rgb, box, polarity, thresh, upscale=False):
     """Text fill mask inside the box (padded), with the colour crop.
     upscale=True: small text (box under ~48 px tall) is enlarged first (bicubic, x2-x4) so thin strokes and
@@ -1165,6 +1188,8 @@ def ref_glyphs(rgb, box, polarity, thresh, upscale=False):
             cands[pol] = best
     if not cands:
         sys.exit("no text found in the box: check --box / --at, or try --polarity")
+    if polarity == "outline":
+        cands["outline"] = inside_outline(crop, inner) or sys.exit("no letters closed in by a line in the box: check --box / --at, or leave --polarity out")
     if polarity in cands:
         pol = polarity
     else:
@@ -1356,7 +1381,7 @@ def font_mode(a):
             for st_, sl_ in runs:
                 r = score_font(pieces, load, a, slant=sl_)
                 if r:
-                    r.update({"font": fam, "weight": int(wlabel), "style": st_})
+                    r.update({"font": fam, "weight": int(wlabel), "style": st_, "_load": load})
                     results.append(r)
         best = max((r for r in results if r["font"] == fam), key=lambda r: r["score"], default=None)
         if best:
@@ -1381,6 +1406,7 @@ def font_mode(a):
                    "pick either."}
     (out / "font.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     font_sheet(crop, pieces, ranked[:a.top], out / "font_match.jpg")
+    eye_sheet(crop, a.text, ranked[:max(a.top, 6)], out / "font_eye.jpg", pol == "outline")
     print("ranking:")
     for i, r in enumerate(clean[:a.top]):
         print(f"  {i + 1}. {r['font']} {r['weight']} {r.get('style', '')}  score {r['score']}  F1 {r['f1']}  "
@@ -1501,6 +1527,35 @@ def font_sheet(crop, pieces, ranked, path):
         rows += [label(f"{i + 1}. {r['font']} {r['weight']} {r.get('style', '')}  score {r['score']}  F1 {r['f1']}  "
                        f"track {r['tracking_em']}em  stroke x{r['stroke_ratio']}   [reference | render | overlay]")] + shown
     cv2.imwrite(str(path), np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 90])
+
+
+def eye_sheet(crop, text, ranked, path, outline):
+    """the same words, theirs on top and one line for every candidate: the score cannot see that letters are uneven, cut by hand or friendly, an eye can"""
+    from PIL import Image, ImageDraw
+    k = 120 / crop.shape[0]
+    top = Image.fromarray(crop).resize((max(1, int(crop.shape[1] * k)), 120))
+    edge = np.concatenate([crop[:2].reshape(-1, 3), crop[-2:].reshape(-1, 3)])
+    ground = tuple(int(v) for v in np.median(edge, 0))
+    light = sum(ground) < 380
+    rows, wide = [("theirs", top)], top.width
+    for r in ranked:
+        try:
+            f = r["_load"](78)
+            line = 6 if outline else 0
+            b = ImageDraw.Draw(Image.new("RGB", (8, 8))).textbbox((0, 0), text, font=f, stroke_width=line)
+            im = Image.new("RGB", (b[2] - b[0] + 40, 120), ground)
+            ImageDraw.Draw(im).text((20 - b[0], 60 - (b[1] + b[3]) / 2), text, font=f, fill="#fff" if light or outline else "#111", stroke_width=line, stroke_fill="#111")
+        except Exception:                                                        # noqa: BLE001  (a face without one of the letters)
+            continue
+        rows.append((f"{r['font']} {r['weight']} {r['score']}", im))
+        wide = max(wide, im.width)
+    S = Image.new("RGB", (min(wide, 2400) + 230, 126 * len(rows)), "#222")
+    d = ImageDraw.Draw(S)
+    for i, (name, im) in enumerate(rows):
+        d.text((8, 126 * i + 52), name[:34], fill="#ffe27a")
+        S.paste(im, (230, 126 * i))
+    S.save(path, quality=90)
+    print(f"{path}: theirs on top, then the same words in every candidate. Your eye decides, not the score")
 
 
 # ================================================================ boxes
@@ -1852,8 +1907,8 @@ def main():
     ap.add_argument("--line", action="append", metavar="AT;BOX;TEXT", help="font: one more line of the same face, from another moment; repeat")
     ap.add_argument("--fonts", help=f"candidate Google Fonts families (default: {DEFAULT_FONTS})")
     ap.add_argument("--font-dir", help="use .ttf/.otf files from this folder instead of downloading")
-    ap.add_argument("--polarity", default="auto", choices=["auto", "light", "dark"],
-                    help="text lighter or darker than its background")
+    ap.add_argument("--polarity", default="auto", choices=["auto", "light", "dark", "outline"],
+                    help="text lighter or darker than its background; outline: letters with a line round them (white with a black edge), the letters inside the line are compared (leave full stops and commas out of box and text)")
     ap.add_argument("--min-conf", type=float, default=0.6, help="boxes: hide blocks less sure than this (0-1)")
     ap.add_argument("--top", type=int, default=8, help="candidates drawn in font_match.jpg")
     ap.add_argument("--italic", default="auto", choices=["auto", "yes", "no"],

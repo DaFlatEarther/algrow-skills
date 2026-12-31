@@ -20,7 +20,8 @@ The level comes from --priority where a script has it, else $VSR_PRIORITY (QA_PR
 ONE SWITCH for how much of the computer a job takes. Every script reads it when it starts, and `watch` moves the programs
 that are already running within a second:
 
-    python lib/priority.py power light|normal|full     # for 12 hours, whichever shell or agent starts the scripts; `power` alone shows it
+    python lib/priority.py power light|normal|full     # for 12 hours, whichever shell or agent starts the scripts; `power` alone shows it.
+                                                       # Before and after that: what the user chose at the first use (onboard.py save --power usable|full)
   light   the owner works on it: idle class, half of the CPU threads, one browser (and one tab for stills), 2 decoders
   normal  (default) below normal, all threads, 4 browsers (3 under 24 GB of memory, 2 under 12)
   full    nobody is there: below normal too, so that the small commands of the agents answer at once beside the heavy work; all threads,
@@ -84,14 +85,20 @@ POWER_S = 12 * 3600                                     # a switch left on "full
 
 
 def power():
-    """light / normal / full: $VSR_POWER, else what `priority.py power` saved less than 12 h ago, else normal"""
+    """light / normal / full: $VSR_POWER, else what `priority.py power` saved less than 12 h ago, else what the user chose at the first use (onboard.py), else normal"""
     p = os.environ.get("VSR_POWER", "").strip().lower()
     if p in POWERS:
         return p
     try:
         d = json.loads(POWER_FILE.read_text(encoding="utf-8"))
-        return d["power"] if d["power"] in POWERS and time.time() - d["t"] < POWER_S else "normal"
+        if d["power"] in POWERS and time.time() - d["t"] < POWER_S:
+            return d["power"]
     except (OSError, ValueError, KeyError, TypeError):
+        pass
+    try:
+        import profile_file
+        return profile_file.power()
+    except Exception:  # noqa: BLE001 - this file also runs alone, on a rented machine
         return "normal"
 
 

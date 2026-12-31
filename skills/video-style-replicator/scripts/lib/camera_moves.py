@@ -1519,7 +1519,7 @@ def markdown(S, title="## Camera"):
         trig = ", ".join(f"{TRIG_NAMES.get(a, a)} {b * 100:.0f} %" for a, b in sorted(e.get("triggers", {}).items(), key=lambda x: -x[1]))
         L.append(f"| {NAMES[k]} | {e['per_min']} / min | {nums or '-'} | {trig} |")
     L += ["", "Rules:"] + [f"- {r}" for r in S.get("rules", [])]
-    L += ["", "Build these with `assets/camera-rig.js` (see SKILL.md, step 6, Camera): pass each shot's measured record as is."]
+    L += ["", "Build these with `assets/camera-rig.js` (see references/camera-moves.md): pass each shot's measured record as is."]
     return "\n".join(L) + "\n"
 
 

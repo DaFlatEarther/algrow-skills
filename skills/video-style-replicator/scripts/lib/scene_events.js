@@ -94,7 +94,7 @@
           const q = middle(e), dash = parseFloat(c.strokeDasharray), drawn = q[2] + q[3] > 3 && !(dash > 0 && Math.abs(parseFloat(c.strokeDashoffset)) >= dash - .001);
           row(e, "marker", k, drawn ? shows(e) : 0, ["d", "points", "x1", "y1", "x2", "y2"].map((n) => e.getAttribute(n) || "").join(" ").slice(0, 4000) + c.strokeDashoffset, q);
         }
-        else if (c.clipPath.startsWith("inset(") && !e.dataset.part?.match(/^cam|^pg$|^page$/)) row(e, "marker", k, shows(e) > 0 ? open(c.clipPath, e) : 0, "", middle(e));
+        else if (c.clipPath.startsWith("inset(") && !e.closest("[data-moves]") && !e.dataset.part?.match(/^cam|^pg$|^page$/)) row(e, "marker", k, shows(e) > 0 ? open(c.clipPath, e) : 0, "", middle(e));
         else if (!e.childElementCount && !e.textContent.trim() && /rgba?\(/.test(c.backgroundColor) && !/, 0\)$/.test(c.backgroundColor) && e.offsetHeight < 260 && e.offsetHeight > 2) { const q = middle(e); row(e, "bar", k, q[2] > 2 && q[3] > .5 ? shows(e) : 0, e.offsetWidth + "|" + (/scale/.test(e.style.transform) ? e.style.transform : ""), q); }
         if (e.dataset.part && !things.has(e)) row(e, "part", k, 0, "", middle(e));
         const o = things.get(e);
@@ -131,6 +131,13 @@
       for (let k = done + 1; k <= N; k++) {
         const b = R[k];
         const out = b[2] < 0 || b[2] > W || b[3] < 0 || b[3] > H;
+        const back = line && !out && b[0] < .6 * top ? R.findIndex((r, j) => j > k && j <= k + .4 * fps && r[0] >= .97 * top && r[1] === R[done][1] && Math.hypot(r[2] - R[done][2], r[3] - R[done][3]) < 60) : -1;
+        if (back > 0) { k = back; continue; }                                    // it blinks: a display, a lamp. It is still there
+        if (line && !out && b[0] >= .6 * top && speed(k) > 420) {                // a push of the camera of some frames: the words stand again at once, nearly where they were
+          let j = k; while (j < N && j < k + .2 * fps && speed(j + 1) > 250) j++;
+          const r = R[j], was = R[k - 1];
+          if (j < N && speed(j + 1) <= 250 && r[0] >= .6 * top && Math.hypot(r[2] - was[2], r[3] - was[3]) < .12 * W && r[2] > 0 && r[2] < W && r[3] > 0 && r[3] < H) { k = j; continue; }
+        }
         if (b[0] < .6 * top || line && (speed(k) > 420 || out)) { off = k; edge = flew && out && k < done + 4; break; }
       }
       if (edge) continue;                                                        // the camera only brushes past it

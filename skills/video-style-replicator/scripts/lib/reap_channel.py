@@ -21,6 +21,7 @@ THE FIRST HOUR (a kit), instead of the chain above:
     python analyze.py channel look FILE ... --out reap                        # the same from files on disk
     python analyze.py channel moments reap/effects.md --out reap              # clips, stills and strips of every effect (lib/effect_moments.py)
     python analyze.py channel missed reap/effects.md --out reap               # what looks made and is not in the list
+    python analyze.py channel said --out reap [--only V1 V2]                  # what the voice says over every picture (lib/said_seen.py)
 
 A style is what REPEATS across a channel's videos, so the skill studies several videos, not one:
   pick     lists the channel's uploads (one flat request, no page per video) and keeps the N that did best for their age:
@@ -939,6 +940,9 @@ def first_hour(a):
         pages, gs, n = first_look.candidates(a.out)
         first_look.rules(a.out)
         return print(f"{len(gs)} candidates out of {n} stretches: " + ", ".join(map(str, pages)))
+    if a.step == "said":
+        import said_seen
+        return said_seen.main(a.out, a.only, a.whisper_model)
     import effect_moments
     lst = files[0] if files else str(Path(a.out) / "effects.md")
     if a.step == "missed":
@@ -950,7 +954,7 @@ def first_hour(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["all", "pick", "plan", "fetch", "local", "analyze", "devices", "style", "words",
-                                     "sweep", "inventory", "clip", "start", "look", "candidates", "moments", "missed"])
+                                     "sweep", "inventory", "clip", "start", "look", "candidates", "moments", "missed", "said"])
     ap.add_argument("url", nargs="?", help="the channel link (pick / all)")
     ap.add_argument("files", nargs="*", help="video files (local)")
     ap.add_argument("--out", required=True)
@@ -988,11 +992,11 @@ def main():
     ap.add_argument("--wait", action="store_true", help="start: stay until the small copies are read and the candidates are drawn")
     ap.add_argument("--enough", action="store_true", help="start: the user accepts the list from the videos that are there, some are missing")
     ap.add_argument("--minutes", type=float, default=9, help="start: give the hands back after this time at the latest (the downloads go on)")
-    ap.add_argument("--only", nargs="+", default=[], help="moments: only these effects")
+    ap.add_argument("--only", nargs="+", default=[], help="moments: only these effects; said: only these videos (default: the first two)")
     ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there; "
                     "devices: run the picture model even without a graphics card")
     a = ap.parse_intermixed_args()        # files after an option too, on every Python version
-    if a.step in ("start", "look", "candidates", "moments", "missed"):
+    if a.step in ("start", "look", "candidates", "moments", "missed", "said"):
         return first_hour(a)
     if a.step in ("local", "sweep", "clip"):
         a.files = ([a.url] if a.url else []) + a.files

@@ -54,11 +54,16 @@ def _w(p, x):
 
 
 def way(api, proxies):
-    """Algrow brings nothing although there is a key: says why, and what is used instead"""
-    import algrow_api
-    if api and api.dead and algrow_api.key():
-        other = proxies or os.environ.get("BROLL_PROXIES") or os.environ.get("BROLL_PROXIES_FILE")
-        print(f"Algrow gives nothing right now: {api.why}. Going on over " + ("the user's proxies" if other else "the user's own connection, slowly"), flush=True)
+    """Algrow brings nothing: says why, and ends with the question for the user when nobody has allowed another way yet"""
+    if not api or not api.dead:
+        return
+    import computer
+    import profile_file as pf
+    other = proxies or os.environ.get("BROLL_PROXIES") or os.environ.get("BROLL_PROXIES_FILE") or pf.proxies()
+    if not other and not pf.home_ok():
+        sys.exit(pf.ask_home(api.why, computer.script("onboard.py")) if pf.algrow() or not os.environ.get("BROLL_NO_DIRECT") else pf.refused())
+    if pf.algrow():
+        print(f"Algrow gives nothing right now: {api.why}. Going on over " + ("the user's proxies" if other else "the user's own connection, slowly, as they allowed"), flush=True)
 
 
 # ---------------------------------------------------------------- which videos
@@ -352,6 +357,12 @@ def work(a):
         run.say(f"Run the same command again for them. Only when the user says that {len(vids) - len(lack)} are enough: `channel start --out {run.rel(out)} --enough`, then WRITE THE LIST NOW: {where}")
     else:
         run.say(f"ALL SMALL COPIES READ. WRITE THE LIST NOW: {where}")
+    try:
+        import said_seen
+        said_seen.behind(out)
+        run.say(f"the words over the pictures follow in {run.rel(out / 'said')} (V1_1.jpg, V1.txt): read them before DNA.md")
+    except Exception as e:                                       # noqa: BLE001 (never in the way of the pictures)
+        run.say(f"words not read: {str(e)[:100]}")
     try:
         run.say("sound: " + sound(run))
     except Exception as e:                                       # noqa: BLE001 (never in the way of the pictures)

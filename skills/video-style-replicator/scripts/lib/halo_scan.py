@@ -134,10 +134,13 @@ def events_from_timeline(path):
 
 
 # ----------------------------------------------------------------------------------------------- judging
-def chroma(f):
+def luma(f):
     f = f.astype(np.float32)
-    y = 0.299 * f[..., 0] + 0.587 * f[..., 1] + 0.114 * f[..., 2]
-    return f - y[..., None]
+    return 0.299 * f[..., 0] + 0.587 * f[..., 1] + 0.114 * f[..., 2]
+
+
+def chroma(f):
+    return f.astype(np.float32) - luma(f)[..., None]
 
 
 def key_mask(f):
@@ -206,7 +209,9 @@ def judge_window(fr, box=None):
         if ring.sum() < 50:
             continue
         cf = chroma(f)
-        dc = cf - cb
+        # a soft black shadow takes light away and, on a coloured ground, colour in the same measure: that is no tint
+        lf, lb = luma(f), luma(b)
+        dc = cf - cb * np.clip((lf + 2) / (lb + 2), 0, 1)[..., None]
         ctrl = BORDER & ~(cv2.dilate(o8, k1, iterations=12) > 0)
         cast_ctrl = dc[ctrl].mean(axis=0) if ctrl.sum() > 200 else np.zeros(3)
         cast = dc[ring].mean(axis=0) - cast_ctrl

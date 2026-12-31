@@ -2,7 +2,7 @@
 
 A kit holds what its channel does. Sooner or later its owner wants something the channel never did: "a table like this, but in my style", "I saw this on another
 channel", "coins that pile up next to the number". This page is that road. More effects of the *same* channel go another way:
-[step 1, More effects later](../steps/1-pack.md#more-effects-later).
+[the pack, More effects later](../steps/1-pack.md#more-effects-later).
 
 Do not make a form out of it. The person says what they want in any words, sends a link or a picture, changes their mind; you do the rest. They see three things: what
 there is to choose from, two drafts, the moving clip. Nothing joins the kit before they said yes to the clip.

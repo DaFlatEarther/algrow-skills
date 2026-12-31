@@ -53,7 +53,7 @@ Times (before everything else): `words_at(words.json, "the phrase", a)` or `pace
 Moves, in `function draw(t){...}`, `get('part')` = the element with that data-part:
 | Move | What it does |
 |---|---|
-| `drift(get('far'),t,k)` | grows for ever, k a second |
+| `drift(get('far'),t,k)` | grows for the whole shot, k a second, 12 % in all at most |
 | `aim(get('cam'),t,K)` with `const K={keys((0, x, y, dict(s=1)), (2, x, y, dict(s=1.3)))}` | the camera: the point x, y of the layer to the middle of the frame, on one curve, never still |
 | `curve(T,Y,t)` | **what you measured, played back**: seconds T, values Y, smooth, no overshoot (the same in Python) |
 | `enter(get('card'),t,on,'rise')` | rise, scale, fade |

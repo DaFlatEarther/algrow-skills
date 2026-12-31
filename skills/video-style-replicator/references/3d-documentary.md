@@ -3,7 +3,7 @@
 **Only for a channel that is itself made in 3D** (`3d` above zero in the `Materials` of its `DNA.md`, rule R21). For every other channel, close this page.
 
 Use this when the channel tells real events with small 3D scenes: clay-like streets and rooms at night, simple figures, buildings
-opened like a doll's house, labels, and real photos in between (LEMMiNO, Fern and similar). For vehicles, ships and aircraft read
+opened like a doll's house, labels, and real photos in between. For vehicles, ships and aircraft read
 [3d](3d.md). Everything is built in code, so the same engine serves any topic. Nothing needs an account.
 
 The files are in `assets/threejs/`:

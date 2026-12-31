@@ -1,7 +1,7 @@
 # Comparing a build with the reference
 
-Open this when you score a device (step 1), when a bar is OFF and you do not know why, when `run.py check fidelity`
-reports something, or when you compare a whole draft with the channel. `S="<skill_dir>/scripts"`.
+Open this when you score a device of a kit, when a bar is OFF and you do not know why, when `run.py check fidelity`
+reports something, or when a whole draft does not feel like the channel. `S="<skill_dir>/scripts"`.
 
 ## One device: `compare.py diff`
 
@@ -46,7 +46,7 @@ Passing every bar is not proof of a good device. A wireframe can score well. Wat
 
 For a pack it samples each interval of `style/reel_marks.json`; for a film on routes A and B, each beat of
 `build/reference-beats.json`. It compares them with `reap/style/zoom/<ID>/frame_*.jpg` and writes pairs (reference
-above, yours below) and `comparison.json` in `review/fidelity/`. On the shot book route the pairs come from
+above, yours below) and `comparison.json` in `review/fidelity/`. For a film of the shot book the pairs come from
 `stills_check.py check project --video FILM --out review/fidelity`.
 
 - Missing evidence is extracted from the reference with `analyze.py frames`, in one continuous sequence with the
@@ -87,3 +87,11 @@ python "$S"/compare.py stats FILE_OR_STILLS                                     
 
 Use it to find what to correct, once. It does not have to be all PASS: a difference that comes from the new subject
 (darker footage, longer sentences) is not a fault.
+
+**The fingerprint** of the whole film is part of `run.py review`. A value out of range names a cause: too many places = scenes too short, too much colour = raw footage without the channel's grade. A short extract can be out of range because it holds one place only.
+
+**The camera**, on the first test clip already, for every kind of channel: `python "$S"/lib/camera_pace.py REFERENCE.mp4 --ours CLIP.mp4 --out review/camera`. Five numbers of both, and for each one that is off a sentence that says what to change. A camera three times too slow is an hour's work there and a new film at
+the end.
+
+**The blind test**: `python "$S"/fingerprint.py blind FILM --ref REFERENCE.mp4 --out review/blind` makes strips without names. A fresh agent gets the strips and nothing else (not the key, not your notes, nothing of what you suspect), sorts them into "the channel" and "somebody else" and says what gave it away. Take passages of
+the channel on a subject near to the film's, or the subject alone gives ours away. Write the answer into `review/BLIND.md`, open the key, end with `Verdict: ...`. What gave ours away goes into the fix pass.

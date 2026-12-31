@@ -33,7 +33,7 @@ No cookies: no browser or account cookies are ever read or passed, and this modu
 inside that one extraction yt-dlp itself holds, in memory, the anonymous cookies the watch page sets (as it always does).
 
 Proxies (optional): BROLL_PROXIES="http://user:pass@host:port,socks5://host:port" or a file with one per line
-(BROLL_PROXIES_FILE or --proxies). BROLL_NO_DIRECT=1 keeps the home connection out of the lanes; with no proxy given, every
+(BROLL_PROXIES_FILE or --proxies), else the file the user named at the first use (onboard.py). BROLL_NO_DIRECT=1 keeps the home connection out of the lanes; with no proxy given, every
 command that would contact YouTube then refuses and says so.
 
 Is a file whole?  python source.py yt --check FILE [FILE ...]        a download can end early behind a correct header
@@ -68,6 +68,8 @@ from pathlib import Path
 
 import numpy as np
 import requests
+
+import profile_file
 
 CC_FILTER = "EgIwAQ%253D%253D"          # YouTube search filter: Creative Commons (as it appears in a results URL)
 CC_PARAMS = "EgIwAQ=="                  # the same filter for the search API
@@ -275,18 +277,14 @@ class _NoCookies(http.cookiejar.CookieJar):
 
 # ---------------------------------------------------------------- lanes
 def no_direct():
-    """BROLL_NO_DIRECT is set: YouTube must not see the home connection"""
-    return os.environ.get("BROLL_NO_DIRECT", "").strip().lower() not in ("", "0", "no", "false")
-
-
-REFUSED = ("YouTube was NOT contacted: BROLL_NO_DIRECT keeps the home connection off YouTube, and no proxy is given. Give a proxy "
-           "(BROLL_PROXIES, BROLL_PROXIES_FILE or --proxies FILE), unset BROLL_NO_DIRECT, or use files on disk")
+    """YouTube must not see the home connection: BROLL_NO_DIRECT is set, or the user has not said yes to it (onboard.py)"""
+    return not profile_file.home_ok()
 
 
 class Lane:
     def __init__(self, proxy):
         if not proxy and no_direct():
-            raise SystemExit(REFUSED)
+            raise SystemExit(profile_file.refused())
         self.proxy = proxy or None
         self.rest_until = 0.0
         self.lock = threading.Lock()
@@ -402,7 +400,7 @@ def proxy_url(line):
 
 def load_lanes(path=None):
     items = [p.strip() for p in (os.environ.get("BROLL_PROXIES") or "").split(",") if p.strip()]
-    f = path or os.environ.get("BROLL_PROXIES_FILE")
+    f = path or os.environ.get("BROLL_PROXIES_FILE") or (None if items else profile_file.proxies())       # last: the file the user named at the first use
     if f and Path(f).exists():
         items += [ln.strip() for ln in Path(f).read_text(encoding="utf-8-sig").splitlines() if ln.strip() and not ln.startswith("#")]
     lanes = [] if no_direct() and items else [Lane(None)]          # refuses when neither is allowed

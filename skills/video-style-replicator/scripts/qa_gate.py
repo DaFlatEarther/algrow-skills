@@ -967,9 +967,18 @@ def fx_times(shots, meta):
     for s in shots:
         out += [float(x) for x in s.get("fx") or []]
         mv = s.get("move") if isinstance(s.get("move"), dict) else {}
-        for e in (mv.get("events") or []) + (s.get("events") or []):
-            if isinstance(e, dict) and isinstance(e.get("t"), (int, float)):
-                out.append(s["start"] + float(e["t"]))
+        for e in moments(mv.get("events")) + moments(s.get("events")):
+            out.append(s["start"] + e)
+    return out
+
+
+def moments(ev):
+    """the seconds of "events" in every form a scene may write them: [{"t": 1.2}], {"rise": 1.2}, {"rise": {"t": 1.2}}, [1.2], [["rise", 1.2]]"""
+    out = []
+    for e in ev.values() if isinstance(ev, dict) else ev if isinstance(ev, (list, tuple)) else [ev]:
+        e = e.get("t") if isinstance(e, dict) else next((x for x in e if isinstance(x, (int, float))), None) if isinstance(e, (list, tuple)) else e
+        if isinstance(e, (int, float)) and not isinstance(e, bool):
+            out.append(float(e))
     return out
 
 
@@ -1006,7 +1015,7 @@ def cut_plan_checks(data, fps, shots, meta, designed):
     tol = 1.5 / fps
     planned = sorted({s["start"] for s in shots[1:]} | {float(x) for x in meta.get("cuts", [])})
     fx = fx_times(shots, meta)
-    montage = [(s["start"], s["end"]) for s in shots if s.get("montage")]
+    montage = [(s["start"], s["end"]) for s in shots if s.get("montage") or len(str(s.get("one_shot") or "").split()) >= 3]      # one_shot: somebody looked, it is one take that jumps (a machine, a flash)
     # only clear changes count: the frames around a change are calm (an explosion, a flash or fast action that changes
     # every frame is not a cut). A stray pair (c1, c2 <= 2 frames apart) is calm before c1 and after c2.
     # (tuned by eye on a test film: a source's own colour flash under a moving camera measured 0.41-0.45, real cuts
@@ -1316,6 +1325,8 @@ def music_check(video, voice=None, music=None, chapters=None, block=10.0, sfx=No
         n = min(len(tv), len(tm))
         tv, Mv, Sv, Sm = tv[:n], Mv[:n], Sv[:n], Sm[:n]
         act = (Mv >= Iv - 8) & (Sv >= Iv - 8)
+        if float(Sm.max()) > -69:                                # where the music is stopped on purpose there is no level to compare
+            act &= Sm > -60
         gap = Sm - Sv
         per = int(round(block / 0.1))
         bin_ = np.floor(tv / block).astype(int)
@@ -1576,6 +1587,52 @@ def short_shots(shots, meta):
     return dict(check="short_shot", gate="R3", source="timeline", count=len(hits), blocker=True, hits=hits)
 
 
+def on_screen(s, project):
+    """how long the clip of this row is really shown: its <video> in the page of the scene; a scene can go on with a photo after it"""
+    p = Path(project or ".") / "compositions" / f"{s.get('shot') or s.get('id')}.html"        # h02a and h02b are two clips of the page h02
+    try:
+        t = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return s["dur"]
+    d = [float(m[1]) for v in re.findall(r"<video\b[^>]*>", t) if Path(str(s["src"])).name in v and (m := re.search(r'data-duration="([\d.]+)"', v))]
+    return min(s["dur"], max(d)) if d else s["dur"]
+
+
+def in_words(check, h):
+    """a hit as a sentence: what is wrong and what helps. A stop without words is a stop nobody can repair"""
+    if not isinstance(h, dict):
+        h = {}
+    q = f'"{h["text"]}" ' if h.get("text") else ""
+    if check in ("read_time", "title_readability") and h.get("need"):
+        n = f"{h['words']} words, " if h.get("words") else ""
+        return f"{q or 'the text '}stands {h['visible']:.1f} s ({n}{h['need']:.1f} s are needed to read it): fewer words, earlier, or longer"
+    if check == "source_window" and h.get("window") is not None:
+        return f"the clip has {h['window']:.1f} s for {h['on_screen']:.1f} s on the screen: a longer window, or another clip after it"
+    if check == "device_often" and h.get("previous") is not None and h.get("t") is not None:
+        return f"the same kind of scene as {float(h['t']) - float(h['previous']):.0f} s before" + (f" ({h['look']})" if h.get("look") else "")
+    if check.startswith("creep_jitter"):
+        return (f"a slow move trembles: a step of {h.get('median_step', '?')} {h.get('unit', '')} jumps to the pixel grid on live text and drawn shapes. Move a picture of it (a captured page, "
+                "an image), or make the move faster, or let it stand")
+    fixed = dict(black_frame="one black picture between two bright ones", stray_frame="a picture of another moment stands for one or two frames", flash="the picture flashes",
+                 flat_slab="a flat patch of one colour lies over the picture: mostly a CSS filter, blur or blend on this graphics card (references/finish-review.md#gpu-render-trap)",
+                 grade_pop="the light or the colour of the whole picture jumps inside a shot", edge_band="a strip along one edge does not belong to the picture",
+                 micro_shot="two cuts within 0.15 s of each other", halo=f"a glow or a border in a foreign colour round what comes in here (cast {h.get('cast', '?')})")
+    return " ".join(x for x in (q.strip(), str(h.get("detail") or h.get("why") or h.get("what") or h.get("kind") or fixed.get(check, ""))) if x) or json.dumps({k: v for k, v in h.items() if k not in ("t", "shot")}, ensure_ascii=False)
+
+
+def only_timeline(path):
+    """qa_gate.py timeline PROJECT/timeline.json: what can be known before anything is filmed (reading time, clips that are too short, repeats). `run.py look` runs it"""
+    shots, meta = load_timeline(path)
+    n = 0
+    for r in timeline_checks(shots, meta):
+        for h in r["hits"]:
+            stop = bool(r.get("blocker"))
+            n += stop
+            print(f"  {'STOP' if stop else 'look'} {r['check']} {h.get('shot') or '-'} {h.get('t') if h.get('t') is not None else '-'} {in_words(r['check'], h)}")
+    print(f"{n} to repair")
+    return 1 if n else 0
+
+
 def timeline_checks(shots, meta):
     rows = [short_shots(shots, meta)] if shots else []
     has = lambda k: any(k in s for s in shots)
@@ -1584,14 +1641,17 @@ def timeline_checks(shots, meta):
     if has("texts"):
         hits = []
         for s in whole:
+            before = None
             for tx in s.get("texts") or []:
                 st = float(tx.get("start", s["start"]))
+                form = re.sub(r"[\d.,]+", "#", str(tx.get("text", ""))).rstrip("s")
+                counter, before = form == before, form          # a counter that goes on: only its number is new, the words were read
                 vis = min(float(tx.get("end", s["end"])), s["end"]) - st
-                need = read_need(tx.get("text", ""), tx.get("kind", "label"))
+                need = .6 if counter else read_need(tx.get("text", ""), tx.get("kind", "label"))
                 said = said_until(tx.get("text"), meta.get("word_clock") or [], st, st + vis)
                 if said is not None:                            # the voice reads it: it is read when its last word is finished
                     need = min(need, max(.3, said - st))
-                if vis + 2 * frame + 1e-3 < need:
+                if vis + 2 * frame + 1e-3 < .85 * need:                # nobody sees a tenth of a second
                     hits.append({"t": round(st, 2), "shot": s.get("id"), "text": str(tx.get("text", ""))[:40],
                                  "visible": round(vis, 2), "need": round(need, 2)})
         rows.append(dict(check="read_time", gate="8", source="timeline", count=len(hits), blocker=True, hits=hits))
@@ -1613,8 +1673,9 @@ def timeline_checks(shots, meta):
                 ln = float(s["src_dur"])
             else:
                 ln = None
-            if s.get("loop") or (ln is not None and ln + frame + 1e-3 < s["dur"]):       # less than one picture short: rounding
-                hits.append({"t": round(s["start"], 2), "shot": s.get("id"), "window": ln, "on_screen": round(s["dur"], 2),
+            shown = on_screen(s, meta.get("project"))
+            if s.get("loop") or (ln is not None and ln + frame + 1e-3 < shown):       # less than one picture short: rounding
+                hits.append({"t": round(s["start"], 2), "shot": s.get("id"), "window": ln, "on_screen": round(shown, 2),
                              "loop": bool(s.get("loop"))})
         rows.append(dict(check="source_window", gate="3", source="timeline", count=len(hits), blocker=True, hits=hits))
         by = {}
@@ -1892,6 +1953,8 @@ def pick_hwdec(choice):
 
 # ------------------------------------------------------------------------------------------------------- main
 def main():
+    if sys.argv[1:2] == ["timeline"] and len(sys.argv) == 3:
+        sys.exit(only_timeline(sys.argv[2]))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--project", required=True, help="the HyperFrames project folder (source check of render_scan)")

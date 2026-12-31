@@ -9,7 +9,8 @@ chunks are stitched at the SAME offsets the mixer uses (no drift between the cut
     python build_timeline.py PLAN.json --chunks CHUNKS.json --out build/timeline.json [--fps 30]
                              [--lead 0.06] [--linger 1.0] [--cut-after 0.5] [--card-after 0.25]
                              [--tail auto] [--fade 3.5] [--black 1.0] [--min-shot 0.4]
-    python build_timeline.py --say WORDS.json        the transcript as sentences with their seconds. Print it before the plan: anchors take ITS spelling, also of names it heard wrong
+    python build_timeline.py --say WORDS.json        the transcript as sentences with their seconds. Print it before the plan: anchors take ITS spelling; a word it heard wrong
+                                                     is put right from the script of the film (RUN.json), and what the voice left out is named
 
 Words (any of): analyze.py's transcript.json ({"segments": [{"words": [{"w", "s", "e"}]}]}), a words file
 ({"words": [{"w", "start", "end"}]}) or a plain list of those.
@@ -39,7 +40,10 @@ Timing rules:
     on an idea that is over (qa_gate: linger);
   - the last shot runs `tail` s past the last word: by default fade + black + 1.6 s: the picture holds, then fades to
     true black and hold about 1 s of black (finish_film.py / mix_audio.py use the same --fade / --black);
-  - shots shorter than `min_shot` are reported (a text-free shot under 0.4 s reads as a stray frame).
+  - shots shorter than `min_shot` are reported (a text-free shot under 0.4 s reads as a stray frame);
+  - a shot with something to read or a joke to get (text, label, note, arrow, price) needs 1.5 s, or the time the channel gives such pictures (min_s of the
+    kit's device, `- pictures with words: 1.2 s` in DNA.md). Shorter: a STOP line that says on which words to begin it (lib/real_pictures.py). The timeline is
+    written all the same, `shotbook.py plan` refuses it. `"montage": true` or `"designed": "why, in three words"` in the plan: short on purpose.
 
 Writes OUT (timeline.json: total, fps, chapters, words file, voice layout, shots with start / end / dur / line /
 line_end), words.json (film-time words) and, with --chunks, voice_layout.json, next to OUT. Exit 1 when an anchor is
@@ -164,14 +168,12 @@ def find_anchor(words, anchor, pos, ch=None):
     toks = [norm(x) for x in str(anchor).split() if norm(x)]
     if not toks:
         return None
+    said = [i for i in range(pos, len(words)) if norm(words[i]["w"]) and (ch is None or words[i].get("ch") == ch)]      # "20 % off": the sign alone is no word
     for n in (len(toks), min(3, len(toks))):              # the whole anchor, then its first 3 words
         tk = toks[:n]
-        for i in range(pos, len(words)):
-            if ch is not None and words[i].get("ch") != ch:
-                continue
-            if all(i + j < len(words) and norm(words[i + j]["w"]) == tk[j] and (ch is None or words[i + j].get("ch") == ch)
-                   for j in range(n)):
-                return i
+        for k in range(len(said) - n + 1):
+            if all(tk[j] in (norm(words[said[k + j]]["w"]), norm(words[said[k + j]].get("heard", ""))) for j in range(n)):
+                return said[k]
     return None
 
 
@@ -190,7 +192,7 @@ def build(plan, words, fps=30.0, lead=0.06, linger=1.0, cut_after=0.5, card_afte
           black=1.0, min_shot=0.4):
     shots_in = plan["shots"] if isinstance(plan, dict) else plan
     if tail is None:
-        tail = fade + black + 1.6           # 1.5 s of held picture after the last word (SKILL.md R14), then the fade
+        tail = fade + black + 1.6           # 1.5 s of held picture after the last word (RULES.md R14), then the fade
     total = round((words[-1]["end"] if words else 0.0) + tail, 3)
     fr = lambda x: round(round(x * fps) / fps, 4)
     shots, missing, pos = [], [], 0
@@ -266,11 +268,57 @@ def build(plan, words, fps=30.0, lead=0.06, linger=1.0, cut_after=0.5, card_afte
     return shots, fr(total), moved, short
 
 
+def too_short(shots, words, plan):
+    """what is gone before it is read, by the kit of this film when there is one"""
+    import origin_check
+    import real_pictures
+    pack = origin_check.find_pack(Path(plan).resolve().parent.parent)
+    st, dev, dna = pack.parent if pack else None, {}, ""
+    if st and (st / "style.json").exists():
+        dev = {d["id"]: d for d in json.loads((st / "style.json").read_text(encoding="utf-8")).get("devices") or []}
+    if st and (st / "DNA.md").exists():
+        dna = (st / "DNA.md").read_text(encoding="utf-8", errors="replace")
+    return real_pictures.too_short(shots, dev, dna, [dict(word=w["w"], start=w["start"]) for w in words])
+
+
+def script_of(near):
+    """the script of the film that `near` belongs to (RUN.json: content), or None"""
+    for d in Path(near).resolve().parents:
+        if (d / "RUN.json").is_file():
+            try:
+                c = json.loads((d / "RUN.json").read_text(encoding="utf-8")).get("content")
+            except ValueError:
+                return None
+            f = d / str(c or "")
+            return f if c and f.is_file() and f.suffix.lower() in (".txt", ".md") else None
+    return None
+
+
+def as_written(words, script):
+    """the words of the transcript with the script's spelling where it heard them wrong ("Nook" for "Milk"): a scene that hangs on such a word would come too late. What it heard stays in "heard".
+    Numbers keep the transcript's form -> what to tell"""
+    import difflib
+    text = re.sub(r"(?m)^\s*#.*$|<!--.*?-->|\[[^\]]*\]|\*+", " ", Path(script).read_text(encoding="utf-8-sig"))
+    S = [w for w in text.split() if norm(w)]
+    num = re.compile(r"[\d$€£%]"); tell = []
+    for op, a0, a1, b0, b1 in difflib.SequenceMatcher(None, [norm(w["w"]) for w in words], [norm(w) for w in S], autojunk=False).get_opcodes():
+        if op == "replace" and a1 - a0 == b1 - b0 <= 3 and not any(num.search(w["w"]) for w in words[a0:a1]):
+            for w, s in zip(words[a0:a1], S[b0:b1]):
+                tell.append(f"heard {w['w']!r} at {w['start']:.1f} s, the script says {s!r}: taken from the script")
+                w["heard"], w["w"] = w["w"], s
+        elif op == "insert" and b1 - b0 >= 4:
+            tell.append(f"NOT SAID, after {words[a0 - 1]['end'] if a0 else 0:.1f} s: {' '.join(S[b0:b1])[:90]!r}. Listen there: the voice left it out, or the transcript did")
+    return tell
+
+
 def main():
     if sys.argv[1:2] == ["--say"]:
         if len(sys.argv) < 3:
             raise SystemExit("--say WORDS.json")
-        return print("\n".join(f"{a:7.2f}  {t}" for a, _, t in sentences(load_words(sys.argv[2]))))
+        W = load_words(sys.argv[2]); s = script_of(sys.argv[2])
+        for x in as_written(W, s) if s else []:
+            print("  look " + x)
+        return print("\n".join(f"{a:7.2f}  {t}" for a, _, t in sentences(W)))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("plan")
     src = ap.add_mutually_exclusive_group(required=True)
@@ -295,6 +343,9 @@ def main():
         words, layout, chapters = load_chunks(a.chunks)
     else:
         words = load_words(a.words)
+    s = script_of(a.plan)
+    for x in as_written(words, s) if s else []:
+        print("  look " + x)
     if not words:
         raise SystemExit("no words: the timeline is built on the voice-over's word timings")
     shots, total, moved, short = build(plan, words, a.fps, a.lead, a.linger, a.cut_after, a.card_after, a.tail, a.fade,
@@ -323,6 +374,11 @@ def main():
         print(f"cut on the phrase: {len(moved)} cut(s) moved into the pause: " + ", ".join(f"{i} ({d:+.2f} s)" for i, d in moved))
     if short:
         print(f"WARNING {len(short)} shot(s) under the minimum (a stray-frame risk unless they carry text): {short}")
+    stop, look = too_short(shots, words, a.plan)
+    for x in stop:
+        print("  STOP " + x)
+    for x in look:
+        print("  look " + x)
     for x in look_lines(shots, words, f"{plan.get('topic', '')} {plan.get('title', '')}" if isinstance(plan, dict) else ""):
         print("  look " + x)
     print(f"-> {out}, {wf}" + (f", {out.with_name('voice_layout.json')}" if layout else ""))

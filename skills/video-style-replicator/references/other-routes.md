@@ -1,8 +1,10 @@
 # Other routes: ffmpeg (A), automatic builder (B), and HyperFrames traps
 
 Open this when the film does not use the shot book, when you need burnt-in captions, or when a HyperFrames composition
-renders wrongly. `S="<skill_dir>/scripts"`. The plan, the sourcing and the end review are the same as in the default path;
-only the build, the check before the render and the assembly change.
+renders wrongly. `S="<skill_dir>/scripts"`. The plan and the sourcing are the same as in the default path; the build, the checks and the assembly change.
+
+The shot book draws 1920x1080. **An upright film** (`hf_build.py --size 1080x1920`), **a style of only cuts and captions** (route A) and **a long film of footage with standard titles** (route B) are made here. The devices of a kit are drawn for a wide picture: tell the user that they
+have to be adapted first, and adapt the two or three the film needs most.
 
 ## Route A: ffmpeg
 
@@ -83,7 +85,7 @@ python "$S"/qa_gate.py relevance project/timeline.json --out review/relevance   
 ```
 
 The audit reads every frame in Chrome (1 to 4 minutes per minute of film); its rules are in
-[finish review](finish-review.md). Fix each blocker, and fix or accept each warning with a written reason in the
+[findings](finish-review.md#the-code-audit-route-b-qa_gatepy-audit). Fix each blocker, and fix or accept each warning with a written reason in the
 `--allow` file. `run.py` does not accept a dismissal for its tilt rows: when the reference tilts its cards, list them in
 the `--allow` file with the reference moment as the reason, and audit again.
 
@@ -96,6 +98,21 @@ python "$S"/finish_film.py project --renders out/parts --audio build/mix.wav --g
 
 It cuts the pre-rolls on the exact frame, joins the parts in one encode with one constant look, and stops on a part more
 than 2 frames short.
+
+**After the render.** `run.py look`, `film` and `review` are for the shot book; here `run.py status` lists the checks one by one, and `run.py release` hands the film over when they are answered. All of them on the same file, side by side:
+
+```bash
+python "$S"/qa_gate.py out/final.mp4 --project project --timeline project/timeline.json --out out/qa_gate --voice build/stems/voice.wav \
+  --music build/stems/music_ducked.wav --sfx build/stems/sfx.wav --vignette-free out/final_prelook.mp4      # leave the last one out when there is none
+python "$S"/motion_check.py out/final.mp4 --project project --scenes project/shots.json --words build/words.json --voice audio/voice.wav --out review/motion
+python "$S"/picture_check.py out/final.mp4
+python "$S"/fingerprint.py gate out/final.mp4 --ref $STYLE/fingerprint.json --out review/fingerprint.json
+python "$S"/run.py check fidelity --dir .                                   # pairs: the channel's moment above, ours below
+python "$S"/qa_gate.py review --video out/final.mp4 --out review/sheets     # for the fresh reviewer; the questions: lib/rulebook.py questions
+```
+
+Then the [blind test](comparing.md#a-whole-draft-against-the-channel). You keep `review/BYEYE.md`: every sheet of `out/qa_gate/cut_strips/` and every pair by name, `## Motion` with one line a scene, `## Findings` with yours and the reviewer's. A line that says `OPEN` stops the finish; after the one fix pass it says `FIXED`,
+and the pictures of the repaired moments stand under `## Fix pass`. The gate has to be newer than the film: run it once more after the repair.
 
 ## HyperFrames traps
 
@@ -114,7 +131,7 @@ They apply to any composition, shot book included. `shotbook.py` already avoids 
 - **More than about 70 clips in one composition** can break frame extraction. For route B, parts of about 18 clips (40 s)
   with closed GOPs are safe.
 - **CSS `filter`, `backdrop-filter`, `mask-image` and full-frame overlays** can render as solid shapes on some graphics
-  cards, although stills look right. Details and what to use instead: [finish review](finish-review.md#gpu-render-trap).
+  cards, although stills look right. Details and what to use instead: [findings](finish-review.md#gpu-render-trap).
 - **A `<video>` in a card is its own timed clip** (`class="clip"` with start, duration and track), not a background.
 - **Type letters word by word**: one inline-block span per word, a span per letter inside, so lines still wrap.
 - **Counters are numbers**; the unit is its own element.

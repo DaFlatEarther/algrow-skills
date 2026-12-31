@@ -15,7 +15,8 @@ Bricks (HTML):  flat(colour)  dusk(book, picture)  behind(book, picture or clip)
         drawn(part, points, t0, t1) with smooth(points), ring(box), thread(p, q)   words_at(...) = the real times of a phrase   cropped(...) = a file cut to a shape
 Moves (JS, call them in draw(t)):
     aim(el, t, K)            the camera: K = keys(...), it puts a point of the picture on a point of the frame, goes through all its keys in one curve and never stops
-    drift(el, t, k)          grows by k a second for ever (a ground slower than what stands before it)
+    drift(el, t, k)          grows by k a second as long as the shot lasts (a ground slower than what stands before it); in a long shot slower, so that nothing leaves the
+                             frame: at most 12 % in all, or "most" of `camera` in kit.json
     enter(el, t, on, how)    'rise', 'scale', 'fade', 'none' (default: kit.json "enter"); at on = 0 it is there already when the shot arrives by a two-sided change
     typing(t), pagefx(t)     the letters of typed(), the focus and the markers of page() and pen()
     softly(t), drawing(t)    the words of soft(), the lines of drawn()
@@ -41,6 +42,7 @@ for _s in (os.environ.get("VSR_SCRIPTS"), r"@SCRIPTS@", *(p / q for p in HERE.pa
 else:
     sys.exit("common.py: the skill's scripts are not where they were: set VSR_SCRIPTS to its scripts folder")
 from PIL import Image, ImageFilter, ImageFont  # noqa: E402
+from calm import calm, fine, quiet  # noqa: E402,F401
 from scenekit import cutclip, find, lit, load_words, melts  # noqa: E402,F401
 from shotbook import Book, card, chars, layer, svgblur, vid  # noqa: E402,F401
 import scene_clock  # noqa: E402
@@ -57,6 +59,12 @@ LINE = {"colour": "", "px": 3.2, "glow": 0, **KIT.get("line", {})}
 
 
 # ------------------------------------------------------------------------------------------------- files, type, time
+def made(A, out, src):
+    """is the copy `out` there, and made from the picture that lies under this name now? A photo that was changed behind its old name gets new copies"""
+    o, s = Path(A) / out, Path(A) / src
+    return o.exists() and (not s.exists() or o.stat().st_mtime >= s.stat().st_mtime)
+
+
 def asset(book, name):
     """a file of the pack, of the ready material ("photo/moon_flag.jpg"), or a path, brought into the project's assets once. -> its name there"""
     A = Path(book.pr) / "assets"
@@ -130,7 +138,7 @@ def dusk(book, src=None, grid=0, part="far", colour=None, depth=None):
         return f'<div data-part="{part}" style="position:absolute;inset:0">{flat(colour)}{lines}</div>'
     A, n = Path(book.pr) / "assets", asset(book, src)
     out = f"{Path(n).stem}_dusk{'%02x%02x%02x' % col}_{round(10 * depth)}.jpg"
-    if not (A / out).exists():
+    if not made(A, out, n):
         g = Image.open(A / cropped(book, src, 2040, 1200)).convert("L")
         d = ImageChops.subtract(g, g.filter(ImageFilter.GaussianBlur(24)), 1, 128)                       # the surface without its light
         k = depth / max(1, ImageStat.Stat(d).stddev[0])
@@ -152,7 +160,7 @@ def cropped(book, src, w, h, focus=(.5, .5), zoom=1.0, blur=0, light=1.0, grey=F
     A, n = Path(book.pr) / "assets", asset(book, src)
     tag = "_".join(str(round(v)) for v in (w * k, h * k, 100 * focus[0], 100 * focus[1], 100 * zoom)) + (f"_b{blur}" if blur else "") + (f"_l{round(100 * light)}" if light != 1 else "") + ("_g" if grey else "")
     out = f"{Path(n).stem}_{tag}.jpg"
-    if not (A / out).exists():
+    if not made(A, out, n):
         im = Image.open(A / n)
         if im.mode in ("RGBA", "LA", "P") and im.convert("RGBA").getchannel("A").getextrema()[0] < 250:
             sys.exit(f"{src}: a cut-out is not cropped, use cutout()")
@@ -164,6 +172,7 @@ def cropped(book, src, w, h, focus=(.5, .5), zoom=1.0, blur=0, light=1.0, grey=F
             print(f"LOOK {src}: only {cw:.0f} real px for a width of {w:.0f}, it will be soft")
         im = im.resize((round(w * k), round(h * k)), Image.LANCZOS, box=(x, y, x + cw, y + ch))
         im = im.convert("L").convert("RGB") if grey else im
+        im = quiet(im, k)                                                      # an engraving, a map, a barcode: lines finer than the film can show would flicker under the push
         im = im.filter(ImageFilter.GaussianBlur(blur * k)) if blur else im
         (im.point(lambda v: min(255, round(v * light))) if light != 1 else im).save(A / out, quality=93)
     return out
@@ -191,7 +200,7 @@ def behind(book, src, part="far", blur=None, light=None, start=0.0, dur=None, cl
     A, p = Path(book.pr) / "assets", Path(asset(book, src))
     out = f"{p.stem}_far{round(b)}_{round(100 * l)}{'.mp4' if p.suffix == '.mp4' else '.jpg'}"
     at = "position:absolute;left:-96px;top:-54px;width:2112px;height:1188px;object-fit:cover"
-    if not (A / out).exists():
+    if not made(A, out, p.name):
         if p.suffix == ".mp4":
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(A / p), "-an", "-vf", f"scale=640:360:force_original_aspect_ratio=increase,crop=640:360,gblur=sigma={b / 3:.2f},"
                             f"colorchannelmixer=rr={l}:gg={l}:bb={l}", "-c:v", "libx264", "-crf", "14", "-g", "15", "-pix_fmt", "yuv420p", str(A / f".{os.getpid()}_{out}")], check=True)
@@ -258,7 +267,7 @@ def capture(book, file, near=None, tall=2600):
         P["boxes"] = {k: [(a, b - y0, c, e - y0) for a, b, c, e in v] for k, v in boxes.items() if v[0][1] >= y0 and v[-1][3] <= y0 + tall}
     elif H > 8000:
         sys.exit(f"{src.name} is {H} px high: say near=\"a phrase\", no browser shows such a picture sharp")
-    if not (A / P["img"]).exists():
+    if not made(A, P["img"], src):
         Image.open(src).convert("RGB").crop((0, y0, W, y0 + P["h"])).save(A / P["img"])
     (A / P["img"]).with_suffix(".json").write_text(json.dumps(dict(file=P["img"], page=d.get("page"), size=[P["w"], P["h"]], boxes={k: [[a, b, c - a, e - b] for a, b, c, e in v] for k, v in P["boxes"].items()})),
                                                    encoding="utf-8")          # edge_check.py follows the marked words with it
@@ -279,7 +288,7 @@ def ghost(book, P, hide=(), colour="#ffffff"):
     """a page without its paper, for its real words over a dark picture: its own letters in one colour on nothing, its ruled lines and what lies in the boxes `hide` left out -> PNG name"""
     import numpy as np
     A, out = Path(book.pr) / "assets", f"{Path(P['img']).stem}_ghost_{colour.strip('#')}.png"
-    if hide or not (A / out).exists():
+    if hide or not made(A, out, P["img"]):
         L = np.asarray(Image.open(A / P["img"]).convert("L")).astype(float)
         g, rule = grounds(L)
         al = np.clip((np.where(g > 128, (g - L) / np.maximum(g, 1), .38 * (L - g) / np.maximum(255 - g, 1)) - .06) / .8, 0, 1)
@@ -303,7 +312,7 @@ def page(book, part, P, marks=(), focus=None, zoom=1.0, colour=None, letters=Non
     o = img(P["img"])
     if focus:
         soft = f"{Path(P['img']).stem}_soft{KIT['focus']['blur'] / zoom:.1f}.jpg"
-        if not (A / soft).exists():
+        if not made(A, soft, P["img"]):
             Image.open(A / P["img"]).convert("RGB").filter(ImageFilter.GaussianBlur(KIT["focus"]["blur"] / zoom)).save(A / soft, quality=92)
         o = img(soft)
     f = KIT["focus"]["edge"] / zoom
@@ -446,6 +455,23 @@ def panel(part, inner, x, y, w, h, bg="#fff", style=""):
             f'box-shadow:{edge}{k["shadow"]};{style}">{inner}</div>')
 
 
+def steady(book, src, h):
+    """a cut-out with lines finer than the film can show (a banknote, an engraving), h px high in the frame: its calm copy, 1.5 px for one of the film. Every other one: the file itself. -> the file name"""
+    A, n = Path(book.pr) / "assets", Path(asset(book, src)).name
+    out = f"{Path(n).stem}_calm{round(h)}.png"
+    if made(A, out, n):
+        return out
+    im = Image.open(A / n).convert("RGBA")
+    k = min(1, 1.5 * h / im.height)
+    im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS) if k < 1 else im
+    s = im.height / h
+    if s <= .75 or not fine(im, s):
+        return n
+    calm(im, s).save(A / f".{os.getpid()}_{out}")
+    os.replace(A / f".{os.getpid()}_{out}", A / out)
+    return out
+
+
 def cutout(book, part, src, h, x=960, foot=None):
     """a cut-out h px high, x = its middle, foot = where it ends below. One whose photo was cropped below always ends under the edge of the frame"""
     im = Image.open(Path(book.pr) / "assets" / asset(book, src)).convert("RGBA")
@@ -462,7 +488,7 @@ def cutout(book, part, src, h, x=960, foot=None):
     if flat_foot and foot < 1080 + .03 * h:
         print(f"LOOK {src}: its photo is cut straight below, and that edge is in the frame: foot={1080 + .05 * h:.0f}")
     return (f'<div data-part="{part}" style="position:absolute;left:{x - mid:.1f}px;top:{foot - box[3] * k:.1f}px;width:{w:.1f}px;height:{h:.1f}px;transform-origin:{mid:.1f}px {box[3] * k:.1f}px;'
-            f'filter:{KIT["cutout"]["shadow"]}"><img src="assets/{Path(src).name}" style="position:absolute;inset:0;width:100%;height:100%"></div>')
+            f'filter:{KIT["cutout"]["shadow"]}"><img src="assets/{steady(book, src, h)}" style="position:absolute;inset:0;width:100%;height:100%"></div>')
 
 
 # ------------------------------------------------------------------------------------------------- moves
@@ -498,7 +524,7 @@ function aim(el,t,K,o){o=o||{};const n=K.length,T=K.map(k=>k[0]),v=[];
  const rx=v[4]+W*1.1*Math.sin(t*.55+w),ry=v[5]+W*1.7*Math.sin(t*.43+1.3+w),rz=v[6]+W*.3*Math.sin(t*.37+.5+w);
  el.style.transformOrigin=v[1].toFixed(2)+'px '+v[2].toFixed(2)+'px';
  el.style.transform='translate('+(v[7]-v[1]).toFixed(2)+'px,'+(v[8]-v[2]).toFixed(2)+'px) perspective('+CK.perspective+'px) rotateX('+rx.toFixed(3)+'deg) rotateY('+ry.toFixed(3)+'deg) rotateZ('+rz.toFixed(3)+'deg) scale('+s.toFixed(5)+')'}
-function drift(el,t,k,x){el.style.transform='translate3d('+((x||0)*t).toFixed(2)+'px,0,0) scale('+Math.exp((k===undefined?CK.push:k)*t).toFixed(5)+')'}
+function drift(el,t,k,x){k=k===undefined?CK.push:k;const m=CK.most/CK.len;k=Math.max(-m,Math.min(m,k));el.style.transform='translate3d('+((x||0)*t).toFixed(2)+'px,0,0) scale('+Math.exp(k*t).toFixed(5)+')'}
 /* a shot that arrives by a two-sided change brings its first things with it: they do not come in a second time */
 function enter(el,t,on,how,d){how=how||CK.enter;if(on<=0&&typeof TWO_!=='undefined'&&TWO_.in.length){how='none';on=-9}
  const u=pct(t,on,on+(d||.36)),e=1-Math.pow(1-u,3);el.style.opacity=how==='none'?(t>=on?1:0):Math.min(1,u*2.4).toFixed(3);
@@ -511,8 +537,8 @@ function pagefx(t){root.querySelectorAll('.pf').forEach(f=>{const a=+f.dataset.a
 function softly(t,d){const S=CK.soft;root.querySelectorAll('.sw').forEach(c=>{const u=pct(t,+c.dataset.on,+c.dataset.on+(d||S.come)),e=1-Math.pow(1-u,2.4);c.style.opacity=e.toFixed(3);c.style.filter=u<1?'blur('+(S.blur*(1-e)).toFixed(2)+'px)':'none';
  c.style.translate=(S.shift[0]*(1-e)).toFixed(1)+'px '+(S.shift[1]*(1-e)).toFixed(1)+'px'})}
 /* drawn(): a line from its first point to its last, a dot at its head */
-function drawing(t){root.querySelectorAll('.dl').forEach(l=>{const a=+l.dataset.a,b=+l.dataset.b,u=b<=a?1:pct(t,a,b);l.style.visibility=u>0?'visible':'hidden';l.style.strokeDashoffset=(1-u).toFixed(5);
- const h=l.parentNode.querySelector('.dh');if(h){const p=l.getPointAtLength(l.getTotalLength()*u);h.setAttribute('cx',p.x);h.setAttribute('cy',p.y);h.style.visibility=u>0?'visible':'hidden'}})}
+function drawing(t){root.querySelectorAll('.dl').forEach(l=>{const a=+l.dataset.a,b=+l.dataset.b,u=b<=a?1:pct(t,a,b);l.style.visibility=u>0?'inherit':'hidden';l.style.strokeDashoffset=(1-u).toFixed(5);
+ const h=l.parentNode.querySelector('.dh');if(h){const p=l.getPointAtLength(l.getTotalLength()*u);h.setAttribute('cx',p.x);h.setAttribute('cy',p.y);h.style.visibility=u>0?'inherit':'hidden'}})}
 /* the value at t on one smooth curve through measured points: seconds T, values Y. No overshoot, no stop on the way */
 function curve(T,Y,t){const n=T.length;if(t<=T[0])return Y[0];if(t>=T[n-1])return Y[n-1];const h=i=>T[i+1]-T[i],d=i=>(Y[i+1]-Y[i])/h(i),m=i=>{if(i===0)return d(0);if(i===n-1)return d(n-2);const a=d(i-1),b=d(i);if(a*b<=0)return 0;
   const p=2*h(i)+h(i-1),q=h(i)+2*h(i-1);return (p+q)/(p/a+q/b)};let i=0;while(t>T[i+1])i++;const u=(t-T[i])/h(i),u2=u*u,u3=u2*u;return (2*u3-3*u2+1)*Y[i]+(u3-2*u2+u)*h(i)*m(i)+(3*u2-2*u3)*Y[i+1]+(u3-u2)*h(i)*m(i+1)}
@@ -530,9 +556,9 @@ def shot(book, sid, a, b, body, code, ref, device, look, moves, why="on the word
                 faces += f"@font-face{{font-family:{role};src:url(assets/{n});font-weight:100 900}}"
             except OSError:
                 faces += f"@font-face{{font-family:{role};src:url(assets/{n})}}"
-    ck = dict(push=CAM["push"], sway=CAM["sway"], perspective=CAM["perspective"], fade=KIT["type"]["fade"], enter=KIT["enter"], soft={k: SOFT[k] for k in ("come", "blur", "shift")})
+    ck = dict(push=CAM["push"], sway=CAM["sway"], perspective=CAM["perspective"], most=CAM.get("most", .12), len=max(1, (b - a) / 30), fade=KIT["type"]["fade"], enter=KIT["enter"], soft={k: SOFT[k] for k in ("come", "blur", "shift")})
     return book.shot(sid, a, b, ref=ref[0], at=ref[1], box=ref[2] if len(ref) > 2 else "0,0,1920,1080", device=device, look=look, moves=moves, why=why, meta=meta,
-                     body=f"<style>{faces}.ty span{{display:inline-block;white-space:pre}}</style>" + body, code=JS % json.dumps(ck) + code)
+                     body=f"<style>{faces}*{{font-optical-sizing:none}}.ty span{{display:inline-block;white-space:pre}}</style>" + body, code=JS % json.dumps(ck) + code)
 
 
 # ------------------------------------------------------------------------------------------------- five devices

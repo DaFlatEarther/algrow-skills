@@ -2,15 +2,15 @@
 
     python source_queue.py cut FILM [--record mat/w1.md] [--orders FILE] ORDER [ORDER ...]
 
-ORDER   [SCENE] NAME = FILE START-END [crop] [slow=N] [eq=...]  [+ FILE START-END ...]  [: what is seen]
+ORDER   [SCENE] NAME = FILE START-END [crop] [slow=N] [eq=...]  [+ FILE START-END ...]  [: what is seen]      SCENE: one word, the id of the plan (a09) or of a list of wishes (pull)
         "clip_lowe = 9cGjDSYDlik 171-177"                            the file's own seconds (also 2:51-2:57); 1920x1080, 30 fps, no sound
         "a09 clip_lowe = 9cGjDSYDlik 171-177 0,.02,.88 : Mitch Lowe in an interview"     left, top, width of the part to keep, as shares; 16:9
-        "clip_hall = RNduJayfL3w 30-32.1 -tr"                         away from a logo at the top right (-tl -tr -bl -br -top -bottom -left -right: 88 % stays)
+        "clip_hall = RNduJayfL3w 30-32.1 -tr"                         away from a logo at the top right (-tl -tr -bl -br -top -bottom -left -right: 88 % stays; -tr20: 80 %)
         "clip_open = RNdu 30-32.1 + RNdu 15.6-19.2"                   two moments in one clip, joined by a hard cut
         "clip_vine = hQx9ivYw 42-46 blur"                             a square or upright picture, whole, on its own blurred picture;
                                                                       blur=.225,.01,.55 only the square at left, top, width (never copy a whole download for this)
-        slow=1.5 half as slow again, with real pictures in between (slow=0.8 is quicker); eq=gamma=1.4:contrast=1.08 a dark take made lighter
-FILE    a path, a file name or its beginning, in FILM/clips/** or FILM/project/assets. Black bars go by themselves (crop=none keeps them).
+        slow=1.5 half as slow again, with real pictures in between (slow=0.8 is quicker); smooth: a steady walk or pan that stutters because the source has 24 or 25 pictures a second, or was brought to 30 with every fifth one doubled: same speed, real pictures in between; eq=gamma=1.4:contrast=1.08 a dark take made lighter
+FILE    a path, a file name or its beginning, in FILM/clips/** or FILM/project/assets. Two parts of one video: the one that holds these seconds is taken, and said. Black bars go by themselves (crop=none keeps them).
 --orders FILE   the orders from a file, one per line; - reads them from the shell
 --record FILE   the record line of every order that names its scene and says what is seen goes into this file
 
@@ -19,10 +19,10 @@ the viewer would see the same picture twice, so take other seconds. "SAME VIDEO:
 video; the last lines name other downloads of the same thing: take one of those unless the scene is about this very video. "A CUT INSIDE at ..." too.
 
 Result: FILM/project/assets/NAME.mp4 (cut on the processor: the graphics card belongs to the film camera; a key picture every half second), one line each in FILM/mat/clips_cut.md
-with source, seconds and what is seen, and ONE picture with all clips of the call: look at it, nothing else is needed.
+with source, seconds and what is seen, and ONE picture with all clips of the call (24 on each, then the next one): look at it, nothing else is needed.
 The work is done by a small server of this computer (desk.py), so a command that waits costs nothing, and one that is stopped leaves no half clip: what it
-ordered is finished. The orders of all writers share a few places, the short ones first. A NEWER order for the same clip replaces the older one, which is thrown away
-("REPLACED"). A clip is whole in its place or not there. Files without a byte that a stopped program left in project/assets are named and removed after a minute.
+ordered is finished. The orders of all writers share a few places, the short ones first. A NEWER order for the clip of the same scene, or for the same moment, replaces the older one
+("REPLACED", "INSTEAD OF"). A name that holds another moment is NOT written over: take another name, or --again when it is meant. A clip is whole in its place or not there. Files without a byte that a stopped program left in project/assets are named and removed after a minute.
 """
 import json
 import os
@@ -44,8 +44,9 @@ NEWEST, NEWER = {}, threading.Lock()    # {(film, clip): the newest order for it
 NOWIN = 0x08000000 if os.name == "nt" else 0
 VIDEO = (".mp4", ".mov", ".webm", ".mkv", ".m4v")
 KEEP = .88
-AWAY = {"tl": (1 - KEEP, 1 - KEEP), "tr": (0, 1 - KEEP), "bl": (1 - KEEP, 0), "br": (0, 0), "top": ((1 - KEEP) / 2, 1 - KEEP), "bottom": ((1 - KEEP) / 2, 0),
-        "left": (1 - KEEP, (1 - KEEP) / 2), "right": (0, (1 - KEEP) / 2)}
+PAGE = 24                               # clips on one picture of an order
+AWAY = {"tl": (1, 1), "tr": (0, 1), "bl": (1, 0), "br": (0, 0), "top": (.5, 1), "bottom": (.5, 0), "left": (1, .5), "right": (0, .5)}     # of what is cropped, the part at the left and at the top
+AWAY_RE = re.compile(rf"-?({'|'.join(AWAY)})(\d\d)?")      # -tr, or -tr20: 20 % goes instead of 12
 
 
 def ff(name):
@@ -83,6 +84,10 @@ def probe(path):
         raise ValueError(f"{Path(path).name}: no video in it ({(r.stderr or 'not readable').strip()[-120:]})") from None
 
 
+class Several(SystemExit):
+    """a short name that begins several files"""
+
+
 def find_file(film, name, base=None):
     """a path, a file name or its beginning -> the file. A name with its folder ("s2_tower/coverr_1") is only the file of that folder. A short name that
     several files bear is no answer: they are named. base: the folder a path is meant from"""
@@ -106,9 +111,33 @@ def find_file(film, name, base=None):
         got = [p for p in pool if fits(p)]
         if len({p.stem.lower() for p in got}) == 1 and len(got) > 1 and re.fullmatch(r"(coverr|mixkit|commons|openverse|nasa|archive|stock|youtube)_?\d+", got[0].stem.lower()):
             raise SystemExit(f"{name!r} is the name of {len(got)} files, say the folder too: " + ", ".join(sorted(f"{p.parent.name}/{p.stem}" for p in got)[:12]))
+        if len({p.stem.lower() for p in got}) > 1:
+            e = Several(f"{name!r} begins {len(got)} files, say which: " + ", ".join(sorted(p.name for p in got)[:12]))
+            e.files = got
+            raise e
         if got:
             return max(got, key=lambda p: p.stat().st_size)
     raise SystemExit(f"no video like {name!r} in {film.name}/clips or project/assets")
+
+
+def find_part(film, name, a, b, base=None):
+    """(file, seconds to take off) for the seconds a to b. Two downloads of one video (ID__170, ID__286): the only one that holds them, as its own seconds or as those of the video, and it is said"""
+    try:
+        return find_file(film, name, base), 0.0
+    except Several as e:
+        at = lambda p: float(m[1]) if (m := re.search(r"__(\d+(?:\.\d+)?)$", p.stem)) else 0.0  # noqa: E731
+        long = {p: probe(p)[3] for p in e.files[:12]}
+        got = [(p, off) for p, n in long.items() for off in dict.fromkeys((0.0, at(p))) if a >= off - .05 and b <= off + n + .05]
+        if len(got) != 1:
+            raise SystemExit(f"{e}. {'Several of them hold' if got else 'None of them holds'} {a:g}-{b:g}: " + ", ".join(f"{p.stem} has 0-{n:.0f}" + (f" ({at(p):g}-{at(p) + n:.0f} of the video)" if at(p) else "") for p, n in long.items())) from None
+        p, off = got[0]
+        print(f"{name}: {len(e.files)} files begin like this, {p.name} is taken: only it holds {a:g}-{b:g}" + (f" (seconds of the video, {a - off:g}-{b - off:g} of the file)" if off else ""), flush=True)
+        return p, off
+
+
+def with_dash(argv):
+    """a video's id may begin with "-": a space before it, and argparse does not read it as an option (every reader of these words strips them)"""
+    return [f" {x}" if re.match(r"-(?=[\w-]*[A-Z0-9_])[\w-]{10}(?:[:@ ]|$)", x) else x for x in argv]
 
 
 def _json(p):
@@ -248,9 +277,9 @@ def _sec(t):
 
 def parse(text):
     """one order -> {"scene", "name", "what", "parts": [{"file", "a", "b", "box", "slow", "eq", "bars"}]}"""
-    m = re.match(r"^\s*(?:([a-z]{1,3}\d{1,3}[a-z]?)\s+)?([\w.-]+?)(?:\.mp4)?\s*=\s*(.+)$", text, re.I | re.S)
+    m = re.match(r"^\s*(?:([\w-]+)\s+)?([\w.-]+?)(?:\.mp4)?\s*=\s*(.+)$", text, re.I | re.S)
     if not m:
-        raise SystemExit(f"cut: not understood: {text!r}. Write \"clip_name = FILE START-END [crop] : what is seen\"")
+        raise SystemExit(f"cut: not understood: {text!r}. Write \"SCENE clip_name = FILE START-END [crop] : what is seen\". SCENE may be left out; it is ONE word, the id of the plan (a09) or of your list of wishes (pull)")
     body, what = m[3], ""
     if w := re.search(r"\s:\s*(.+)$", body, re.S):
         body, what = body[: w.start()], " ".join(w[1].split())
@@ -259,7 +288,7 @@ def parse(text):
         q = re.match(r"^\s*(\"[^\"]+\"|.+?)\s+([\d.:]+)\s*-\s*([\d.:]+)\s*(.*)$", p, re.S)
         if not q:
             raise SystemExit(f"cut: no FILE START-END in {p.strip()!r} (order {m[2]})")
-        d = {"file": q[1].strip('"'), "a": _sec(q[2]), "b": _sec(q[3]), "box": None, "slow": 1.0, "eq": "", "bars": True, "blur": None}
+        d = {"file": q[1].strip('"'), "a": _sec(q[2]), "b": _sec(q[3]), "box": None, "slow": 1.0, "eq": "", "bars": True, "blur": None, "smooth": False}
         if d["b"] - d["a"] < .1:
             raise SystemExit(f"cut: {m[2]}: {q[2]}-{q[3]} is no stretch of time")
         for w in q[4].split():
@@ -269,18 +298,21 @@ def parse(text):
                 d["slow"] = float(w[5:])
             elif w.startswith("eq="):
                 d["eq"] = w
+            elif w == "smooth":
+                d["smooth"] = True
             elif w == "blur":
                 d["blur"] = True
             elif re.fullmatch(r"blur=[\d.]+(,[\d.]+){2}", w) and 0 < float(n[2]) <= 1:
                 d["blur"] = tuple(float(x) for x in n)
             elif w == "none":
                 d["bars"] = False
-            elif w.lstrip("-") in AWAY:
-                d["box"] = (*AWAY[w.lstrip("-")], KEEP)
+            elif (m_ := AWAY_RE.fullmatch(w)) and int(m_[2] or 12) <= 40:
+                off = int(m_[2]) / 100 if m_[2] else 1 - KEEP
+                d["box"] = (*(round(x * off, 4) for x in AWAY[m_[1]]), round(1 - off, 4))
             elif re.fullmatch(r"[\d.]+(,[\d.]+){2}", w) and 0 < float(n[2]) <= 1:
                 d["box"] = tuple(float(x) for x in n)
             else:
-                raise SystemExit(f"cut: {m[2]}: {w!r} not understood. Crop: LEFT,TOP,WIDTH as shares (0,.02,.88) or -tl -tr -bl -br -top -bottom -left -right, or none; blur; slow=1.5; eq=gamma=1.4")
+                raise SystemExit(f"cut: {m[2]}: {w!r} not understood. Crop: LEFT,TOP,WIDTH as shares (0,.02,.88) or -tl -tr -bl -br -top -bottom -left -right (a larger logo: -bl20, 20 % goes), or none; blur; slow=1.5; smooth; eq=gamma=1.4")
         parts.append(d)
     return {"scene": m[1], "name": m[2], "what": what, "parts": parts}
 
@@ -306,6 +338,14 @@ def _bars(path, a, b, w, h):
     return [cw, ch, x, y] if real_bars(w, h, x, y, cw, ch) else None
 
 
+def _torn(cv2, np, a0, a1, d, most=35):
+    """do the two real pictures, each moved half way, disagree somewhere? Somebody rushes past the lens: a picture in between is torn there, and the nearest real one is better (measured: calm takes 0 to 15, torn ones 80 to 200)"""
+    h, w = a0.shape
+    at = np.dstack(np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32)))
+    A, B = (cv2.remap(p, at + d * np.float32(k), None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) for p, k in ((a0, -.5), (a1, .5)))
+    return float(np.percentile(cv2.blur(cv2.absdiff(A, B).astype(np.float32), (15, 15)), 99)) > most
+
+
 def _slow(path, vf, a, b, slow, tmp):
     """a take made slower with real pictures in between (optical flow; ffmpeg's minterpolate needs a minute for one second): a file of 30 pictures a second.
     Brightness and colour are moved apart, as they lie in the file, on one thread: 2.4 s of a take cost 8 s of processor time, with all threads it was 26. Three pictures are made side by side"""
@@ -321,26 +361,38 @@ def _slow(path, vf, a, b, slow, tmp):
     if n < 2:
         raise ValueError("too short to make slower")
     raw = np.frombuffer(r.stdout, np.uint8, n * size).reshape(n, size)
-    F = lambda i: (raw[i, :y0].reshape(H, W), cv2.merge((raw[i, y0:y0 + c0].reshape(H // 2, W // 2), raw[i, y0 + c0:].reshape(H // 2, W // 2))))  # noqa: E731
+    # a source that was brought to its rate by doubling holds every fifth or twenty-fifth picture twice: without the copies the others lie at even distances
+    tiny = raw[:, :y0].reshape(n, H, W)[:, ::9, ::9].astype(np.int16)
+    step = np.array([9e9, *(float(np.abs(tiny[i] - tiny[i - 1]).mean()) for i in range(1, n))])
+    usual = float(np.median(step[1:]))
+    one_ = [i for i in range(n) if step[i] >= .25 * usual] if usual > .5 else list(range(n))
+    even = (n - 1) / max(1, len(one_) - 1) if n // 40 < n - len(one_) <= n // 3 else 1.0
+    if even == 1.0:
+        one_ = list(range(n))
+    n = len(one_)
+    F = lambda i: (raw[one_[i], :y0].reshape(H, W), cv2.merge((raw[one_[i], y0:y0 + c0].reshape(H // 2, W // 2), raw[one_[i], y0 + c0:].reshape(H // 2, W // 2))))  # noqa: E731
     S = lambda f: cv2.resize(f[0], (640, 360), interpolation=cv2.INTER_AREA)  # noqa: E731
     sizes, mine = ((W, H), (W // 2, H // 2)), threading.local()
     here = [np.dstack(np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))) for w, h in sizes]
     go = lambda f, m, by, at: cv2.remap(f, cv2.scaleAdd(m, by, at), None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)  # noqa: E731
     want = {}                                                         # the new pictures that lie between two real ones, by the first of the two
     for j in range(max(1, round((b - a) * slow * 30))):
-        t = min(j / 30 / slow * fps, n - 1.001)
+        t = min(j / 30 / slow * fps / even, n - 1.001)
         want.setdefault(int(t), []).append(t - int(t))
 
     def between(i):
         if not hasattr(mine, "dis"):
             mine.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)      # a third of the time of MEDIUM; to the real picture in between 0.85 of 255 apart, not 0.79 (a plain mix: 1.59)
-        f0, f1, flow, out = F(i), F(i + 1), None, []
+        f0, f1, flow, torn, out = F(i), F(i + 1), None, False, []
         for q in want[i]:
-            if q < .06 or q > .94:
+            if flow is None and not (q < .06 or q > .94):
+                a0, a1 = S(f0), S(f1)
+                d = mine.dis.calc(a0, a1, None)
+                torn = _torn(cv2, np, a0, a1, d)
+            if q < .06 or q > .94 or torn:
                 y, c = f0 if q < .5 else f1
             else:
                 if flow is None:
-                    d = mine.dis.calc(S(f0), S(f1), None)
                     flow = [cv2.resize(d, s, interpolation=cv2.INTER_LINEAR) * np.float32(s[0] / 640) for s in sizes]
                 y, c = (cv2.addWeighted(go(one, m, -q, at), 1 - q, go(two, m, 1 - q, at), q, 0) for one, two, m, at in zip(f0, f1, flow, here))
             out.append(y.tobytes() + c[..., 0].tobytes() + c[..., 1].tobytes())
@@ -402,6 +454,8 @@ def cut(film, o, out, told=lambda p: None, ready=lambda tmp, x, small: None, old
     for k, p in enumerate(o["parts"]):
         f = p["path"]
         c = told(f)
+        if c and c.get("stands") and not p["box"]:
+            warn.append(f"LOGO OR CAPTION {' '.join(c['stands'])} in {f.name}: is it in this moment?")
         w, h, dur = (c["w"], c["h"], c["len"]) if c and c.get("len") else [probe(f)[i] for i in (0, 1, 3)]
         if p["a"] >= dur - .1:
             raise ValueError(f"{f.name} is {dur:.1f} s long, {p['a']:g} is behind its end")
@@ -427,7 +481,7 @@ def cut(film, o, out, told=lambda p: None, ready=lambda tmp, x, small: None, old
         n = p["b"] - p["a"]
         vf = _blur(w, h, *whole, p["blur"]) if p["blur"] else f"crop={int(cw) // 2 * 2}:{int(ch) // 2 * 2}:{int(x)}:{int(y)}"
         vf = re.sub(r"\[(a|b|back|front)\]", rf"[\g<1>{k}]", vf)
-        if p["slow"] > 1.02:
+        if p["slow"] > 1.02 or p.get("smooth"):
             part = out.with_name(f".{out.stem}.{os.getpid()}.part{k}.mp4")
             parts.append(part)
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -535,6 +589,24 @@ def same_seconds(film, todo, also=None):
     return new, out
 
 
+def taken(film, todo, new):
+    """a name is not written over in silence. o["taken"]: it holds another moment, cut or being cut for another scene or for nobody in particular: not cut without --again.
+    o["was"]: the clip of the same scene, or the same moment: cut again, and it is said what was there"""
+    a, busy = Path(film) / "project" / "assets", {}
+    had = {x["file"]: [(s["page"] or s["from"], s["a"], s["b"], x["file"], scene_of(x)) for s in x["src"]] for x in cuts(film) if (a / x["file"]).exists()}
+    with CLAIM:
+        for c in (c for L in CLAIMS.get(str(film), {}).values() for c in L):
+            busy.setdefault(c[3], []).append(c)
+    had.update(busy)
+    for o in todo:
+        me, old = [c for c in new if c[3] == f"{o['name']}.mp4"], had.get(f"{o['name']}.mp4")
+        if not old or [c[:3] for c in me] == [c[:3] for c in old]:
+            continue
+        said = " + ".join(f"{h[0].rsplit('=', 1)[-1]} {h[1]:g}-{h[2]:g}" for h in old) + (f" (scene {old[0][4]})" if old[0][4] != o["name"] else "")
+        mine = me[0][4] == old[0][4] != o["name"] or any(c[0] == h[0] and min(c[2], h[2]) - max(c[1], h[1]) > .2 for c in me for h in old)
+        o["was" if mine else "taken"] = said
+
+
 def prepare(film, orders, rec=None, jobs=4, force=False, base=None):
     """everything is understood, and what is wrong with it is said, before anything is cut"""
     film = Path(film if base is None else Path(base) / film).resolve()
@@ -547,9 +619,12 @@ def prepare(film, orders, rec=None, jobs=4, force=False, base=None):
         print(f"EMPTY FILE REMOVED: project/assets/{n}. Its maker was stopped: make it again")
     for o in todo:
         for p in o["parts"]:
-            p["path"] = find_file(film, p["file"], base)
+            p["path"], off = find_part(film, p["file"], p["a"], p["b"], base)
+            p["a"], p["b"] = p["a"] - off, p["b"] - off
     also = {}
     new, twice = same_seconds(film, todo, also)
+    taken(film, todo, new)
+    lost = set() if force else {f"{o['name']}.mp4" for o in todo if "taken" in o}
     for c, h in twice:
         print(f"SAME SECONDS: {c[3]} ({c[4]}) shows {c[0].rsplit('=', 1)[-1]} {c[1]:g}-{c[2]:g}, {h[3]} (scene {h[4]}) shows {h[1]:g}-{h[2]:g} of it. The viewer sees the same picture twice: take other seconds or another video", flush=True)
     for (clip, scene, video), others_ in also.items():
@@ -557,9 +632,9 @@ def prepare(film, orders, rec=None, jobs=4, force=False, base=None):
               "Fine with another moment and another framing, else take another download", flush=True)
     k = object()
     with CLAIM:
-        CLAIMS.setdefault(str(film), {})[k] = new
+        CLAIMS.setdefault(str(film), {})[k] = [c for c in new if c[3] not in lost]
     with NEWER:                                                      # from now on an older order for one of these clips is of no use
-        NEWEST.update({(str(film), o["name"].lower()): k for o in todo})
+        NEWEST.update({(str(film), o["name"].lower()): k for o in todo if f"{o['name']}.mp4" not in lost})
     return {"film": film, "todo": todo, "rec": rec, "jobs": jobs, "force": force, "claim": k, "t0": time.time(), "twice": {c[3]: f"{h[3]} (scene {h[4]})" for c, h in twice}}
 
 
@@ -583,7 +658,7 @@ def parser():
     ap.add_argument("--orders", metavar="FILE", help="orders from a file, one per line (- = from the shell)")
     ap.add_argument("--record", metavar="FILE", help="the record of the writer, for example mat/w1.md")
     ap.add_argument("--jobs", type=int, default=4)
-    ap.add_argument("--force", action="store_true", help="write over a clip that no order has made")
+    ap.add_argument("--again", "--force", dest="force", action="store_true", help="write over a clip that holds another moment, or that no order has made")
     return ap
 
 
@@ -628,17 +703,19 @@ def _carry_out(film, todo, rec, jobs, force, claim, t0, twice):
         try:
             if any(p["path"] == out.resolve() for p in o["parts"]):
                 raise ValueError("a clip cannot be cut out of itself: give it another name")
+            if "taken" in o and not force:
+                raise ValueError(f"the name is taken: it holds {o['taken']}{time.strftime(', cut at %H:%M', time.localtime(out.stat().st_mtime)) if out.exists() else ', being cut'}. Another name, or --again to replace it on purpose")
             if out.exists() and out.name not in before and not force:
-                raise ValueError(f"{out.name} is there already and was not cut by an order: choose another name, or --force")
+                raise ValueError(f"{out.name} is there already and was not cut by an order: choose another name, or --again")
             old = lambda: NEWEST.get((str(film), o["name"].lower())) is not claim
             return cut(film, o, out, F.known, quiet, old)[0] if F else cut(film, o, out, old=old)[0]
         except Replaced:
             return {"file": out.name, "replaced": True}
         except (ValueError, OSError, SystemExit) as e:
             return {"file": out.name, "error": str(e)}
-    used = serves(film, {f"{o['name']}.mp4" for o in todo})          # said before the work begins, and again in the line of the clip
+    used = serves(film, {f"{o['name']}.mp4" for o in todo if force or "taken" not in o})          # said before the work begins, and again in the line of the clip
     if LINE:
-        done = LINE.map(one, todo, "clips", big=lambda o: any(p["slow"] > 1.02 for p in o["parts"]))
+        done = LINE.map(one, todo, "clips", big=lambda o: any(p["slow"] > 1.02 or p.get("smooth") for p in o["parts"]))
     else:
         with ThreadPoolExecutor(max(1, min(jobs, len(todo)))) as pool:
             done = list(pool.map(one, todo))
@@ -647,7 +724,9 @@ def _carry_out(film, todo, rec, jobs, force, claim, t0, twice):
     done = [x for x in done if "replaced" not in x]
     good = [x for x in done if "error" not in x]
     again = {}
+    was = {f"{o['name']}.mp4": o.get("was") or o.get("taken") for o in todo}
     for x in good:                                                   # a moment belongs to one scene of the film, a video to as few as can be
+        x["warn"] += [f"INSTEAD OF {was[x['file']]}"] if was[x["file"]] else []
         for y in before.values():
             if y["file"] != x["file"] and any(a["page"] and a["page"] == b["page"] and min(a["b"], b["b"]) - max(a["a"], b["a"]) > .5 for a in x["src"] for b in y["src"]):
                 x["warn"].append(f"THE SAME MOMENT is in {y['file']}")
@@ -673,12 +752,15 @@ def _carry_out(film, todo, rec, jobs, force, claim, t0, twice):
         if rows:
             from PIL import Image
             ims = [Image.open(r).convert("RGB") for r in rows]
-            s, y = Image.new("RGB", (max(i.width for i in ims), sum(i.height for i in ims))), 0
-            for i in ims:
-                s.paste(i, (0, y))
-                y += i.height
-            pic = F.out / f"order_{time.strftime('%H%M%S')}_{good[0]['file'][:-4]}.jpg"
-            s.save(pic, quality=88)
+            pic, at = [], time.strftime("%H%M%S")
+            for k in range(0, len(ims), PAGE):                       # 49 clips on one picture were 7350 high: nobody could read it
+                page = ims[k:k + PAGE]
+                s, y = Image.new("RGB", (max(i.width for i in page), sum(i.height for i in page))), 0
+                for i in page:
+                    s.paste(i, (0, y))
+                    y += i.height
+                pic.append(F.out / f"order_{at}_{good[0]['file'][:-4]}{f'_{k // PAGE + 1}' if k else ''}.jpg")
+                s.save(pic[-1], quality=88)
         if F:
             F.write_later() if SERVED else F.write()
     except Exception as e:  # noqa: BLE001  (the clips are there; only their picture is missing)
@@ -718,7 +800,7 @@ def _carry_out(film, todo, rec, jobs, force, claim, t0, twice):
         print(f"{len(lines)} record lines in {rec}")
     if loose:
         print("source and seconds of each: mat/clips_cut.md (the record lines by themselves: --record mat/wN.md, with SCENE before the name and : what is seen)")
-    print(f"{len(good)} of {len(done)} cut in {time.time() - t0:.1f} s" + (f". Look at: {pic}" if pic else ""))
+    print(f"{len(good)} of {len(done)} cut in {time.time() - t0:.1f} s" + (f". Look at: {', '.join(map(str, pic))}" if pic else ""))
     return 2 if bad else 0
 
 

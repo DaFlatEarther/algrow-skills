@@ -403,7 +403,7 @@ def film_piece(desk, e, first, n, path, L):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-PAGE = """<!doctype html><html><head><meta charset="utf-8"><base href="./"><link rel="stylesheet" href="theme.css"><script src="assets/gsap.min.js"></script>
+PAGE = """<!doctype html><html><head><meta charset="utf-8"><base href="./"><script>addEventListener('error', e => window.__failed = window.__failed || e.message)</script><link rel="stylesheet" href="theme.css"><script src="assets/gsap.min.js"></script>
 <style>html,body{margin:0;padding:0;background:#000;width:1920px;height:1080px;overflow:hidden} #stage{position:relative;width:1920px;height:1080px;overflow:hidden}
 *{pointer-events:auto!important}</style></head><body><div id="stage"><div class="clip" style="position:absolute;inset:0">%s</div></div></body></html>"""
 
@@ -428,7 +428,8 @@ def probe(desk, e):
         desk.errors.clear()
         geo = g.evaluate("async ([i, s]) => window.__probeShot(i, s)", [name, 2])
         if not geo or geo.get("error"):
-            raise PageError((geo or {}).get("error") or "the page gave no answer")
+            broke = g.evaluate("() => window.__failed || ''")
+            raise PageError(((geo or {}).get("error") or "the page gave no answer") + (f": the script of the page broke: {broke}" if broke else ""))
         put(keep, json.dumps({name: {"key": key, "geo": geo}}))
         told(f"{e.id} page measured", t0)
     finally:
@@ -715,6 +716,12 @@ def held(e, total):
     return [i for i in range(total) if there[i] >= .8 * max(there)] if X and max(there) else list(range(total))
 
 
+def goes_on(S):
+    """how much the picture still changes once the effect has arrived, cuts left out; None: too short to say"""
+    D = [S.D[i] for i in range(S.done + 4, min(S.end, S.n) - 6) if not is_cut(S.D, i)]
+    return sum(D) / len(D) if len(D) >= 20 else None
+
+
 def compare(T, O, full_frame=False):
     """[(weight, kind, words)], the biggest first. Both sides are read with the same eyes, so what the eyes get wrong falls out"""
     d = []
@@ -744,7 +751,10 @@ def compare(T, O, full_frame=False):
         if abs(x) >= 8:
             add(min(3., abs(x) / 15), f"ours leaves {frames(abs(x))} {'later' if x > 0 else 'sooner'}")
     elif (T.end < T.n - 2) != (O.end < O.n - 2):
-        add(1., "theirs leaves before the cut, ours stays" if T.end < T.n - 2 else "ours leaves before the cut, theirs stays to the end of the moment")
+        add(*((4., "theirs leaves before the cut, ours stays: is its leaving missing?") if T.end < T.n - 2 else (1., "ours leaves before the cut, theirs stays to the end of the moment")))
+    a, b = goes_on(T), goes_on(O)
+    if a and b and a >= .25 and b < .5 * a and b < .35:       # seen on 94 finished effects: 6 say it, each one a slow push or a movement that nobody had built
+        add(4., f"theirs goes on moving after it has arrived, ours stands still ({b:.2f} against {a:.2f}): a camera that pushes, a weighing, a second step? Look at theirs in side_by_side.mp4")
     if T.box and O.box and not full_frame and not lost_in:
         full = [b[2] * b[3] > .85 * AW * AH for b in (T.box, O.box)]
         if not all(full):

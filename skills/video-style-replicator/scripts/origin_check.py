@@ -19,7 +19,7 @@ MOMENT = r"([\w-]{4,})@(\d+(?::\d+){0,2}(?:\.\d+)?)"
 FILLER = re.compile(r"^(www\.?|(?:www\.)?example\.com|lorem ipsum.*|placeholder|your (?:text|logo|name).*|logo|image|icon|text here|label|title|brand|company|website|xxx+)$", re.I)
 MAX_SAME = 3
 DRAWN = 14                 # shapes of one inline <svg>: under it an arrow, a frame or an icon; over it a picture somebody drew
-SHAPE = re.compile(r"<(?:path|polygon|polyline|circle|ellipse|rect)\b", re.I)
+SHAPE = re.compile(r"<(?:path|polygon|polyline|circle|ellipse|rect)\b(?![^>]*\bpathLength=)", re.I)   # a stroke that a pen draws in time (handwriting, a line, an arrow) is no shape
 
 
 def secs(t):

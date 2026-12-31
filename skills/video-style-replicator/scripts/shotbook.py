@@ -11,12 +11,12 @@ Library (inside a shot file):
             ref="path/to/reference.mp4", at=15.0, box="x,y,w,h", device="D06",
             look="what it looks like", moves="what moves, when", why="why it moves at that instant",
             meta=dict(line=..., type="photo|broll", role="graphics|footage|cards", subject=...,
-                      texts=[{"text","kind":"title|headline","start","end"}],      # film seconds, settled hold
+                      texts=[{"text","kind":"title|headline","start","end"}],      # film seconds, settled hold ([text, start, end] or the bare words are read as well)
                       windows=[{"src":"assets/x.mp4","in":0.02,"out":1.5,"at":0.0}],  # footage windows (shot s)
                       transition_in="cut|whip|glitch|light_leak|tilt",
                       arrive="slide u|whip l|push|dissolve|cut",                 # how it comes in, both shots move (lib/transitions.py)
                       over="why",                                                # a card shown over the end of the shot before it
-                      # finish rules (SKILL.md "Finish rules"; checked by stills_check.py), film seconds, output px:
+                      # finish rules (RULES.md; checked by stills_check.py), film seconds, output px:
                       designed="why",                                            # a shot that is short on purpose
                       layers=[{"src"|"part", "designed": "why"}],                # a picture that is short on purpose
                       labels=[{"text"|"part", "leaves"|"moves": "why"}],         # a text that goes before the cut
@@ -37,7 +37,7 @@ Book:
       -> index.html, theme.css, timeline.json (with words, texts, footage windows split per clip, designed
          transitions), plan.json, parts.json, shots.json (the reference pairs), build_report.json (blocking list:
          gaps/overlaps between shots, a video without id, backdrop-filter or a full-frame vignette in the page
-         (looks go to finish_film.py), a shot without its reference moment, a shot under the reference's minimum hold
+         (looks go to finish_film.py), a shot whose reference moment is not known (--style: that of the first effect it names is taken from the kit), a shot under the reference's minimum hold
          that is not marked designed, a finish field the stills check cannot use).
     run.py's build step reads build_report.json; stills_check.py reads shots.json.
     It also prints `look` lines (build_report.json "look"; they never stop the build): a scene whose words or number are cut off by the
@@ -49,8 +49,9 @@ Plan (before the first shot is written, when a change costs nothing):
     python shotbook.py plan build/plan.json --style STYLE/style.json [--timeline build/timeline.json] [--dna STYLE/DNA.md] [--job .]
       -> how the list adds up: nearly black text cards (two a minute, or the channel's own rate), devices repeated back to back or too often (the
          rules `book` applies later), date cards although the job has pictures of that date, the share of real footage and photos beside the
-         channel's Materials line. It names the shots. Only a run of black cards stops (exit 1); the rest is for you to judge. run.py check plan
-         does the same.
+         channel's Materials line. It names the shots. What stops (exit 1): a run of black cards; made scenes that do not say what they are made of ("materials": "photos"),
+         a main material of the channel that is nearly missing or a made one that takes too much, one flat thing again and again (lib/real_pictures.py, rules R21 and R37);
+         words, prices and arrows that stand under 1.5 s or the channel's own time. The rest is for you to judge. run.py check plan does the same.
          With a real timeline it also writes build/done_by.json: for every shot the second at which its texts and markers must be complete (0.5 s before
          the next picture begins to come in, 0.3 s in a shot under 2 s), and names the cuts that do not lie in the voice's own pause, measured from
          voice.wav beside words.json (--voice FILE). --cuts moves them there, in the timeline. --timeline also reads a list [{"id", "f0", "f1"}].
@@ -61,7 +62,7 @@ While the shots are written:
 
 Sounds that move with their scene:
     python shotbook.py cues PROJECT audio/cues_w1.json audio/cues_w2.json --out audio/cues.json
-         [["pen", "d05 marker 1", "run", 0.22, "marker runs over the headline"], ["whoosh", "c20 in -0.1", 0.9, 0.3]] -> film seconds for sfx_vary.py and
+         [["paper_land", "d05 part slip", "run", 0.22, "the slip lands"], ["whoosh", "c20 in -0.1", 0.9, 0.3]] -> film seconds for sfx_vary.py and
          mix_audio.py. Events: in, cut, end, marker 1, text 2, part eko, clip 2, effect 1, or words of a text in quotes; done or off for the end of the event;
          then seconds more or less. "run" as length: as long as the event runs. A plain film second stays valid and is named with the event it belongs to.
 
@@ -75,6 +76,7 @@ import html
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -289,12 +291,16 @@ def ending(words, total, fade, black, style=None):
     if last is None:
         return []
     e = json.loads(Path(style).read_text(encoding="utf-8")).get("ending") if style else None
+    if not e and style:                                         # the kit's own measure, from the pack job
+        import channel_feel
+        d = Path(style).with_name("DNA.md")
+        e = {"hold": channel_feel.hold(d.read_text(encoding="utf-8")) or 1.5} if d.is_file() else None
     need = float((e or {}).get("hold", 1.5))
     hold = total - black - fade - last
     if hold >= need - .05:
         return []
     return [f"ending: the last word ends at {last:.2f} s and the picture holds {max(0, hold):.2f} s before the fade; an ending holds {need:.2f} s: "
-            f"lengthen the last shot by {need - hold:.2f} s and give it the reference's own ending (SKILL.md R14)"]
+            f"lengthen the last shot by {need - hold:.2f} s and give it the reference's own ending (RULES.md R14)"]
 
 
 def device_mix(recs, fps, style, prior=None, window=60.0, slack=1.5):
@@ -446,6 +452,8 @@ def black_cards(style):
 
 def material(r, dev):
     """footage (moving or still, people too) | page | card (words) | built: what fills the screen of a planned shot"""
+    if r.get("materials"):
+        return _real().main_kind(r["materials"])
     ds = [dev[d] for d in devices_named(r) if d in dev]
     if r.get("type") in ("footage", "broll", "photo", "clip", "image") or r.get("role") == "footage":
         return "footage"
@@ -462,6 +470,12 @@ def material(r, dev):
         return "footage"
     said = f"{r.get('subject')} " + " ".join(str(d.get("looks_like")) for d in ds)
     return "page" if PAGE.search(said) else "card" if r.get("type") in ("cards", "text") else "built"
+
+
+def _real():
+    sys.path[:0] = [p for p in [str(Path(__file__).resolve().parent / "lib")] if p not in sys.path]
+    import real_pictures
+    return real_pictures
 
 
 def pictures_of(job, own=()):
@@ -491,9 +505,7 @@ def channel_materials(dna):
     import materials_check
     out = dict.fromkeys(("footage", "page", "card", "built"), 0.0)
     for k, v in materials_check.shares(t).items():
-        kind = "footage" if re.match(r"foot|people|person|photo|archive|clip|stock|game|portrait|interview|call", k) else \
-            "page" if re.match(r"page|doc|article|post|screen|web|capture", k) else "card" if re.match(r"sentence|text|card|title|word|quote", k) else "built"
-        out[kind] += v
+        out[_real().kind(k)] += v
     return out
 
 
@@ -575,7 +587,7 @@ def last_words(rows, words, E=None):
             continue
         # whose word is it
         after, sp = N[i:i + 3], b.get("words_span")
-        nxt = [norms(b.get("line"))] + [norms(x) for x in b.get("texts") or []]
+        nxt = [norms(b.get("line"))] + [norms(x.get("text")) for x in declared(b.get("texts"))]
         line = norms(a.get("line"))
         if isinstance(sp, (list, tuple)) and sp:
             own = i < sp[0]
@@ -589,7 +601,7 @@ def last_words(rows, words, E=None):
             own = t - words[i]["start"] > .35 * (E[i] - words[i]["start"])
         if not own:
             continue
-        shown = any(N[i] in norms(x)[-2:] for x in a.get("texts") or [])                      # the word itself stands on the screen
+        shown = any(N[i] in norms(x.get("text"))[-2:] for x in declared(a.get("texts")))     # the word itself stands on the screen
         number = a.get("built") and any(re.search(r"\d", words[k]["word"]) for k in (i - 1, i) if k >= 0)
         if late > (-WAIT if shown or number else WAIT if a.get("built") else EARLY) + 1e-6:
             out.append((a["id"], t, b["id"], late, words[i]["word"], E[i] + WAIT))
@@ -628,10 +640,24 @@ def clock_lines(rows, words, fps, voice=None, empty=()):
     return out
 
 
+def declared(texts):
+    """the texts a scene declares, however they are written, as [{"text", "start", "end"}]: a dict, a list [text, start, end], the bare words. What is no text is left out"""
+    out = []
+    for x in [texts] if isinstance(texts, (str, dict)) else texts or []:
+        if isinstance(x, str):
+            x = dict(text=x)
+        elif isinstance(x, (list, tuple)) and x and isinstance(x[0], str):
+            x = dict(text=x[0], **{k: v for k, v in zip(("start", "end"), x[1:3]) if isinstance(v, (int, float))})
+        if isinstance(x, dict):
+            out.append(x)
+    return out
+
+
 def film_texts(texts, start, end):
     """declared texts in film seconds. Written in shot seconds (every start inside the shot's length, one of them before the shot begins)
     they are moved; an end past the shot means "to its end". -> (texts, moved?)"""
-    on = [float(x["start"]) for x in texts or [] if x.get("start") is not None]
+    texts = declared(texts)
+    on = [float(x["start"]) for x in texts if x.get("start") is not None]
     if not on or start < .3 or max(on) > end - start + .05 or min(on) < 0 or min(on) >= start - .05:
         return texts, False
     return [dict(x, **{k: round(min(float(x[k]) + start, end), 3) for k in ("start", "end") if x.get(k) is not None}) for x in texts], True
@@ -712,6 +738,9 @@ def picture_lines(job, windows=None, project=None):
     return list(dict.fromkeys(out))
 
 
+LIGHTS_OFF = re.compile(r"(?i)\b(?:lights?|lamps?|it all|the (?:room|store|shop|screen|picture|scene|wall|whole \w+)|everything|coupons?|\w+ by \w+) (?:go(?:es)?|going|turn(?:s|ed)?|switch(?:es|ed)?|is switched|are switched|fall(?:s)?) (?:out|off|dark|black)\b|\blights?[ -](?:out|off)\b|\bswitch(?:es)? (?:off )?the lights?(?: off)?\b")
+
+
 def plan_check(plan, style, timeline=None, dna=None, job=None):
     """-> (what stops, what to look at), each line with its shot ids. Read before the first shot is built, so nothing that exists is redone for it"""
     import math
@@ -746,6 +775,12 @@ def plan_check(plan, style, timeline=None, dna=None, job=None):
     recs = [dict(id=r["id"], start_f=r["start"], end_f=r["end"], reference_device="+".join(devices_named(r))) for r in rows]
     if dev:
         warn += [x + (". `book` will refuse it" if mix_stops(x) else "") for x in device_mix(recs, 1, style)]
+    # rule R23: bad news never switches a light off
+    for r in rows:
+        said = " ".join(str(r.get(x) or "") for x in ("subject", "look", "moves", "show"))
+        m = LIGHTS_OFF.search(said)
+        if m and not free(r):
+            stop.append(f"{r['id']}: '{m[0]}': no light goes out over a scene for bad news (R23). Let the thing itself change (it falls, is crossed out, is taken away, turns red), or `\"designed\": \"why\"` when the lamp is what the line is about")
     # a date card, although there are pictures of that date
     if job:
         for r in rows:
@@ -774,12 +809,19 @@ def plan_check(plan, style, timeline=None, dna=None, job=None):
         warn.append(f"cards and built scenes {got['card'] + got['built']:.0f} % of the film, the channel has {ch['card'] + ch['built']:.0f} %{guess}")
     if ch:
         warn += [f"{k} {got[k]:.0f} % of the film, the channel has {ch[k]:.0f} %{guess}" for k in ("page", "built") if ch[k] and far(got[k], ch[k])]
-    warn += world_pace(rows, style, guess) + scene_pace(rows, dna) + without_period(rows)
+    halt, say = _real().check(rows, dev, dna, timed, word_clock(words_of(timeline)[0]) if timed else ())       # made of the same things, not one flat thing again and again, time to read
+    stop += [x + guess for x in halt]
+    warn += say
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+    import channel_feel
+    halt, say = channel_feel.plan_rows(rows, dna)                # pictures a minute, the running object
+    stop += [x + guess for x in halt]
+    warn += world_pace(rows, style, guess) + bare_places(rows, style, guess) + [x + guess for x in say] + scene_pace(rows, dna) + without_period(rows)
     # the word clock and the pictures, as soon as the times are real
     if timed:
         w, fps = words_of(timeline)
         clock = [dict(id=str(r["id"]), start=r["start"], end=r["end"], line=r.get("line"), words_span=r.get("words_span"),
-                      texts=[x.get("text") if isinstance(x, dict) else x for x in (r.get("texts") or [r.get("text")]) if x],
+                      texts=[x["text"] for x in declared(r.get("texts") or r.get("text")) if x.get("text")],
                       built=built(r.get("type"), r.get("role"), devices_named(r), dev)) for r in rows]
         warn += clock_lines(clock, word_clock(w), fps, voice_of(w), {r["id"] for r in black if material(r, dev) != "footage"})
     if job:
@@ -815,13 +857,15 @@ def plan_clock(plan, timeline, style=None, voice=None, cuts=False):
     done, C = sc.timing(R, W, quiet, fps)
     off = [c for c in C if c[4] and (c[1] < c[3] + sc.AFTER - .02 or c[2] - c[1] > .25)]
     if voice and cuts:
-        to = {c[0]: c[2] for c in C if c[4] and abs(c[2] - c[1]) > .5 / fps}
+        made = any((Path(timeline).parent / "compositions").glob("*.html"))                        # scenes stand on these times already: only a cut that is wrong moves
+        to = {c[0]: c[2] for c in (off if made else C) if c[4] and abs(c[2] - c[1]) > .5 / fps}
+        far_ = max((abs(c[2] - c[1]) for c in C if c[0] in to), default=0)
         moved = _move_cuts(timeline, to, fps)
         for a, b in zip(R, R[1:]):
             if b["id"] in to:
                 a["end"] = b["start"] = to[b["id"]]
         done, C = sc.timing(R, W, quiet, fps)
-        out.append(f"{moved} cuts moved into the voice's pauses in {Path(timeline).name} (the largest by {max((abs(c[2] - c[1]) for c in off), default=0):.2f} s)")
+        out.append(f"{moved} cuts moved into the voice's pauses in {Path(timeline).name} (the largest by {far_:.2f} s)" + (f". These scenes are built on the old times, make them again: {', '.join(map(str, to))}" if made and moved else ""))
     elif voice:
         for i, at, to, said, _ in off:
             out.append(f"{i}: its cut at {sc.say_time(at)} ({at:.2f} s) " + (f"comes {said - at:.2f} s before the last word is finished" if said > at + .02 else f"leaves {at - said:.2f} s after the last word" if at < said + sc.AFTER - .02
@@ -864,22 +908,42 @@ def world_pace(rows, style, guess=""):
     """how often the plan changes place, against the channel (fingerprint.json beside style.json; the same numbers fingerprint.py measures
     on the finished film, here before anything is built). Shots in a row that share a `"world"` in the plan count as one place"""
     rng = (_json(Path(style).with_name("fingerprint.json"), {}) or {}).get("range") or {}
+    import channel_feel
+    out, s = [], channel_feel.spread(rows)
+    if len(rows) >= 15 and "shot_spread" in rng and s < channel_feel.EVEN * rng["shot_spread"][0]:
+        out = [f"rhythm: the lengths of the shots spread by {s:.2f}, the channel's by {rng['shot_spread'][0]:.2f} to {rng['shot_spread'][1]:.2f}: {channel_feel.UNEVEN}{guess}"]
     if "worlds_per_min" not in rng or "long_world_pct" not in rng or len(rows) < 6:
-        return []
-    runs = []
-    for r in rows:
+        return out
+    runs, clip = [], lambda r: str(r.get("type") or "") in ("footage", "photo") and not r.get("device")
+    for k, r in enumerate(rows):
         w = str(r.get("world") or "").strip().lower()
-        if runs and w and runs[-1][0] == w:
+        if runs and w and runs[-1][0] == w and not (clip(r) and clip(rows[k - 1])):       # the next clip is another picture, whatever the plan calls the place
             runs[-1][1] += r["end"] - r["start"]
         else:
             runs.append([w, r["end"] - r["start"]])
     total = sum(n for _, n in runs) or 1
     per_min, long_ = 60 * len(runs) / total, 100 * sum(n for _, n in runs if n >= 8) / total
     hi, lo = rng["worlds_per_min"][1], rng["long_world_pct"][0]
-    if per_min <= hi + 2.5 and long_ >= lo - 15:
+    if per_min <= hi and long_ >= lo:
+        return out
+    return out + [f"the plan changes place {per_min:.0f} times a minute and is {long_:.0f} % of the time in places of 8 s or more; the channel {rng['worlds_per_min'][0]:.0f} to {hi:.0f} times, "
+            f"{lo:.0f} to {rng['long_world_pct'][1]:.0f} %. Let shots that follow each other share one place (same `\"world\"` in the plan; two clips in a row are two places) and add things inside it. The finished film is measured the same way and stops above {hi + 2.5:.0f} or under {max(0, lo - 15):.0f} %{guess}"]
+
+
+BARE = re.compile(r"\b(white|blank|bare|empty|plain|paper|black|dark)\b.*\b(stage|ground|page|card|screen|background|void|studio|floor)\b|^(white|black|blank|stage|void)$", re.I)
+
+
+def bare_places(rows, style, guess=""):
+    """the check `empty-share` of `look`, before anything is built: scenes that the plan itself puts on a bare ground"""
+    rng = (_json(Path(style).with_name("fingerprint.json"), {}) or {}).get("range") or {}
+    if "empty_fifth_pct" not in rng:
         return []
-    return [f"the plan changes place {per_min:.0f} times a minute and is {long_:.0f} % of the time in places of 8 s or more; the channel {rng['worlds_per_min'][0]:.0f} to {hi:.0f} times, "
-            f"{lo:.0f} to {rng['long_world_pct'][1]:.0f} %. Let shots that follow each other share one place (same `\"world\"` in the plan) and add things inside it{guess}"]
+    L = [r for r in rows if BARE.search(str(r.get("world") or "").replace("_", " ").strip())]
+    share, most = 100 * sum(r["end"] - r["start"] for r in L) / (sum(r["end"] - r["start"] for r in rows) or 1), rng["empty_fifth_pct"][1]
+    if share < 1.25 * most or share < most + 5:
+        return []
+    return [f"{share:.0f} % of the plan stands on a bare ground ({', '.join(r['id'] for r in L[:18])}{' ...' if len(L) > 18 else ''}); the channel's emptiest video {most:.0f} %, and `look` measures it later. "
+            f"Give the ones that lose nothing a real place: the table, the shelf, the street it belongs to{guess}"]
 
 
 def far(film, channel):
@@ -954,6 +1018,9 @@ def cues_command(a):
         print("  STOP", x)
     for x in look:
         print("  look", x)
+    import ears
+    for x in ears.said_of(out):                           # a note without a sound in it finds no recording
+        print("  look", x)
     if a.out and not bad:
         save(a.out, json.dumps(out, indent=0, ensure_ascii=False))
     print(f"{len(out)} sounds, {len(look)} without their event, {len(bad)} that cannot be placed" + (f" -> {a.out}" if a.out and not bad else ""))
@@ -1000,7 +1067,7 @@ def look_lines(recs, fps, pr, style, words, voice=None, events=True):
         m = r.get("meta") or {}
         w = m.get("windows") or []
         rows.append(dict(id=r["id"], start=r["start_f"] / fps, end=r["end_f"] / fps, line=m.get("line"), words_span=m.get("words_span"),
-                         texts=[x.get("text") for x in m.get("texts") or [] if isinstance(x, dict)], built=built(m.get("type"), m.get("role"), devices_named(r), dev)))
+                         texts=[x["text"] for x in declared(m.get("texts")) if x.get("text")], built=built(m.get("type"), m.get("role"), devices_named(r), dev)))
         if not w and black & set(devices_named(r)):
             empty.add(r["id"])
         windows[r["id"]] = [(x["src"], x["in"], x["out"]) for x in w]
@@ -1012,6 +1079,50 @@ def look_lines(recs, fps, pr, style, words, voice=None, events=True):
         except Exception as e:                               # noqa: BLE001
             out.append(f"{name}: not checked ({type(e).__name__}: {e})")
     return out
+
+
+def moments(style):
+    """{effect of the kit: (the channel's clip of it, the second in it, its box "x,y,w,h" in px)}, for every effect whose clip is on this computer"""
+    out, sd = {}, Path(style).resolve().parent if style else None
+    for d in (_json(style, {}) or {}).get("devices", []) if style else []:
+        m = d.get("reference") if isinstance(d.get("reference"), dict) else {}
+        f = next((p for p in (sd.parent / m["clip"], sd / m["clip"]) if p.is_file()), None) if m.get("clip") else None
+        if f and d.get("id"):
+            b = d.get("box") if isinstance(d.get("box"), (list, tuple)) and len(d.get("box")) == 4 else (0, 0, 1, 1)
+            out[d["id"]] = (f.as_posix(), float(m.get("clip_at") or 0), ",".join(str(round(v * (k if max(b) <= 1 else 1))) for v, k in zip(b, (1920, 1080, 1920, 1080))))
+    return out
+
+
+LENGTH = {}
+
+
+def within(pr, w):
+    """the second at which a clip's window ends, or the end of the file when that comes first: a scene may ask for more than the file holds, and then its last picture stands still"""
+    f = Path(pr) / str(w["src"])
+    if not re.search(r"\.(mp4|mov|webm|mkv|m4v)$", f.name, re.I) or not f.is_file():
+        return w["out"]
+    if f not in LENGTH:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration:format=duration", "-of", "default=nw=1:nk=1", str(f)], capture_output=True, text=True)
+        LENGTH[f] = next((float(x) for x in r.stdout.split() if re.fullmatch(r"[\d.]+", x)), None)
+    return w["out"] if LENGTH[f] is None or float(w["out"]) - LENGTH[f] < .1 else round(LENGTH[f], 3)      # two pictures more or less nobody sees
+
+
+def with_moment(recs, style):
+    """every scene beside its moment of the channel: written in the scene, or that of the first effect of the kit it names (a derived one: of its first parent). -> (what blocks, what to look at)"""
+    kit, stop, alone = moments(style), [], []
+    for r in recs:
+        if r.get("ref") and r.get("at") is not None:
+            continue
+        names = devices_named(r) + list((r.get("derived") or {}).get("like") or [])
+        got = next((kit[x] for x in names if x in kit), None)
+        if got:
+            r["ref"], r["at"] = got[:2]
+            r["box"] = r["box"] if r.get("box") and r["box"] != "0,0,1920,1080" else got[2]
+        elif names and not style:                                # nobody can look it up
+            stop.append(f"{r['id']}: no reference moment (ref + at), and no --style to take it from")
+        elif not str(r.get("reference_device") or "").startswith("none"):
+            alone.append(r["id"])
+    return stop, [f"no moment of the channel to lay beside {len(alone)} scenes: {', '.join(alone[:12])}{' ...' if len(alone) > 12 else ''}. Fine for plain pictures and for what this film shows in a way of its own"] if alone else []
 
 
 def book(a):
@@ -1033,9 +1144,9 @@ def book(a):
     total = recs[-1]["end_f"] / fps
     if a.total and abs(a.total - total) > 1.5 / fps:
         blocking.append(f"shots end at {total:.3f} s, the film is {a.total:.3f} s")
+    halt, beside = with_moment(recs, a.style)
+    blocking += halt
     for r in recs:
-        if not r.get("ref") or r.get("at") is None:
-            blocking.append(f"{r['id']}: no reference moment (ref + at)")
         doc = (pr / "compositions" / f"{r['id']}.html").read_text(encoding="utf-8")
         if re.search(r"<video(?![^>]*\bid=)", doc):
             blocking.append(f"{r['id']}: a <video> without id (renders frozen)")
@@ -1078,7 +1189,7 @@ def book(a):
     for r in recs:
         s0, s1 = r["start_f"] / fps, r["end_f"] / fps
         m = dict(r.get("meta") or {})
-        wins = m.pop("windows", None) or []
+        wins = [dict(w, out=within(pr, w)) for w in m.pop("windows", None) or []]
         base = dict(id=r["id"], start=round(s0, 4), end=round(s1, 4), dur=round(s1 - s0, 4), look=r["look"],
                     moves=r["moves"], why=r["why"], reference=dict(file=r["ref"], at=r["at"], box=r["box"]))
         devs = [d for d in str(r.get("reference_device") or "").split("+") if d and not d.startswith("none")]
@@ -1127,7 +1238,7 @@ def book(a):
         {"part": 1, "t0": 0, "t1": total, "dur": total, "pre": 0}]}))
     save(pr / "shots.json", json.dumps({"fps": fps, "title": a.title, "shots": recs}, indent=1))
     look = look_lines(recs, fps, pr, a.style, wl, a.voice or voice_of(a.words), not a.no_events)
-    look += [x for x in mix if not mix_stops(x)] if a.style else []
+    look += beside + ([x for x in mix if not mix_stops(x)] if a.style else [])
     if shifted:
         look.append(f"texts written in shot seconds, moved to film seconds in timeline.json: {', '.join(shifted[:12])}{' ...' if len(shifted) > 12 else ''}")
     save(pr / "build_report.json", json.dumps({"route": "shotbook", "shots": len(recs), "total": total,

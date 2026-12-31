@@ -944,7 +944,7 @@ def main():
     out = Path(a.out)
     (out / "keyframes").mkdir(parents=True, exist_ok=True)
     meta = probe(path)
-    if meta.get("audio_only"):                 # a voice-over: word timings only (SKILL.md step 4)
+    if meta.get("audio_only"):                 # a voice-over: word timings only (steps/2-plan.md)
         if not (a.transcribe and meta["has_audio"]):
             sys.exit("no video stream (for a voice-over file, add --transcribe: it writes transcript.json)")
         print(f"[1/1] {path.name}: audio only, {meta['duration']:.1f}s -> transcript")

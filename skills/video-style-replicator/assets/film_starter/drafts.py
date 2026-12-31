@@ -141,7 +141,7 @@ class Device:
             names = [x.arg for x in fn.args.args]
             self.demo = {n: value(v, env) for n, v in [*zip(names, call.args), *((k.arg, k.value) for k in call.keywords if k.arg)]}
             a, b = self.demo.get(names[2]), self.demo.get(names[3])
-            self.length = (b - a) / 30 if isinstance(a, (int, float)) and isinstance(b, (int, float)) and b - a > 20 else None
+            self.length = (b - a) / __import__("film").FPS if isinstance(a, (int, float)) and isinstance(b, (int, float)) and b - a > 20 else None
             seg = [ast.get_source_segment(src, x) or "" for x in call.args[4:]] + [f"{k.arg}={ast.get_source_segment(src, k.value)}" for k in call.keywords if k.arg not in ("line", "type", "subject", "ref", "why", "role", "texts", "layers", None)]
             self.call = re.sub(r"\s+", " ", f"{self.name}(B, i, *F(i), " + ", ".join(seg) + ")")
 
@@ -283,8 +283,8 @@ class Draft:
         self.film, self.i, self.x, self.stuff, self.lang, self.scores, self.taken = film, i, film.T[i], stuff, lang, scores, taken
         a, b = film.F(i)
         self.waits = False
-        self.d, self.done, self.notes, self.mine, self.imports = (b - a) / 30, film.DONE(i), [], [], set()
-        self.said = [(w["word"], w["start"] - a / 30, w["end"] - a / 30) for w in film._WORDS if a / 30 - .1 <= w["start"] < b / 30 - .05]
+        self.d, self.done, self.notes, self.mine, self.imports = (b - a) / film.FPS, film.DONE(i), [], [], set()
+        self.said = [(w["word"], w["start"] - a / film.FPS, w["end"] - a / film.FPS) for w in film._WORDS if a / film.FPS - .1 <= w["start"] < b / film.FPS - .05]
         self.speech = " ".join(w[0] for w in self.said)
         self.t = toks(self.speech)
         self.text, self.spans, self.pre, self.used_ph = on_screen(self.x), {}, [], []
@@ -384,7 +384,8 @@ class Draft:
                     if best is None or best[0] < .12 or best[0] == best[0] and v > best[0] - .12:
                         best = (.12 + v, t, self.room(t, need)[0] + move, self.room(t, need)[1])
             if self.waits and (best is None or best[0] < .7):               # its own file is still on its way: the name is fixed, the scene is written
-                name = f"clip_{self.i}" + "".join("bcde"[k - 1] for k in [sum(q.name.startswith(f"clip_{self.i}") for q in self.mine)] if k)
+                own = next((n for n in given(self.x) if n.startswith("clip")), f"clip_{self.i}")
+                name = own + "".join(("_" if own != f"clip_{self.i}" else "") + "bcde"[k - 1] for k in [sum(q.name.startswith(own) for q in self.mine)] if k)
                 if name not in self.stuff:
                     self.notes.append(f"WAITS for {name}: {(extra or self.x.get('subject', ''))[:60]}" + (f"; nearest now {best[1].name}" if best else ""))
                     best = (1.0, Thing(name, "clip", "not there yet", length=need + move), move, need)
@@ -1032,10 +1033,25 @@ def broken(text, wide):
     return out + [line] if line else out
 
 
+def given(x):
+    """the names of files that the plan gives to a scene: "clip": "clip_milk", "page": {"name": "ohio"} -> clip_milk, page_ohio"""
+    out = []
+    for kind in ("clip", "page", "photo", "cut"):
+        v = x.get(kind)
+        for n in v if isinstance(v, list) else [v]:
+            n = n.get("name") if isinstance(n, dict) else n
+            if isinstance(n, str) and n:
+                n = re.sub(r"\.\w{3,4}$", "", n)
+                out += [n] if "_" in n else [n, f"{kind}_{n}"]
+    return out
+
+
 def score(lang, x, speech, t):
     """how well a thing fits a scene: the script's words it was found for, what is seen on it, the part of the film"""
     own = re.fullmatch(r"(?:clip|page|ph|cut)_([a-z]{1,2}\d{2,3})[b-e]?(?:\.\w+)?", t.name)        # the plan fixes these names: clip_a09, page_a09, clip_a09b
     s = 0.0 if not own else 3.0 - .1 * (t.name[-1:] in "bcde") if own[1] == x.get("id") else -1.0
+    if t.name in given(x) or re.sub(r"_[b-e]$", "", t.name) in given(x):                          # the plan names the file itself: "clip": "clip_milk"; clip_milk_b is its second one
+        s += 3.0 - .1 * (t.name not in given(x))
     if t.hint:
         s += max(1.6 * lang.share(h, speech) * min(1, .35 + .25 * len(toks(h))) for h in t.hint.split(" / "))
     s += .55 * lang.both(x.get("subject", ""), f"{t.name.replace('_', ' ')} {t.seen}") + .2 * lang.both(speech, f"{t.name.replace('_', ' ')} {t.seen}")
@@ -1085,7 +1101,7 @@ def draft(film, groups, only=None, say=print):
     T, kit = film.T, film.STYLE / "pack" / "assets"
     dev, assets = devices(film.STYLE / "pack" / "devices"), Path(film.B.assets) if hasattr(film.B, "assets") else film.FILM / film._paths["project"] / "assets"
     stuff = material(film.FILM, assets)
-    speech = {i: " ".join(w["word"] for w in film._WORDS if film.F(i)[0] / 30 - .1 <= w["start"] < film.F(i)[1] / 30 - .05) for i in T}
+    speech = {i: " ".join(w["word"] for w in film._WORDS if film.F(i)[0] / film.FPS - .1 <= w["start"] < film.F(i)[1] / film.FPS - .05) for i in T}
     lang = Lang([f"{speech[i]} {T[i].get('subject', '')}" for i in T])
     scores = {i: {t: score(lang, T[i], speech[i], t) for t in stuff.values()} for i in T}
     scores["best"] = {t: max(scores[i][t] for i in T) for t in stuff.values()}
@@ -1290,7 +1306,7 @@ def of_the_clips(film, ids, ev, stuff=()):
                     if max(cf.same(A, B), cf.same(B, A)) >= 2:
                         done.add((i, j))
                         (p, pn, pa), (q, qn, qa) = sorted([(i, n, a), (j, m, a2)], key=lambda z: order.index(z[0]))
-                        out.append(f"{q}: SAME SHOT as {p}: {qn} at film second {film.F(q)[0] / 30 + qa:.0f} looks like {pn} at {film.F(p)[0] / 30 + pa:.0f}: take another")
+                        out.append(f"{q}: SAME SHOT as {p}: {qn} at film second {film.F(q)[0] / film.FPS + qa:.0f} looks like {pn} at {film.F(p)[0] / film.FPS + pa:.0f}: take another")
                         break
     return list(dict.fromkeys(out))
 
@@ -1463,7 +1479,7 @@ def taken(film, stuff):
     for i in film.T:
         for q in shot_files(film, i)[0]:
             n, t = Path(q["src"]).stem, stuff.get(Path(q["src"]).stem)
-            at, seen = film.F(i)[0] / 30, t.seen if t else ""
+            at, seen = film.F(i)[0] / film.FPS, t.seen if t else ""
             for url, a, b in source_seconds(t, q["in"], q["out"]) if t and t.url else [(n, q["in"], q["out"])]:
                 out.append((i, at, video(url), a, b, n, seen))
     return out
@@ -1479,7 +1495,8 @@ def twice(film, ids, stuff=None):
         same = [(x, y) for k, x in enumerate(L) for y in L[k + 1:] if x[0] != y[0] and min(x[4], y[4]) - max(x[3], y[3]) > .7]
         for x, y in same:
             if x[0] in ids or y[0] in ids:
-                out.append(f"SAME PICTURE {y[0]} and {x[0]}: by their records {y[5]} and {x[5]} show the same seconds of {src} ({max(x[3], y[3]):.1f}-{min(x[4], y[4]):.1f}): take another")
+                out.append(f"SAME PICTURE {y[0]} and {x[0]}: by their records {y[5]} and {x[5]} show the same seconds of {src} ({max(x[3], y[3]):.1f}-{min(x[4], y[4]):.1f}): take another"
+                           + " (a file you made anew by hand: correct its line in mat/clips_cut.md)")
         at = {i: t for i, t, *_ in L}                                                                       # one line a source, not one a pair
         free = [i for i in at if not film.T[i].get("again")]
         near = [(i, j) for i, j in zip(free, free[1:]) if at[j] - at[i] < 120]
@@ -1633,7 +1650,9 @@ def accept(f, ok=(), hold=()):
     for i, (h, body, a, _) in sorted(blocks(text).items(), key=lambda q: -q[1][2]):
         m = re.match(r"# (draft|ok) (\w+)( HELD)?", text[a:])
         held = bool(m and m[3])
-        if i in ok and m and m[1] == "draft":
+        if i in ok and m and m[1] == "draft" and "FOOTAGE FOR NOW" in text[a:text.find("@scene", a)]:      # the plan wants a device here: plain footage in its place is no answer
+            print(f"NOT ACCEPTED {i}: it is plain footage where the plan has a device. Build the device, or put footage into the plan")
+        elif i in ok and m and m[1] == "draft":
             text = text[:a] + f"# ok {m[2]}" + text[a + m.end():]
         elif i not in ok and (i in hold or held and h != sha(body)):       # the mark goes with the scene: fast_render.py leaves alone what is "an untouched draft"
             text = text[:a] + (f"# draft {sha(body)} HELD" + (text[a + m.end():] if m else "\n" + text[a:]) if m or text[a:].startswith("@scene") else text[a:])
@@ -1668,23 +1687,32 @@ def named(E, most=12):
 
 
 def scenes_md(film, dev):
-    """build/SCENES.md, the first version for materials_check.py: each scene with what it is made of. From the plan's "materials" ("pages 4, footage 3") or guessed from its device; a file the lead has written stays"""
+    """build/SCENES.md, the first version for materials_check.py: each scene with what it is made of. From the plan's "materials" ("pages 4, footage 3") or guessed from its device; a file the lead has written stays.
+    A scene somebody makes is never guessed to be footage: it stands there with a question mark until the plan says it (rule R37)"""
     f, head = film.FILM / "build" / "SCENES.md", "# Scenes of the film, made by `film.py tables` from the plan"
     if f.exists() and not f.read_text(encoding="utf-8", errors="replace").startswith(head):
         return ""
     dna = next((q for q in (Path(film.STYLE) / "DNA.md", film.FILM / "DNA.md") if q.exists()), None)
     part = re.search(r"(?ms)^## Materials\s*$(.*?)(?=^## |\Z)", dna.read_text(encoding="utf-8", errors="replace")) if dna else None
-    names = [n.lower() for n, v in re.findall(r"(?m)^\s*-\s*(\w+)\s*:\s*([^\n(]+)", part[1]) if re.search(r"[1-9]", v)] if part else []
+    import materials_check
+    import real_pictures as rp
+    shares = materials_check.shares(dna.read_text(encoding="utf-8", errors="replace")) if part else {}
+    names, sj = [n for n, v in shares.items() if v], Path(film.STYLE) / "style.json"
+    kit = {q["id"]: q for q in json.loads(sj.read_text(encoding="utf-8")).get("devices") or []} if sj.exists() else {}
+    say = {s["id"]: s for s in rp.scenes([dict(x, id=i, start=0.0, end=film.D(i)) for i, x in film.T.items()], kit, shares)}
     looks = (("pages", r"\bpage|headline|article|book|post\b|comment|document|quote"), ("people", r"portrait|person|people|face|cut-?out|photo"), ("sentence", r"sentence|words|title|typed|text on"),
              ("place", r"\bmap|timeline|chart|curve|bars|network|tree|logo|count|calendar|icon"))
-    out = [head, "Look over the materials once: they are guessed from the devices. A scene with two says both: footage 4, pages 3", ""]
+    out, none = [head, "Look over the materials once: they are guessed from the devices. A scene with two says both: footage 4, pages 3. A question mark: write \"materials\" into build/plan.json", ""], []
     for i, x in film.T.items():
         d = dev.get(str(x.get("reference_device") or "").upper())
         text = " ".join(str(v) for v in (d.name.replace("_", " "), d.doc) if v)[:240].lower() if d else ""
         got = next((n for n, r in looks if n in names and re.search(r, text)), "footage")
-        out.append(f"### {i} {x.get('anchor', '')}\n- Materials: {x.get('materials') or f'{got} {film.D(i):.1f}'}\n- Device: {x.get('reference_device') or 'plain footage'}\n- Picture: {x.get('subject', '')}\n")
+        q = say[i]
+        mat = ", ".join(f"{k} {v:.1f}" for k, v in q["mat"].items()) if q["mat"] and not q["lost"] else str(x.get("materials") or "") or ("?" if q["made"] and got == "footage" else f"{got} {film.D(i):.1f}")
+        none += [i] if mat == "?" else []
+        out.append(f"### {i} {x.get('anchor', '')}\n- Materials: {mat}\n- Device: {x.get('reference_device') or (('new: ' + str(x.get('new_effect') or 'made by hand')) if q['made'] else 'plain footage')}\n- Picture: {x.get('subject', '')}\n")
     f.write_text("\n".join(out), encoding="utf-8")
-    return f"build/SCENES.md: {len(film.T)} scenes, for materials_check.py"
+    return f"build/SCENES.md: {len(film.T)} scenes, for materials_check.py" + (f"\n{len(none)} made scenes do not say what they are made of ({' '.join(none)}): \"materials\" in build/plan.json, one of: {rp.allowed(shares)}" if none else "")
 
 
 def event_names(events, told):
@@ -1736,7 +1764,7 @@ def cue_faults(film, w, events):
             continue
         E = events.get(i) or kept_events(P, i)
         try:
-            sc.cue_time(c[1], R, {i: E}, 30)
+            sc.cue_time(c[1], R, {i: E}, film.FPS)
         except ValueError:
             if E:
                 wrong.setdefault(i, []).append(f"'{c[1].split(None, 1)[-1]}' (cue {n})")
@@ -1992,7 +2020,7 @@ def stretches(film, say=print):
         state = "reviewed" if back.exists() else f"with a reviewer for {(now - f.stat().st_mtime) / 60:.0f} min" if f.exists() else f"not yet: {why}" if why else "READY"
         ready += state == "READY"
         n[state.split(" ")[0]] = n.get(state.split(" ")[0], 0) + 1
-        say(f"{film.F(g[0])[0] / 30:6.1f}-{film.F(g[-1])[1] / 30:.1f} {w} {g[0]} to {g[-1]}: {state}")
+        say(f"{film.F(g[0])[0] / film.FPS:6.1f}-{film.F(g[-1])[1] / film.FPS:.1f} {w} {g[0]} to {g[-1]}: {state}")
     say(f"{ready} ready now, {n.get('with', 0)} with a reviewer, {n.get('reviewed', 0)} reviewed. A reviewer takes the next one himself: python shots/film.py review next")
     for w in groups_of(film):
         L = [f"  {i} | {x}" for i, x in findings(film, w) if " | MUST | " in x]
@@ -2049,7 +2077,7 @@ def sheets(film, g, wait):
 
 def review_page(film, ids, f):
     """the page of a reviewer: words with film seconds, what each scene is meant to be, what its files are said to show, where to look twice. Beside it what the scenes looked like then"""
-    A, Z = film.F(ids[0])[0] / 30, film.F(ids[-1])[1] / 30
+    A, Z = film.F(ids[0])[0] / film.FPS, film.F(ids[-1])[1] / film.FPS
     stuff = material(film.FILM, film.ASSETS)
     seen, hints = {x.split(":")[0]: x.split("| in it: ")[-1] for x in shows(film, ids, stuff)}, [*once(twice(film, set(ids), stuff), faults(film, ids, [], stuff=stuff))]
     k = list(film.T).index(ids[0])
@@ -2059,12 +2087,17 @@ def review_page(film, ids, f):
         out.append(f"(before: {p}, {film.T[p].get('subject', '')[:100]})")
     for i in ids:
         x, (p, q) = film.T[i], film.F(i)
-        out += [f"## {i} | {p / 30:.1f}-{q / 30:.1f} | {x.get('is') or x.get('subject', '')}"]
+        out += [f"## {i} | {p / film.FPS:.1f}-{q / film.FPS:.1f} | {x.get('is') or x.get('subject', '')}"]
         out += [f"   on purpose: {x['again']}"] if x.get("again") else []
         out += [f"   words on screen: {x['text']}"] if x.get("text") else []
-        out += ["   voice: " + " ".join(f"{y['word']}" + (f"@{y['start']:.1f}" if n % 4 == 0 else "") for n, y in enumerate(y for y in film._WORDS if p / 30 - .1 <= y["start"] < q / 30 - .05))]
+        out += ["   voice: " + " ".join(f"{y['word']}" + (f"@{y['start']:.1f}" if n % 4 == 0 else "") for n, y in enumerate(y for y in film._WORDS if p / film.FPS - .1 <= y["start"] < q / film.FPS - .05))]
         out += [f"   its files are said to show: {seen[i]}"] if i in seen else []
     out += ["", "# Look twice (found by a program, often harmless)", *(hints[:20] or ["nothing"])]
+    try:
+        import rulebook
+        out += ["", "# Ask of every scene. To the first one the answer has to be yes, to all others no; everything else is a finding", *(f"- {i} {q}" for i, q in rulebook.questions())]
+    except (ImportError, OSError, ValueError):          # a project beside a skill without them
+        pass
     src = {i: b for w in groups_of(film) if (film.FILM / "shots" / f"{w}.py").exists() for i, b in blocks((film.FILM / "shots" / f"{w}.py").read_text(encoding="utf-8")).items() if i in ids}
     f.parent.mkdir(parents=True, exist_ok=True)
     f.with_suffix(".json").write_text(json.dumps({"at": time.time(), "looked": {i: looks_now(film, i, src[i][1]) for i in ids if i in src}}), encoding="utf-8")
@@ -2075,16 +2108,16 @@ def review_page(film, ids, f):
 
 def review(film, a, b, say=print):
     """film.py review A B: the filmed stretch, for what only shows in motion. It takes whole scenes, those that begin between a and b: the stretch then begins with the first picture of its first scene"""
-    ids = [i for i in film.T if a - .05 <= film.F(i)[0] / 30 < b - .05]
+    ids = [i for i in film.T if a - .05 <= film.F(i)[0] / film.FPS < b - .05]
     if not ids:
         raise SystemExit(f"no scene begins between {a:g} and {b:g} s")
-    A, Z, name = film.F(ids[0])[0] / 30, film.F(ids[-1])[1] / 30, f"{a:g}_{b:g}"
+    A, Z, name = film.F(ids[0])[0] / film.FPS, film.F(ids[-1])[1] / film.FPS, f"{a:g}_{b:g}"
     f = film.FILM / "build" / "tables" / f"rev_{name}.md"
     review_page(film, ids, f)
     say(f"build/tables/{f.name}: {len(ids)} scenes")
     P = film._paths["project"]
     recs = [json.loads(q.read_text(encoding="utf-8")) for q in sorted((film.FILM / P / "build" / "shots").glob("*.json"))]
-    f.with_name("rev_shots.json").write_text(json.dumps({"fps": 30, "shots": sorted((r for r in recs if "start_f" in r), key=lambda r: r["start_f"])}), encoding="utf-8")
+    f.with_name("rev_shots.json").write_text(json.dumps({"fps": film.FPS, "shots": sorted((r for r in recs if "start_f" in r), key=lambda r: r["start_f"])}), encoding="utf-8")
     say(f"in the background, then look at review/motion_{name}/ and write review/{f.name}:\n  python \"$S\"/fast_render.py {P} --stretch {A:.2f}-{Z:.2f} --out review/{name}.mp4 --audio build/voice.wav --wait 240 && "
         f"python \"$S\"/motion_check.py review/{name}.mp4 --project {P} --scenes build/tables/rev_shots.json --words build/words.json --voice build/voice.wav --only {','.join(ids)} --no-pages --out review/motion_{name}")
 

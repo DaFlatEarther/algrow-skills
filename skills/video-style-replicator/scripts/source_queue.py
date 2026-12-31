@@ -4,7 +4,7 @@ source_queue.py - ONE sourcing queue per machine: every builder asks it, nobody 
 Wayback / news sites on its own. Per-host pacing, 429 back-off, a shared persistent cache, de-duplication across
 builders, one headless browser pool for page captures, and a wall-time cap per film with a report of what is missing.
 
-    python source_queue.py search  commons|openverse|images|archive|nasa "QUERY" [--n 20] [--video]
+    python source_queue.py search  commons|openverse|flickr|images|archive|nasa "QUERY" [--n 20] [--video]
     python source_queue.py meta    ARCHIVE_ID                       archive.org item: title, description, media files
     python source_queue.py info    "File:A.jpg" "File:B.jpg" ...    Commons file info (url, size, licence, author), batched
     python source_queue.py cat     CATEGORY [--n 200]               Commons category members (files + subcats)
@@ -16,7 +16,8 @@ builders, one headless browser pool for page captures, and a wall-time cap per f
            [--narrow] [--find "phrase" ...] [--scale 2] [--width 1920] [--hide CSS ...] [--limit 45] [--raw]
                                    --narrow: 470 css px wide at scale 3, for a quote the camera comes close to (a desktop page cuts it off);
                                    --find: the boxes of each phrase, line by line, in NAME.json (pixels of NAME_full.png).
-                                   A page over 16,000 px high is cut round the phrases and says so ("cut"); --top PX: another part.
+                                   A page over 16,000 px high is cut and says so ("cut"); a phrase further down gets a picture of its own
+                                   part, NAME_2 (_3, _4), named under "more" in NAME.json; --top PX: another part.
                                    Many pages: `batch` with {"kind": "capture", "url": ..., "out": "DIR/NAME", "narrow": true, "find": [...]}
     python source_queue.py window  SRC --ss S --t T --out CLIP.mp4 [--vf "crop=..,"]   1920x1080 30 fps cut + scdet + strip
     python source_queue.py cut     FILM ORDER [ORDER ...] [--record mat/w1.md]          many clips in one call, seconds of work, with their source lines
@@ -35,7 +36,8 @@ How it works
   - back-off: a 429 / 503 / "too busy" / "throttled" answer blocks that lane (Retry-After or "available in N seconds" is
     honoured; else 15 s, 30 s, 60 s ... 10 min). The block is stored on disk, so a restart does not hit the host again.
     Searches do not wait on a blocked lane: they go straight to the fallback (Commons full-text -> the matching Commons
-    category / Wikipedia article images -> Openverse; Openverse -> Commons);
+    category / Wikipedia article images -> Openverse; Openverse -> Commons; `images` last asks Flickr's search with its licence
+    filter: CC BY, CC0, public domain, 1024 px at most);
   - footage: `sheet` uses archive.org's own derived frames (<id>.thumbs) instead of downloading or seeking the video;
     `window` reads only the window over HTTP ranges when asked (--remote) and checks it (scdet + strip) in the same call;
   - a cache (sqlite + files) in $VSR_QUEUE_CACHE (default ~/.cache/vsr_source_queue), keyed by request / URL: searches
@@ -87,7 +89,7 @@ except Exception:  # noqa: BLE001
 
 PORT = int(os.environ.get("VSR_QUEUE_PORT", "8765"))
 CACHE = Path(os.environ.get("VSR_QUEUE_CACHE") or (Path.home() / ".cache" / "vsr_source_queue"))
-VERSION = 4                              # raised when the server's answers change: an older idle server is replaced
+VERSION = 5                              # raised when the server's answers change: an older idle server is replaced
 PAGES = int(os.environ.get("VSR_QUEUE_PAGES") or 0)                         # 0: 3 to 8, by the memory that is free when the browser starts
 IDLE_EXIT = float(os.environ.get("VSR_QUEUE_IDLE", "3600"))
 API_UA = "vsr-source-queue/1.0 (video research tool; paced, low request rate)"
@@ -112,6 +114,7 @@ LANES = {
 }
 CUT_GB, KEEP_GB = 0.6, 3.0               # memory of one 1080p cut; what stays free for the others
 SITE_LANE = (2, 1.0, None)               # any other host (news sites, blogs, mixkit, flickr static)
+FLICKR = {4: "CC BY 2.0", 7: "No known copyright restrictions", 8: "US government work", 9: "CC0", 10: "Public domain mark", 11: "CC BY 4.0"}      # its numbers for the free licences
 TTL = {"search": 7 * 86400, "meta": 30 * 86400, "info": 30 * 86400, "cat": 7 * 86400, "wayback": 30 * 86400,
        "cdx": 7 * 86400, "alts": 7 * 86400}
 
@@ -201,7 +204,7 @@ class Store:
         if not row or (ttl and now() - row[1] > ttl):
             return None
         v = json.loads(row[0])
-        for p in (v.get("path"), v.get("full"), v.get("strip")) if isinstance(v, dict) else ():
+        for p in (v.get("path"), v.get("full"), v.get("strip"), *(x["full"] for x in v.get("parts") or [])) if isinstance(v, dict) else ():
             if p and not Path(p).exists():       # cached file deleted by hand: redo
                 return None
         return v
@@ -334,7 +337,9 @@ class Lane:
         log(f"lane {self.name} blocked {secs:.0f} s: {why}")
 
     def backoff(self, retry_after, why):
-        secs = retry_after if retry_after else min(600, 15 * 2 ** max(0, self.strikes))
+        secs = retry_after or 15
+        if self.strikes:                           # refused again after the wait it asked for (Commons says "10 s" every time): longer each time
+            secs = max(secs, min(600, 15 * 2 ** self.strikes))
         self.block(secs, why)
         if self.group and "HTTP 429" in why:
             self.group.block(secs, why + f" (via {self.name})")
@@ -404,8 +409,8 @@ class Browser:
             page = await ctx.new_page()
             page.set_default_timeout(8000)
             try:
-                # the page has `timeout` s to answer; then come up to 10 s for its parts, 12 s for sheets asked again, 15 s for the pictures
-                return await asyncio.wait_for(self._do(page, url, png, full_png, timeout, wait_ms, scale, opt), timeout + 40)
+                # the page has `timeout` s to answer; then come up to 10 s for its parts, 12 s for sheets asked again, 15 s for the pictures, 25 s for words further down
+                return await asyncio.wait_for(self._do(page, url, png, full_png, timeout, wait_ms, scale, opt), timeout + 65)
             except asyncio.TimeoutError:
                 try:                                   # rescue: whatever is on screen now (page JS may be stuck)
                     await asyncio.wait_for(_cdp_shot(page, png), 5)
@@ -471,7 +476,7 @@ class Browser:
             return {title:document.title, text:t.length, head:t.slice(0,3000).toLowerCase(), font:ff, css:css,
                     h:Math.max(document.documentElement.scrollHeight, b?b.scrollHeight:0)}}""")
         Path(png).write_bytes(await do("shot"))
-        got, y0, whole, cut, why_not = {}, 0, False, None, None
+        got, y0, whole, cut, why_not, further = {}, 0, False, None, None, []
         try:
             got = await page.evaluate(web_capture.FIND_JS, opt.get("find") or [])
         except Exception:  # noqa: BLE001
@@ -483,11 +488,24 @@ class Browser:
                 shots = await asyncio.wait_for(W.afollow(W.screens(y0, tall, page.viewport_size["height"]), do), 15)
                 W.join_screens(shots, y0, tall, scale, full_png)
                 whole, cut = True, W.said_cut(info["h"], y0, tall, scale, boxes)
+                low = {k: boxes[k] for k in cut["outside"]} if cut and not opt.get("top") else {}
                 if cut:
                     boxes.update({k: None for k in cut["outside"]})
+                t2 = now()
+                while low and len(further) < 3 and now() - t2 < 15:      # words asked for that stand further down: a picture of their part, in the same visit
+                    y, tall = W.part_of(info["h"], scale, low)
+                    to = f"{full_png}.{len(further) + 2}.png"
+                    W.join_screens(await asyncio.wait_for(W.afollow(W.screens(y, tall, page.viewport_size["height"]), do), 10), y, tall, scale, to)
+                    c = W.said_cut(info["h"], y, tall, scale, low)
+                    out = set(c["outside"]) if c else set()
+                    if len(out) == len(low):
+                        break
+                    further.append({"full": to, "y0": y, "cut": c, "boxes": {**dict.fromkeys(boxes), **{k: v for k, v in low.items() if k not in out}}})
+                    low = {k: v for k, v in low.items() if k in out}
             except Exception as e:  # noqa: BLE001
-                y0, why_not = 0, f"no picture of the whole page: {type(e).__name__} {e}"[:160]
-        found = {"boxes": got.get("boxes"), "column": got.get("column"), "pics": got.get("pics"), "y0": y0, "whole": whole}
+                if not whole:
+                    y0, why_not = 0, f"no picture of the whole page: {type(e).__name__} {e}"[:160]
+        found = {"boxes": got.get("boxes"), "column": got.get("column"), "pics": got.get("pics"), "aside": got.get("aside"), "y0": y0, "whole": whole, "further": further}
         flat = _flat(png, 0.6 if embed else 6.0)            # a post is a small card on a wide white page
         wall = any(w in info["head"] for w in WALL)
         few = info["text"] <= (20 if embed else 150)
@@ -729,7 +747,7 @@ class Engine:
     def h_search(self, r, dl):
         prov = r.get("provider", "images")
         order = {"commons": ["commons", "commons_cat", "openverse"], "openverse": ["openverse", "commons", "commons_cat"],
-                 "images": ["commons", "commons_cat", "openverse"], "archive": ["archive"], "nasa": ["nasa"]}.get(prov, [prov])
+                 "images": ["commons", "commons_cat", "openverse", "flickr"], "archive": ["archive"], "nasa": ["nasa"]}.get(prov, [prov])
         errs = []
         for p in order:
             try:
@@ -787,6 +805,28 @@ class Engine:
                  "w": x.get("width"), "h": x.get("height"), "source": x.get("source"),
                  "license": f"CC {x.get('license', '').upper()} {x.get('license_version') or ''}".strip(),
                  "author": x.get("creator")} for x in d.get("results", [])]
+
+    def s_flickr(self, q, n, video, dl):
+        """Flickr's own search page with its licence filter; without an account a picture has 1024 px at most"""
+        if video:
+            raise Failed("flickr: photos only here")
+        t = self.http("https://www.flickr.com/search/?" + urllib.parse.urlencode({"text": q, "license": ",".join(map(str, FLICKR))}), dl, wait_block=False).decode("utf-8", "replace")
+        out, seen = [], set()
+        for m in re.finditer(r'\{"_flickrModelRegistry":"photo-lite-models"', t):
+            try:
+                o = json.JSONDecoder().raw_decode(t[m.start():])[0]
+                S = sorted((x["data"] for x in o["sizes"]["data"].values()), key=lambda x: int(x["width"]))
+                lic, who = FLICKR[int(o["license"])], o.get("pathAlias") or o["ownerNsid"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if S and o["id"] not in seen:
+                seen.add(o["id"])
+                small = next((x for x in S if int(x["width"]) >= 320), S[-1])
+                out.append({"title": o.get("title"), "url": "https:" + S[-1]["displayUrl"], "thumb": "https:" + small["displayUrl"], "page": f"https://www.flickr.com/photos/{who}/{o['id']}/",
+                            "w": int(S[-1]["width"]), "h": int(S[-1]["height"]), "source": "flickr", "license": lic, "author": o.get("realname") or o.get("username")})
+        if not out:
+            raise Failed("flickr: nothing (it wants every word: ask with fewer)")
+        return out[:n]
 
     def s_archive(self, q, n, video, dl):
         if video and "mediatype" not in q:
@@ -955,26 +995,32 @@ class Engine:
             except Deadline:
                 return None
 
-        def finish(res, one, whole):
-            """close the empty bands, give the boxes in pixels of the picture they belong to"""
-            f, sc = res.get("found") or {}, float(r.get("scale", 2))
+        def finish(res, one, whole, part=None):
+            """close the empty bands, give the boxes in pixels of the picture they belong to; part: a picture from further down the page"""
+            f, sc = {**(res.get("found") or {}), **(part or {})}, float(r.get("scale", 2))
             big = whole if whole and f.get("whole") and Path(whole).exists() else None
             row, y0 = None, f.get("y0", 0) if big else 0
             if big and not r.get("raw") and not web_capture.EMBED.search(r["url"]):      # (an embed is one small card on an empty page: all of it stays)
                 try:
                     row = web_capture.close_gaps(big, sc, [(a - y0, b - y0) for a, b in f.get("pics") or []])
-                    if row and not y0:                                # the first screen of the tidy page
+                    if row and not y0 and one:                        # the first screen of the tidy page
                         from PIL import Image
                         with Image.open(big) as im:
                             im.crop((0, 0, im.width, min(im.height, int(r.get("height", 1080) * sc)))).save(one, format="PNG", compress_level=3)
                 except Exception as e:  # noqa: BLE001
                     log(f"close_gaps: {e}")
             boxes = web_capture.boxes_px(f.get("boxes") or {}, sc, y0, row)
-            return {"scale": sc, "boxes_in": "full" if big else "path", "boxes": boxes, "missing": [k for k, v in boxes.items() if not v],
+            tall = (f.get("cut") or res.get("cut") or {}).get("to", 1e9)
+            aside = web_capture.boxes_px({"": [b for b in f.get("aside") or [] if y0 <= b[1] and b[1] + b[3] <= tall]}, sc, y0, row)[""]
+            return {"scale": sc, "boxes_in": "full" if big else "path", "boxes": boxes, "missing": [k for k, v in boxes.items() if not v], "aside": aside,
                     "column": {k: [round(x * sc) for x in v] for k, v in (f.get("column") or {}).items()}}
 
+        def parts(res):
+            """the pictures of the words further down, each with its boxes"""
+            return [{"full": p["full"], "cut": p["cut"], **finish(res, None, p["full"], p)} for p in (res.get("found") or {}).get("further") or []]
+
         def done(res):
-            return {**finish(res, str(png), str(full) if r.get("full", True) else None),
+            return {"parts": parts(res), **finish(res, str(png), str(full) if r.get("full", True) else None),
                     "path": str(png), "full": str(full) if full.exists() else None, "route": res["route"],
                     "used_url": res["url"], "title": res.get("title"), "status": res.get("status"),
                     "consent": res.get("consent"), "tries": tries, **more(res)}
@@ -1042,7 +1088,7 @@ class Engine:
             except Deadline:
                 break
         if best:
-            return {**finish(best, best["path"], best.get("full")), "path": best["path"], "full": best.get("full"), "route": best["route"] + " (unstyled)",
+            return {"parts": parts(best), **finish(best, best["path"], best.get("full")), "path": best["path"], "full": best.get("full"), "route": best["route"] + " (unstyled)",
                     "used_url": best["url"], "title": best.get("title"), "tries": tries, **more(best), "warning": "unstyled page" + (f"; {w}" if (w := more(best).get("warning")) else "")}
         raise Failed("no usable capture: " + "; ".join(f"{t['route']}:{t.get('why')}" for t in tries))
 
@@ -1397,10 +1443,16 @@ def save_capture(res, out):
         r = res["result"]
         big = r.get("out_full") if r.get("boxes_in") == "full" else r.get("out_path")
         info = {"page": r.get("used_url"), "title": r.get("title"), "file": Path(big or r.get("out_path") or out).name,
-                **{k: r.get(k) for k in ("scale", "boxes", "column", "missing")}, **{k: r[k] for k in ("not_loaded", "cut") if r.get(k)}}
+                **{k: r.get(k) for k in ("scale", "boxes", "column", "missing", "aside")}, **{k: r[k] for k in ("not_loaded", "cut") if r.get(k)}}
+        name = Path(out).name
+        for k, p in enumerate(r.get("parts") or [], 2):                  # what was asked for and stands further down: NAME_2_full.png with its own boxes
+            shutil.copyfile(p["full"], f"{out}_{k}_full.png")
+            info.setdefault("more", []).append(f"{name}_{k}")
+            info["missing"] = [m for m in info["missing"] or [] if not p["boxes"].get(m)]
+            Path(f"{out}_{k}.json").write_text(json.dumps({**{x: info[x] for x in ("page", "title")}, "file": f"{name}_{k}_full.png", **{x: p.get(x) for x in ("scale", "boxes", "column", "missing", "aside", "cut")}}, indent=1, ensure_ascii=False), encoding="utf-8")
+            print(f"  {name}_{k}: further down the page, with " + ", ".join(repr(m) for m, v in p["boxes"].items() if v), file=sys.stderr)
         Path(out + ".json").write_text(json.dumps(info, indent=1, ensure_ascii=False), encoding="utf-8")
         r["out_boxes"] = out + ".json"
-        name = Path(out).name
         web_capture.say_missing({k: v for k, v in (r.get("not_loaded") or {}).items()})
         for k in ("cut", "no_full", "warning"):
             if r.get(k):

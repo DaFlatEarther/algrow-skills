@@ -1041,7 +1041,7 @@ def main():
                 known.put(key, got)
         return [dict(c, query=q) for c in got if not blocked_source(c)]
 
-    waiting = list(shots_)
+    waiting = sorted(shots_, key=lambda x: bool(x.old))              # a second call goes on with the shots that have nothing yet
 
     def search():
         with lock:
@@ -1093,7 +1093,7 @@ def main():
                 more = any(x.busy for x in shots_) or not all(x.searched for x in shots_)
                 x = None
             else:
-                x = min(open_, key=lambda x: (x.n, x.at))
+                x = min(open_, key=lambda x: (bool(x.old), x.n, x.at))
                 c = x.found.pop(0)
                 if taken.get(c["url"], x.sid) != x.sid:              # another shot has this clip
                     return True
@@ -1176,6 +1176,10 @@ def main():
                 x.busy -= 1
         return True
 
+    def cut_off(x):
+        """no clip because the time was up, not because of its queries"""
+        return time.time() >= end and not x.kept and bool(not x.searched or x.found or x.busy)
+
     def write(x):
         """the ledger, after every clip: a run that is stopped has said what it brought"""
         mine = [dict(c, tier="generic") if c.get("provider") in set(provs) | {"youtube"} and c.get("tier") not in ("official", "real") else c for c in list(x.kept)]
@@ -1184,7 +1188,7 @@ def main():
         def upd(prev):
             other = [c for c in prev.get("candidates", []) if c.get("file") not in names and (c.get("tier") in ("official", "real") or c.get("kind") == "post" or (out / str(c.get("file"))).is_file())]
             pages = {r.get("page") for r in bad}
-            return {**prev, "line": x.s.get("line"), "queries": x.queries, "subject": x.s.get("subject"), "candidates": other + mine,
+            return {**prev, "line": x.s.get("line"), "queries": x.queries, "subject": x.s.get("subject"), "candidates": other + mine, "time_was_up": cut_off(x),
                     "rejected": [r for r in prev.get("rejected", []) if r.get("page") not in pages] + bad}
         with wlock:
             fresh = manifest_io.update(mpath, x.sid, upd)           # re-read + locked: other runs write this file too
@@ -1198,19 +1202,17 @@ def main():
     finders = [threading.Thread(target=side_by_side, args=(search, workers if pool else 8, end), daemon=True)]
     finders[0].start()
     side_by_side(one_clip, workers, end)
-    late = time.time() >= end
     shutil.rmtree(shelf, ignore_errors=True)
     known.close()
     for x in shots_:
         write(x)
-        print(f"  {x.sid}: {len(x.kept)} candidates, {len(x.rejected)} rejected by the checks" + ("" if x.searched else ", NOT SEARCHED IN TIME") + f"  ({x.queries[0]})")
+        print(f"  {x.sid}: {len(x.kept)} candidates, {len(x.rejected)} rejected by the checks" + (("" if not cut_off(x) else f", TIME WAS UP with {len(x.found)} found and not looked at") if x.searched else ", TIME WAS UP before it was searched") + f"  ({x.queries[0]})")
     if gone:
         print("  mixkit: left out " + ", ".join(f"{n} {w}" for w, n in gone.items()))
     print(f"{len(todo)} shots, {looked[0]} clips measured" + (f" (more than --measure {a.measure}: two for every shot)" if looked[0] > a.measure else "") + f" in {time.time() - t0:.0f} s")
-    short = [x.sid for x in shots_ if not x.kept]
-    if late and short:
-        print(f"THE TIME WAS OVER (--seconds {a.seconds:.0f}) before {', '.join(short)} had a clip: the same command goes on where this one stopped")
-    empty = [k for k, v in manifest.items() if not v["candidates"]]
+    if short := [x.sid for x in shots_ if cut_off(x)]:
+        print(f"THE TIME WAS OVER (--seconds {a.seconds:.0f}) before {', '.join(short)} had a clip. Their queries are not to blame: the same command goes on with these first")
+    empty = [k for k, v in manifest.items() if not v["candidates"] and not v.get("time_was_up")]
     print(f"-> {mpath}")
     ids = [str(s.get("id")) for s in todo if any((out / str(c.get("file"))).is_file() for c in (manifest.get(str(s.get("id"))) or {}).get("candidates", []))]
     if ids and not a.dry_run and not a.no_sheet:

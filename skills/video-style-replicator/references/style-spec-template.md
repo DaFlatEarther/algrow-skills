@@ -1,4 +1,4 @@
-<!-- Open this in step 1: copy it to style/STYLE.md and fill every section. Numbers, not adjectives: "median shot 2.1 s
+<!-- Open this on the long way of a pack, or without a kit: copy it to style/STYLE.md and fill every section. Numbers, not adjectives: "median shot 2.1 s
 (p10 0.9, p90 3.8), 28.6 cuts/min, 41 in the first 20 s", not "fast-paced". Delete this comment. -->
 # STYLE: <the style's own name, not the channel's>
 

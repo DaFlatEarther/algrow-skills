@@ -625,7 +625,11 @@ def main():
     if a.cmd == "render":
         import origin_check
         origin_check.require(a.project)              # rule R20: placeholder text filling the frame
-        return do_render(a)
+        import gatekeeper
+        job = gatekeeper.before_join(a.project)      # the lock of every render script: a film job only after a clean `run.py look`
+        code = do_render(a)
+        gatekeeper.joined(job, a.out)
+        return code
     if a.cmd == "scan":
         return do_scan(a)
     if a.cmd == "snap":

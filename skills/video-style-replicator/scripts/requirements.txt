@@ -13,6 +13,8 @@ yt-dlp>=2026.12.6           # YouTube b-roll (fast path) and reference links; ke
 # optional, for yt-dlp's fallback lookup (JS challenges): deno (default) or node on PATH
 # optional, the b-roll subject check (SigLIP, ~800 MB model downloaded once, CPU is fine):
 # torch  transformers  sentencepiece  protobuf      (CPU torch: --index-url https://download.pytorch.org/whl/cpu)
+# optional, ears for the sounds of a film (hear.py; its two models, CLAP Apache-2.0 and AST BSD-3-Clause, 964 MB, come once with `hear.py install`; CPU is fine):
+# torch  transformers      (the same two; without them hear.py measures the body of a sound only)
 # optional: keeps the channel reap and device clips on 4 cores (priority itself needs nothing)
 # psutil
 # optional: voice / effects separation for analyze.py sound --stems (slow on CPU)

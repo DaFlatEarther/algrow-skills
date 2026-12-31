@@ -35,7 +35,7 @@
       memo.set(e, v); return v;
     };
     const shown = (e) => (cs(e).visibility === "hidden" ? 0 : op(e));
-    const shownText = (x) => { const n = x.nodes; if (!n.length) return 0; const k = n.length > 8 ? [0, .15, .3, .45, .6, .75, .9, 1].map((f) => n[Math.round(f * (n.length - 1))]) : n; return k.reduce((a, b) => a + shown(b.parentElement), 0) / k.length; };
+    const shownText = (x) => { const n = x.nodes.filter((k) => k.parentElement); if (!n.length) return 0; const k = n.length > 8 ? [0, .15, .3, .45, .6, .75, .9, 1].map((f) => n[Math.round(f * (n.length - 1))]) : n; return k.reduce((a, b) => a + shown(b.parentElement), 0) / k.length; };
     const blurOf = (e) => { let b = 0; for (let p = e; p && p !== root.parentElement; p = p.parentElement) { const m = /blur\(\s*(\d*\.?\d+)/.exec(cs(p).filter); if (m) b = Math.max(b, +m[1]); } return b; };
     const name = (e) => { for (let p = e; p && p !== root; p = p.parentElement) if (p.dataset && p.dataset.part) return p.dataset.part; return e.tagName.toLowerCase(); };
     const srcOf = (e) => {
@@ -81,6 +81,7 @@
         try {
           const L = e.getTotalLength(), a = e.getPointAtLength(0), b = e.getPointAtLength(L), bb = e.getBBox(), per = 2 * (bb.width + bb.height);
           if (Math.hypot(a.x - b.x, a.y - b.y) > .06 * per || L < .7 * per || L > 1.25 * per) continue;       // an arrow or a scribble, not a box / ring
+          if (e.tagName === "path" && Array.from(e.parentElement.children).filter((p) => p !== e && p.tagName === "path" && cs(p).fill === "none" && Math.hypot(...((q, z) => [q.x - z.x, q.y - z.y])(p.getPointAtLength(0), p.getPointAtLength(p.getTotalLength()))) > 4).length >= 3) continue;      // the o of a word written by hand: open strokes stand beside it
         } catch { continue; }
         outl.push({ el: e, w: sw, svg: true, color: c.stroke });
       }
@@ -98,6 +99,7 @@
     const lines = (x) => {                            // the ink box of every line of a text
       const o = [];
       for (const n of x.nodes) {
+        if (!n.parentElement) continue;                 // the page has written its text anew since
         const g = document.createRange(); g.selectNodeContents(n);
         const [a, b] = fm(n);
         for (const r of g.getClientRects()) {
@@ -108,6 +110,7 @@
       }
       return o;
     };
+    const textNodes = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), o = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (n.nodeValue.trim()) o.push(n); return o; };
     const union = (l) => l.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], [1e9, 1e9, -1e9, -1e9]);
     const flat = (e, fn) => {                          // run fn with the transforms of e and everything above it off
       const s = up(e).filter((p) => p instanceof HTMLElement && cs(p).transform !== "none").map((p) => [p, p.style.getPropertyValue("transform"), p.style.getPropertyPriority("transform")]);
@@ -132,6 +135,27 @@
     const tr = texts.map(() => []), br = outl.map(() => []), mr = media.map(() => []), tops = [], states = [];
     const cards = all.filter((e) => e instanceof HTMLElement && !mediaSet.has(e) && bgOf(e) > .6), kr = cards.map(() => []);
     const mIdx = new Map(media.map((e, i) => [e, i]));
+
+    // how far a thing is turned on the screen, with all its parents: degrees from the nearest quarter turn, null when it lies in a real 3D camera or is pinned on a surface of a photo
+    const TURN = new Map(), cam = root.querySelector('[data-part^="cam"]');
+    let lin = new Map();
+    const matrix = (e) => {
+      if (!e || e === root.parentElement) return new DOMMatrix();
+      if (lin.has(e)) return lin.get(e);
+      let m;
+      if (e instanceof SVGElement && e.ownerSVGElement) { const q = e.getCTM && e.getCTM(); m = matrix(e.ownerSVGElement).multiply(q ? new DOMMatrix([q.a, q.b, q.c, q.d, 0, 0]) : new DOMMatrix()); }
+      else { const c = cs(e); m = matrix(e.parentElement); if (c.rotate && c.rotate !== "none") m = m.multiply(new DOMMatrix(`rotate(${/^-?[\d.]+deg$/.test(c.rotate) ? c.rotate : "0deg"})`)); if (c.transform !== "none") m = m.multiply(new DOMMatrix(c.transform)); }
+      lin.set(e, m); return m;
+    };
+    const turned = (e) => { const m = matrix(e); if (Math.max(...[m.m13, m.m23, m.m31, m.m32].map(Math.abs)) > .12 || Math.max(Math.abs(m.m14), Math.abs(m.m24)) > 1e-6) return null; const a = Math.atan2(m.m12, m.m11) * 180 / Math.PI; return a - 90 * Math.round(a / 90); };
+    const watchTurn = (t, e, kind, what, o, b) => {      // one sample: when, how far, where inside the camera's own move
+      if (o < .5 || !b || b[2] - b[0] < 24 || b[3] - b[1] < 12 || area(inter(b, [0, 0, W, H])) < .3 * area(b)) return;
+      const a = turned(e); if (a === null) return;
+      const c = cam && cam !== e && cam.contains(e) ? cam.getBoundingClientRect() : { left: 0, top: 0, width: W }, k = W / (c.width || W);
+      const id = kind + all.indexOf(e);                  // a box with its words in it is a card and a text: each has its own place
+      if (!TURN.has(id)) TURN.set(id, { e, kind, what, row: [] });
+      TURN.get(id).row.push([t, a, ((b[0] + b[2]) / 2 - c.left) * k, ((b[1] + b[3]) / 2 - c.top) * k, b]);
+    };
 
     // things that are drawn while the shot runs (a marker sweep, an underline, a circle, a bar): [how much of it is there, how visible it is, how much of it is in the frame]
     const num = (v, whole) => (/%$/.test(v) ? (parseFloat(v) / 100) * whole : parseFloat(v) || 0);
@@ -166,7 +190,7 @@
     const typed = texts.map(() => []);
     let html0 = root.textContent.length;
     for (const t of T) {
-      seek(t); memo = new Map();
+      seek(t); memo = new Map(); lin = new Map();
       if (texts.some((x) => x.nodes.some((n) => !n.isConnected)) || (T.indexOf(t) % 8 === 0 && root.textContent.length !== html0)) { html0 = root.textContent.length; scanTexts(); while (tr.length < texts.length) tr.push(Array(T.indexOf(t)).fill([0, null])); }
       texts.forEach((x, i) => { const o = shownText(x); tr[i].push(o > .03 ? [o, union(lines(x))] : [o, null]); });
       media.forEach((e, i) => { const o = shown(e); mr[i].push(o > .03 ? [o, R(e.getBoundingClientRect())] : [o, null]); });
@@ -174,6 +198,9 @@
         if (b.svg && c.strokeDasharray !== "none" && parseFloat(c.strokeDashoffset) / (parseFloat(c.strokeDasharray) || 1) > .05) o = 0;
         br[i].push(o > .03 ? [o, R(b.el.getBoundingClientRect())] : [o, null]); });
       cards.forEach((e, i) => { const o = shown(e); kr[i].push(o > .03 ? [o, R(e.getBoundingClientRect())] : [o, null]); });
+      texts.forEach((x, i) => { const q = tr[i][tr[i].length - 1]; watchTurn(t, x.el, "text", x.text.slice(0, 40), q[0], q[1]); });
+      media.forEach((e, i) => { const q = mr[i][mr[i].length - 1]; watchTurn(t, e, "picture", srcOf(e), q[0], q[1]); });
+      cards.forEach((e, i) => { const q = kr[i][kr[i].length - 1]; watchTurn(t, e, "card", "", q[0], q[1]); });
       for (const g of grow) { let v = drawn(g.e, g.kind); if (g.kind === "bar") v = v ? v[g.side] / g.max : 0; const b = R(g.on.getBoundingClientRect()); g.row.push([v, shown(g.on), area(b) ? area(inter(b, [0, 0, W, H])) / area(b) : 1, b]); }
       texts.forEach((x, i) => { while (typed.length < texts.length) typed.push(Array(T.indexOf(t)).fill(["", 0])); const q = tr[i][tr[i].length - 1], b = q[1];
         typed[i].push([b ? x.nodes.filter((n) => shown(n.parentElement) >= .5).map((n) => n.nodeValue).join("").replace(/[\s\u00a0]+/g, "") : "", b && area(b) ? area(inter(b, [0, 0, W, H])) / area(b) : 0]); });
@@ -184,18 +211,23 @@
           now.push([w, Math.round(q[1][0]), Math.round(q[1][1]), Math.round(q[1][3] - q[1][1])]); });
         const p = states[states.length - 1], key = now.map((q) => q[0]).join("\n"); if (!p || p[2] !== key) states.push([t, now, key]);
       }
-      const n = {};
+      const n = new Map();                               // by element: a wall of many small copies of one picture is no whole picture
       for (const fx of [.2, .5, .8]) for (const fy of [.2, .5, .8]) {
-        let k = "bg";
+        let k = "bg", who = null;
         for (const e of document.elementsFromPoint(fx * W, fy * H)) {
           if (!root.contains(e) || shown(e) < .5) continue;
-          if (mediaSet.has(e)) { k = srcOf(e) || "bg"; break; }
+          if (mediaSet.has(e)) { k = srcOf(e) || "bg"; who = e; break; }
           if (bgOf(e) > .9) { const b = e.getBoundingClientRect(); k = b.width * b.height > .9 * W * H ? "bg" : "card:" + name(e); break; }
         }
-        n[k] = (n[k] || 0) + 1;
+        const at = who || k, p = n.get(at) || [k, 0, who]; p[1] += 1; n.set(at, p);
       }
-      const [k, c] = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
-      tops.push([t, k, c]);
+      const [k, c, who] = [...n.values()].sort((a, b) => b[1] - a[1])[0], was = tops[tops.length - 1];
+      let stays = false;                                 // the picture before is still to be seen, smaller or aside: the camera moved, nothing was cut away
+      if (was && was[1] !== k && was[3] && shown(was[3]) >= .5) {
+        const b = inter(R(was[3].getBoundingClientRect()), [0, 0, W, H]);
+        stays = area(b) > .01 * W * H && document.elementsFromPoint((b[0] + b[2]) / 2, (b[1] + b[3]) / 2).find((e) => mediaSet.has(e) && shown(e) >= .5) === was[3];
+      }
+      tops.push([t, k, c, who, stays]);
     }
     const dt = step / fps;
     const speed = (a, b, d) => (!a || !b ? 0 : Math.max(Math.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2), Math.abs((a[2] - a[0]) - (b[2] - b[0])) / 2, Math.abs((a[3] - a[1]) - (b[3] - b[1])) / 2) / d);
@@ -218,6 +250,7 @@
     out.grows = [];
     const cover = (x, y, own) => { for (const e of document.elementsFromPoint(x, y)) { if (e === own || own.contains(e) || e.contains(own)) return null; if (root.contains(e) && shown(e) > .9 && cs(e).mixBlendMode === "normal" && (mediaSet.has(e) || bgOf(e) > .9)) return e; } return null; };
     const stays = Math.round(.5 / dt), off = (row, k1, out_) => row.findIndex((q, k) => k > k1 && out_(q, k) && !row.slice(k + 1, k + 1 + stays).some((z, n) => !out_(z, k + 1 + n)));   // gone and not back within half a second (a flash, a twin in another colour)
+    const says = (e) => { const q = e.closest("[data-mark]"), s = (q && q.dataset.mark) || ""; return /[^\W\d_]{2}|\d{2}/.test(s) ? s.slice(0, 60) : ""; };      // the printed words a marker lies on, as the page names them
     const leave = (o, k1, gone, own, at) => {            // a new layer over it also ends it: looked at for the half second that counts
       let was; for (let k = k1; k <= N && T[k] <= T[k1] + .5 && (gone < 0 || k < gone); k++) { seek(T[k]); memo = new Map(); const [x, y] = at(k); if (x < 2 || y < 2 || x > W - 2 || y > H - 2) break; const c = cover(x, y, own); if (k === k1) was = c; else if (c && c !== was) { gone = k; break; } }
       out.grows.push({ ...o, done: T[k1], gone: gone < 0 ? null : T[gone] });
@@ -231,7 +264,7 @@
         i = j; if (v[j] - lo < .3 || j - from < 1) continue;
         const k1 = from + v.slice(from, j + 1).findIndex((x) => x >= .98 * v[j]), was = g.row[k1], gone = off(g.row, k1, (q, k) => q[1] < .5 * was[1] || q[2] < .5 * was[2] || v[k] < .5 * v[j]);
         const under = texts.find((x) => x.el === g.on || g.on.contains(x.el));
-        leave({ kind: g.kind, part: name(g.on), text: under ? under.text.slice(0, 60) : "", from: T[from], share: Math.round(v[j] * 100) / 100, box: was[3] }, k1, gone, g.on, (k) => { const b = g.row[k][3]; return [b[0] + .7 * (b[2] - b[0]), (b[1] + b[3]) / 2]; });
+        leave({ kind: g.kind, part: name(g.on), text: under ? under.text.slice(0, 60) : "", mark: says(g.e), from: T[from], share: Math.round(v[j] * 100) / 100, box: was[3] }, k1, gone, g.on, (k) => { const b = g.row[k][3]; return [b[0] + .7 * (b[2] - b[0]), (b[1] + b[3]) / 2]; });
       }
     }
     texts.forEach((x, i) => {
@@ -265,6 +298,11 @@
           if ((cs(p).maskImage || cs(p).webkitMaskImage || "none") !== "none") o.faded = true;
         }
         cutBy(ls, [0, 0, W, H], "frame");
+        // it lies under a clip, a photo or a full box (a cut-out has holes: that is none): nobody sees it at this second, so nothing of it is measured
+        const lies = (px, py) => { for (const e of document.elementsFromPoint(px, py)) { if (x.el.contains(e) || e.contains(x.el)) return false; if (root.contains(e) && shown(e) >= .95 && (mediaSet.has(e) ? /\.(jpe?g|mp4|webm|mov)$/i.test(srcOf(e) || "") : bgOf(e) > .9)) return true; } return false; };
+        const under = ls.every((l) => { const b = inter(l, [0, 0, W, H]); return area(b) <= 0 || [.04, .35, .65, .96].every((f) => lies(b[0] + f * (b[2] - b[0]), (b[1] + b[3]) / 2)); });
+        if (under) { if (o.cut && o.cut.by === "frame" && o.cut.at === T[k]) o.cut = null; continue; }
+        o.seen = true;
         if (o.cut && o.cut.by === "frame" && !o.faded) {
           const l = ls.find((q) => q[0] < 0 || q[2] > W) || ls[0], ex = o.cut.side === "left" ? 5 : o.cut.side === "right" ? W - 5 : Math.min(W - 5, Math.max(5, (l[0] + l[2]) / 2)),
             ey = o.cut.side === "top" ? 5 : o.cut.side === "bottom" ? H - 5 : Math.min(H - 5, Math.max(5, (l[1] + l[3]) / 2));
@@ -284,7 +322,7 @@
           break;
         }
       }
-      out.texts.push(o);
+      if (o.seen || !o.ink) out.texts.push(o);
     });
 
     out.media = [];
@@ -320,6 +358,8 @@
       const tnear = (e) => up(e).find((p) => p instanceof HTMLElement && cs(p).transform !== "none") || root, mine = tnear(par);
       const o = { part: name(b.el), stroke: b.w, svg: b.svg, color: b.color, box: rr, hold: [T[h[0]], T[h[1]]], at: T[k], round: ["ellipse", "circle"].includes(b.el.tagName) };
       const same = (e) => { const p = tnear(e.parentElement || root); return p === mine; };
+      const says = b.el.closest("[data-target]"), aim = says && says.dataset.target;                                    // the page says it: data-target = a selector, or the data-part of what stands inside
+      if (aim) { let q = null; try { q = root.querySelector(aim); } catch {} q = q || root.querySelector(`[data-part="${CSS.escape(aim)}"]`); if (q) { const l = lines({ nodes: textNodes(q) }); o.says = R(l.length && !q.querySelector("img,video,canvas") ? union(l) : q.getBoundingClientRect()); } }
       flat(par, () => {
         const raw = b.el.getBoundingClientRect(), f = R(raw); o.flat = f;
         const mid_ = b.svg ? f : [f[0] + b.w / 2, f[1] + b.w / 2, f[2] - b.w / 2, f[3] - b.w / 2]; o.line = mid_.map(r1);
@@ -416,10 +456,24 @@
       const b = kr[i].find((r) => r[1] && r[0] > .7); out.cards.push({ part: name(e), share: r1(mx * 100) / 100, box: b ? b[1] : null, empty: r1(best * 100) / 100, empty_until: at });
     });
 
+    // what stands turned: the longest stretch in which it neither turns nor travels
+    out.turned = [];
+    for (const x of TURN.values()) {
+      const e = x.e;
+      let best = null, k0 = 0; const q = x.row;
+      for (let k = 1; k <= q.length; k++) {
+        const dt = k < q.length ? q[k][0] - q[k - 1][0] : 9;
+        if (dt < .2 && Math.abs(q[k][1] - q[k0][1]) < .3 && Math.hypot(q[k][2] - q[k - 1][2], q[k][3] - q[k - 1][3]) < 45 * dt) continue;
+        const long = q[k - 1][0] - q[k0][0]; if (!best || long > best[0]) best = [long, k0, k - 1]; k0 = k;
+      }
+      if (!best || best[0] < .3 || Math.abs(q[best[1]][1]) < .3) continue;
+      const names = up(e).map((p) => p.dataset && p.dataset.part).filter(Boolean);
+      out.turned.push({ part: name(e), names, kind: x.kind, what: x.what, turn: Math.round(q[best[1]][1] * 100) / 100, t0: r1(q[best[1]][0] * 100) / 100, t1: r1(q[best[2]][0] * 100) / 100, box: q[best[1]][4] });
+    }
     out.states = states.map(([t, now]) => [r1(t * 100) / 100, now]);
     // what fills the frame, as runs
     out.tops = [];
-    for (const [t, k, c] of tops) { const p = out.tops[out.tops.length - 1]; if (p && p.key === k) { p.t1 = t; p.n = Math.max(p.n, c); } else out.tops.push({ key: k, t0: t, t1: t, n: c }); }
+    for (const [t, k, c, , stays] of tops) { const p = out.tops[out.tops.length - 1]; if (p && p.key === k) { p.t1 = t; p.n = Math.max(p.n, c); } else { if (p && stays) p.stays = 1; out.tops.push({ key: k, t0: t, t1: t, n: c }); } }
     for (let i = 1; i < out.tops.length; i++) out.tops[i].t0 = out.tops[i - 1].t1 = (out.tops[i].t0 + out.tops[i - 1].t1) / 2;   // between two samples
     if (out.tops.length) out.tops[out.tops.length - 1].t1 = dur;
     if (out.texts.length) { seek(T[N]); memo = new Map(); texts.forEach((x) => { const o = out.texts.find((q) => q.i === texts.indexOf(x)); if (o) o.end_blur = r1(blurOf(x.el)); }); }

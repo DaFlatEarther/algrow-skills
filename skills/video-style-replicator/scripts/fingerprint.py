@@ -2,21 +2,23 @@
 
   fingerprint.py measure VIDEO... --out style/fingerprint.json     the reference's range (whole videos of ONE era)
   fingerprint.py gate FILM --ref style/fingerprint.json --out review/fingerprint.json    exit 1 when out of range
+  fingerprint.py empty VIDEO... --into style/fingerprint.json      adds the share of empty pictures to a kit measured before (key pictures only, seconds a video)
   fingerprint.py sheet VIDEO --out sheet.jpg [--from 0 --to 60 --step 1 --cols 10]       timeline sheet with times (no --step: the
                        whole stretch in about 120 pictures; from 4 s a step on, the nearest key picture with its true time, --exact: not)
   fingerprint.py blind FILM --ref VIDEO... --out review/blind       unlabelled strips for a reviewer; key kept apart
 
 What is measured, on 4 small pictures per second: share of dark, white and coloured pixels, each colour family, black
 gaps, movement, and WORLDS. A world is a stretch that keeps the same ground and palette; things may be added in it and
-the camera may travel. Worlds per minute and the time spent in long worlds are what a viewer feels as "his pacing"; the
-cut count does not show it.
+the camera may travel. Worlds per minute, the time spent in long worlds and the pictures a minute (cuts_per_min, counted like
+`channel start` counts the channel) are together what a viewer feels as "his pacing". And how many pictures are empty: white, paper or one flat colour
+with nothing on it (lib/empty_share.py, rule R37); a film may have 1.6 times the channel's emptiest video, not more.
 """
 import argparse, json, random, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cv2, numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-import priority  # noqa: E402  (shared level, and no efficiency mode)
+import channel_feel, empty_share, priority  # noqa: E401,E402  (shared level, and no efficiency mode)
 
 FPS, W, H = 4, 160, 90
 # metric: (absolute tolerance added round the reference's own min-max, what to do when it is out)
@@ -32,7 +34,9 @@ GATE = {
     "black_time_pct": (6, "black gaps outside the channel's rate"),
     "worlds_per_min": (2.5, "the film changes world too often or too rarely: merge shots into scenes, or split them"),
     "long_world_pct": (15, "share of time in worlds of 8 s or more is off: plan in scenes, add things inside a world"),
+    "cuts_per_min": (.15, "more or fewer pictures a minute than the channel: let them stand until their words are over, or give each noun its own"),
 }
+SHARE = {"cuts_per_min"}                                 # tolerance as a share of the channel's own value
 
 
 def duration(v):
@@ -63,11 +67,15 @@ def measure(v):
          "white_pct": pc((val > 200) & (s < 40)), "coloured_pct": pc(col)}
     for k, m in fam.items():
         o[k + "_pct"] = pc(col & m)
+    o["_each"] = {k: [round(100 * float(x), 1) for x in m.reshape(n, -1).mean(1)] for k, m in
+                  dict({k + "_pct": col & m for k, m in fam.items()}, dark_pct=val < 60, white_pct=(val > 200) & (s < 40), coloured_pct=col).items()}      # every picture by itself: which scenes make the number
     o["black_time_pct"] = pc(val.reshape(n, -1).mean(1) < 4)
     g = f[..., 1].astype(np.int16)
     o["moving_time_pct"] = pc(np.abs(np.diff(g, axis=0)).reshape(n - 1, -1).mean(1) > .25)
-    hist = []
-    for x in hsv[::2]:                                   # half seconds
+    hist, lit = [], np.flatnonzero(val.reshape(n, -1).mean(1) >= 8)          # the black before the first and after the last picture is no place
+    lit = (lit[0], lit[-1] + 1) if len(lit) else (0, n)
+    n_lit = lit[1] - lit[0]
+    for x in hsv[lit[0]:lit[1]:2]:                       # half seconds
         q = cv2.calcHist([x], [0, 1, 2], None, [8, 4, 6], [0, 180, 0, 256, 0, 256]).flatten()
         hist.append(np.sqrt(q / q.sum()))
     runs, start, ref = [], 0, hist[0]
@@ -78,24 +86,50 @@ def measure(v):
             ref = .8 * ref + .2 * hist[i]; ref = ref / np.linalg.norm(ref)
     runs.append((start / 2, len(hist) / 2))
     L = np.array([b - a for a, b in runs])
-    o["worlds_per_min"] = round(len(L) / (n / FPS / 60), 1)
+    o["worlds_per_min"] = round(len(L) / (n_lit / FPS / 60), 1)
     o["world_median_s"] = round(float(np.median(L)), 1)
     o["long_world_pct"] = round(100 * float(L[L >= 8].sum() / L.sum()), 1)
-    o["worlds"] = [[a, b] for a, b in runs]
+    o["worlds"] = [[round(a + lit[0] / FPS, 1), round(b + lit[0] / FPS, 1)] for a, b in runs]
+    import first_look
+    o["cuts_per_min"], o["shot_median_s"], o["short_picture_s"], o["shot_spread"] = first_look.pace(v, n / FPS, short=True)
+    o.update(empty_share.numbers(empty_share.of_video(v)))
     return o
+
+
+def ends(rows):
+    """the lowest and the highest of every number over the videos"""
+    return {k: [min(r[k] for r in rows), max(r[k] for r in rows)] for k in (*GATE, *empty_share.KEYS, empty_share.SAID, "short_picture_s", "shot_spread") if all(k in r for r in rows)}
+
+
+def cmd_empty(a):
+    f = Path(a.into); d = json.loads(f.read_text(encoding="utf-8")); got = {}
+    with ThreadPoolExecutor(2) as ex:
+        for v, n in zip(a.videos, ex.map(lambda v: empty_share.numbers(empty_share.of_video(v)), a.videos)):
+            got[Path(v).name] = n; print(Path(v).name, json.dumps(n), flush=True)
+    for r in d.get("videos") or []:
+        r.update(got.get(r.get("video"), {}))
+    rows = [n for n in got.values() if n]
+    if not rows:
+        sys.exit("no picture could be read from these videos")
+    d.setdefault("range", {}).update({k: [min(r[k] for r in rows), max(r[k] for r in rows)] for k in rows[0]})
+    f.write_text(json.dumps(d, indent=1), encoding="utf-8"); print("->", f)
+
+
+def room(k, span):
+    return GATE[k][0] * (span[0] + span[1]) / 2 if k in SHARE else GATE[k][0]
 
 
 def cmd_measure(a):
     with ThreadPoolExecutor(2) as ex:
-        rows = list(ex.map(measure, a.videos))
+        rows = [{k: v for k, v in r.items() if k != "_each"} for r in ex.map(measure, a.videos)]
     for r in rows:
         print(json.dumps({k: v for k, v in r.items() if k != "worlds"}))
-    rng = {k: [min(r[k] for r in rows), max(r[k] for r in rows)] for k in GATE}
+    rng = ends(rows)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps({"range": rng, "videos": rows}, indent=1), encoding="utf-8")
     if len(rows) < 2:
         print("NOTE one video only: the range is one point. Add a second whole video of the same era when there is one.")
-    wide = [k for k, (lo, hi) in rng.items() if hi - lo > 3 * GATE[k][0]]
+    wide = [k for k, (lo, hi) in rng.items() if k in GATE and hi - lo > 3 * room(k, (lo, hi))]
     if wide:
         print("WARNING these videos do not share one look (" + ", ".join(wide) + "): two eras or formats are mixed. Keep one.")
     print("->", a.out)
@@ -103,14 +137,26 @@ def cmd_measure(a):
 
 def cmd_gate(a):
     ref = json.loads(Path(a.ref).read_text(encoding="utf-8"))["range"]
-    m = measure(a.film); bad = []
-    for k, (tol, why) in GATE.items():
-        lo, hi = ref[k]; ok = lo - tol <= m[k] <= hi + tol
+    m = measure(a.film); bad = []; each = m.pop("_each")
+    for k, (_, why) in GATE.items():
+        if k not in ref:                                 # a kit measured before this number existed
+            continue
+        lo, hi = ref[k]; tol = room(k, ref[k]); ok = lo - tol <= m[k] <= hi + tol
         print(f"{'ok ' if ok else 'OUT'} {k:16s} film {m[k]:6.1f}   reference {lo:.1f} to {hi:.1f}" + ("" if ok else f"   {why}"))
         if not ok:
             bad.append(k)
+    if "shot_spread" in ref:                             # one side only: a film may be more uneven than its channel, never flatter
+        low = channel_feel.EVEN * ref["shot_spread"][0]; flat = m["shot_spread"] < low
+        print(f"{'OUT' if flat else 'ok '} {'shot_spread':16s} film {m['shot_spread']:6.2f}   reference {ref['shot_spread'][0]:.2f} to {ref['shot_spread'][1]:.2f}" + (f"   {channel_feel.UNEVEN}" if flat else ""))
+        bad += ["shot_spread"] if flat else []
+    if not any(k in ref for k in empty_share.KEYS):
+        print("note:", empty_share.OLD)
+    much = {k for k, *_ in empty_share.over(m, ref)}
+    for k in [k for k in empty_share.KEYS if k in ref and k in m]:
+        print(f"{'OUT' if k in much else 'ok '} {k:16s} film {m[k]:6.1f}   reference {ref[k][0]:.1f} to {ref[k][1]:.1f}" + (f"   {empty_share.KEYS[k]}: {empty_share.DO}" if k in much else ""))
+    bad += sorted(much)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.out).write_text(json.dumps({"film": m, "reference": ref, "out": bad}, indent=1), encoding="utf-8")
+    Path(a.out).write_text(json.dumps({"film": m, "reference": ref, "out": bad, "each": {"fps": FPS, **{k: each[k] for k in bad if k in each}}}, indent=1), encoding="utf-8")
     print("FINGERPRINT", "OUT OF RANGE: " + ", ".join(bad) if bad else "OK"); sys.exit(bool(bad))
 
 
@@ -178,6 +224,7 @@ if __name__ == "__main__":
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("measure"); p.add_argument("videos", nargs="+"); p.add_argument("--out", required=True); p.set_defaults(f=cmd_measure)
     p = sp.add_parser("gate"); p.add_argument("film"); p.add_argument("--ref", required=True); p.add_argument("--out", default="review/fingerprint.json"); p.set_defaults(f=cmd_gate)
+    p = sp.add_parser("empty"); p.add_argument("videos", nargs="+"); p.add_argument("--into", required=True); p.set_defaults(f=cmd_empty)
     p = sp.add_parser("sheet"); p.add_argument("video"); p.add_argument("--out", required=True); p.add_argument("--from", dest="frm", type=float, default=0)
     p.add_argument("--to", type=float); p.add_argument("--step", type=float); p.add_argument("--exact", action="store_true", help="the picture of each time itself, also with long steps"); p.add_argument("--cols", type=int, default=10); p.add_argument("--no-times", action="store_true"); p.set_defaults(f=cmd_sheet)
     p = sp.add_parser("blind"); p.add_argument("film"); p.add_argument("--ref", nargs="+", required=True); p.add_argument("--out", default="review/blind")

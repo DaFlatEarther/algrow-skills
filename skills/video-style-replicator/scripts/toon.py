@@ -52,7 +52,7 @@ class Server:
             def do_POST(self):
                 q = parse_qs(urlparse(self.path).query); b = self.rfile.read(int(self.headers["Content-Length"])); me.sinks[q["part"][0]](int(q["f"][0]), b)
                 self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
-        http.server.ThreadingHTTPServer.request_queue_size = 256
+        http.server.ThreadingHTTPServer.request_queue_size = 256; http.server.ThreadingHTTPServer.handle_error = lambda *x: None      # the browser hangs up on what it no longer needs
         self.s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(H, directory=str(d))); self.url = f"http://127.0.0.1:{self.s.server_port}/"
         threading.Thread(target=self.s.serve_forever, daemon=True).start()
 
@@ -187,7 +187,7 @@ def new(a):
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest="cmd", required=True)
 x = s.add_parser("new"); x.add_argument("dir"); x.add_argument("--look", default="plain"); x.add_argument("--empty", action="store_true")
-x = s.add_parser("still"); x.add_argument("dir"); x.add_argument("times"); x.add_argument("--out", default="still")
+x = s.add_parser("still"); x.add_argument("dir"); x.add_argument("times"); x.add_argument("--out", default="still", type=lambda v: re.sub(r"[^\w.-]+", "_", v).strip("_") or "still", help="a name, not a folder: DIR/review/NAME.jpg")
 x = s.add_parser("strip"); x.add_argument("dir"); x.add_argument("span"); x.add_argument("--fps", type=float, default=10); x.add_argument("--out", default="strip")
 x = s.add_parser("render"); x.add_argument("dir"); x.add_argument("--dur", type=float); x.add_argument("--parts", type=int, default=4); x.add_argument("--at-once", type=int, default=2); x.add_argument("--only", default=""); x.add_argument("--from", dest="t0", type=float); x.add_argument("--to", dest="t1", type=float); x.add_argument("--crf", type=int, default=16)
 x = s.add_parser("check"); x.add_argument("dir"); x.add_argument("--every", type=float, default=.5); x.add_argument("--dur", type=float)

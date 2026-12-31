@@ -32,7 +32,7 @@ WHAT = {
     "cutout.py": "pictures", "yt_fast.py": "downloads", "reap_channel.py": "downloads", "fingerprint.py": "looking", "transitions_find.py": "looking", "transitions_pairs.py": "looking",
     "look.py": {"strips": "looking", "": "filming"}, "prove.py": "filming", "fast_render.py": "filming", "local_render.py": "filming", "finish_film.py": "filming", "motion_blur.py": "filming",
     "pod_pipeline.py": "filming", "render_edl.py": "filming", "copies.py": "filming", "compare.py": {"prove": "filming", "device": "filming", "": "checks"}, "shotbook.py": "building", "hf_build.py": "building",
-    "build_timeline.py": "building", "mix_audio.py": "building", "sfx_vary.py": "building", "run.py": {"wait": None, "": "checks"},
+    "build_timeline.py": "building", "mix_audio.py": "building", "sfx_vary.py": "building", "sounds.py": {"find": "downloads", "": "building"}, "run.py": {"wait": None, "": "checks"},
 }
 _run = {}
 
@@ -65,6 +65,8 @@ def job(argv=()):
                     break
                 seen.add(d)
                 if (d / "RUN.json").is_file():
+                    if a != "." and '"finished"' in (d / "RUN.json").read_text(encoding="utf-8", errors="replace"):
+                        break                                                  # a finished kit or film that is only read: its clock stands still
                     return d
         except (OSError, ValueError):
             continue

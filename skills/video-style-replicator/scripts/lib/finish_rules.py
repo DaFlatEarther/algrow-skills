@@ -16,6 +16,9 @@ Rules measured here (row check -> rule):
     cut-early                                            R6   a marker, line, typed text or counter is complete and rests before it goes
     unfinished-move                                      R3   a short shot cut while its picture still moves fast
     label-leaves, label-moving                           R8   a label stays, still, until the cut
+    tilted                                               R39  nothing stands turned: texts, cards, labels, stickers, signs, documents, cut pictures (more than 0.5 degrees at rest)
+    page-soft                                            R41  the marked words of a page (meta type "page", or a marker with data-mark) are sharp enough to be read
+    flash-picture                                        R38  two whole pictures in one scene, one of them gone before it is seen
     card-margin                                          R10  text keeps its margin inside a card
     text-list (a hint)                                   R13  a list of words where the real things could be shown
     phrase-punctuation, phrase-order, phrase-fragment    R12  a phrase split over several texts reads as one sentence
@@ -26,6 +29,9 @@ Shot record fields (meta of Book.shot; every time in film seconds, every box in 
     boxes    = [{"box": [x0,y0,x1,y1], "target": [x0,y0,x1,y1], "at": t, "kind": "text|screen|object"}]
     insets   = [{"quad": [[x,y] TL,TR,BR,BL], "at": t, "src": file, "src_t": s}]
     cards    = [{"box": [...], "zone": [...], "pad": px, "settled": t, "end": t}]
+    (an outline in the page may say it itself: data-target="the data-part, or a selector, of what stands inside")
+    in_place = "why" | {part: "why"}                     a thing that lies turned because its own photo is seen from there
+    turn     = degrees | {part: degrees}                 how far a canvas draws a thing turned (its page cannot be measured)
 A reason must have at least 3 words: it is printed in the report for the reviewer.
 A device can say the same in itself, once, so that no shot and no proof has to repeat it. On the root of its page, or on one part of it:
     data-ends="handover 5.4"    from second 5.4 of the scene it gives the screen to the next clip: its words go, its layers are short
@@ -57,7 +63,7 @@ SEQ = re.compile(r"^(.*?)[_-]?(\d+)\.(png|jpg|jpeg|webp)$", re.I)
 
 # what somebody who only watches would call a mistake; every other row of the finish rules is a hint for the one who builds
 VIEWER = {"text-cut", "picture-text-cut", "box-cut", "box-through-text", "empty-card", "inset-gap", "inset-spill", "strip-fullframe", "arrow-undrawn", "not-measured",
-          "text-box", "off-frame", "cropped", "unreadable", "empty-start", "flash", "missing"}
+          "text-box", "tilted", "page-soft", "flash-picture", "off-frame", "cropped", "unreadable", "empty-start", "flash", "missing"}
 
 
 def seen_by_viewer(check, detail=""):
@@ -83,6 +89,11 @@ def min_hold(style):
     if med and p10 and float(p10) < thr and float(med) > float(p10):
         share = .1 + .4 * (math.log(thr) - math.log(float(p10))) / (math.log(float(med)) - math.log(float(p10)))
     return round(thr, 3), round(min(.5, max(.02, share)), 2)
+
+
+def flash_least(style):
+    import flash_pictures
+    return flash_pictures.own_time(Path(style).with_name("fingerprint.json")) if style else flash_pictures.ANY
 
 
 def _why(d, *keys):
@@ -197,7 +208,7 @@ class Eyes:
             self.c = json.loads(self.f.read_text(encoding="utf-8"))
         except Exception:                                                   # noqa: BLE001
             self.c = {}
-        self.imgs = {}
+        self.imgs, self._hole = {}, {}
 
     def save(self):
         self.f.write_text(json.dumps(self.c), encoding="utf-8")
@@ -254,18 +265,32 @@ class Eyes:
 
     def ink_at(self, src, x, y0, y1, vertical=True, back=14):
         """share of a 2 px strip at x (or y) that is ink, against the paper colour of the same line"""
-        a = np.asarray(self.image(src)).astype(int)
+        a, hole = np.asarray(self.image(src)).astype(int), self.hole(src)
         y0, y1 = int(max(0, y0)), int(y1)
         if vertical:
             x = int(min(max(1, x), a.shape[1] - 2))
+            gone = None if hole is None else hole[y0:y1, x - 1:x + 1].any(axis=1)
             strip, near = a[y0:y1, x - 1:x + 1].mean(axis=1), a[y0:y1, max(0, x - back * 6):x + 1].reshape(-1, 3)
         else:
             x = int(min(max(1, x), a.shape[0] - 2))
+            gone = None if hole is None else hole[x - 1:x + 1, y0:y1].any(axis=0)
             strip, near = a[x - 1:x + 1, y0:y1].mean(axis=0), a[max(0, x - back):x + 1, y0:y1].reshape(-1, 3)
         if not len(strip) or not len(near):
             return 0.
         paper = np.median(near, axis=0)
-        return float((np.abs(strip - paper).sum(axis=1) > 150).mean())
+        ink = np.abs(strip - paper).sum(axis=1) > 150
+        return float((ink if gone is None else ink & ~gone).mean())             # the torn outline of a cut-out sticker is no letter
+
+    def hole(self, src):
+        """where a cut-out picture has nothing (None: a picture without transparency)"""
+        if src not in self._hole:
+            from PIL import Image
+            while len(self._hole) > 6:
+                self._hole.pop(next(iter(self._hole)), None)
+            with Image.open(self.path(src)) as im:
+                self._hole[src] = np.asarray(im.convert("RGBA"))[..., 3] < 200 if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info else None
+            return self._hole[src]
+        return self._hole.get(src)
 
     def screen_edges(self, src, quad):
         """where the photo's real screen ends, seen from inside the footage: per side and third, the offset (% of the
@@ -373,6 +398,16 @@ def said_in_page(project, sid):
     return root, parts, marks
 
 
+def change_of_picture(project, sid):
+    """(seconds in which this scene arrives, seconds in which the next one pushes it away), as transitions.py wrote them into the page (`arrive`)"""
+    try:
+        q = re.search(r"const TWO_=(\{.*?\}),twin_=", (Path(project) / "compositions" / f"{sid}.html").read_text(encoding="utf-8"))
+        d = json.loads(q[1]) if q else {}
+    except (OSError, ValueError):
+        return 0., 0.
+    return len(d.get("in") or []) / 30, len(d.get("out") or []) / 30
+
+
 def own_words(r, m, project, dur, devices=None):
     """the record's meta plus what its device says about itself (_ends, _starts: seconds of the scene; _marks: marker parts)"""
     root, parts, marks = said_in_page(project, r["id"])
@@ -380,7 +415,13 @@ def own_words(r, m, project, dur, devices=None):
     ends, starts = (m.get(k) or root.get(k) or dev.get(k) for k in ("ends", "starts"))
     labels = list(m.get("labels") or []) + [dict(part=p, leaves="the device says so itself") for p, s in parts.items() if _passing(s.get("ends"), dur) is not None]
     layers = list(m.get("layers") or []) + [dict(part=p, designed="the device says so itself") for p in parts]
-    return dict(m, labels=labels, layers=layers, _ends=_passing(ends, dur), _starts=_passing(starts, dur, True), _marks=marks)
+    out, come = _passing(ends, dur), _passing(starts, dur, True)
+    lead, tail = change_of_picture(project, r["id"])
+    if tail:                                                                    # from here on the whole picture flies away with the change to the next scene
+        out = min(out if out is not None else dur, dur - tail)
+    if lead:
+        come = max(come or 0., lead)
+    return dict(m, labels=labels, layers=layers, _ends=out, _starts=come, _marks=marks)
 
 
 def is_marker(x, texts, marks=()):
@@ -443,7 +484,7 @@ def shot_rules(r, m, g, eyes, thr, t0):
         if (l < 0 and rr < 0) or (t < 0 and b < 0) or c["media"]:            # a word laid across a picture, not text in a card
             continue
         lh, cw = max(6., c["line_h"]), c["box"][2] - c["box"][0]
-        pill = c["lines"] == 1 and c["box"][2] - c["box"][0] < .4 * g["w"] and c["box"][3] - c["box"][1] < 2.2 * lh and abs(l - rr) < .5 * lh      # a tag that wraps its own word
+        pill = c["lines"] == 1 and c["box"][2] - c["box"][0] < .4 * g["w"] and abs(l - rr) < .5 * lh and (c["box"][3] - c["box"][1] < 2.2 * lh or c["box"][3] - c["box"][1] < 3.5 * lh and abs(t - b) < .5 * lh)      # a tag that wraps its own word, a key with its word in the middle
         k = .1 if pill else .3
         side, v, need = min((("left", l, k * lh), ("right", rr, k * lh), ("top", t, .1 * lh), ("bottom", b, .1 * lh)), key=lambda q: q[1] - q[2])
         if v < need - 1.5 and (c["part"], side) not in worst:
@@ -461,7 +502,7 @@ def shot_rules(r, m, g, eyes, thr, t0):
             continue
         if x["end_op"] >= .3 * x["op"] and x["tail_v"] - g["moves_out"] > 120 and not _why(d, "moves", "leaves"):
             move.append(x)
-        elif x["vis"][1] < dur - .15 and not _why(d, "leaves", "moves"):
+        elif x["vis"][1] < dur - .15 and re.search(r"\w", x["text"]) and not _why(d, "leaves", "moves"):        # a lone "?" gives way to its answer: it is no label
             if dur - x["vis"][1] < .25:                                      # the last frames: usually the shot's own exit
                 rows.append(("W", round(t0 + x["vis"][1], 2), "label-leaves", f'{tag} "{x["text"][:40]}" fades {dur - x["vis"][1]:.2f} s before the cut: better held to it'))
                 continue
@@ -472,6 +513,11 @@ def shot_rules(r, m, g, eyes, thr, t0):
         x = max(move, key=lambda q: q["tail_v"])
         add("B", dur - .1, "label-moving", f'"{x["text"][:40]}" is still moving at the cut ({x["tail_v"]:.0f} px/s, the picture {g["moves_out"]:.0f}): finish the move, '
             'or keep it still until the cut')
+    for x in list(gone):                                                     # the scene goes on: its picture changes and gets a label of its own
+        then = next((y for y in g["texts"] if y is not x and y["op"] >= .5 and x["vis"][1] < y["vis"][0] <= x["vis"][1] + 1.5 and y["vis"][1] >= dur - .15), None)
+        if then:
+            gone.remove(x)
+            rows.append(("W", round(t0 + x["vis"][1], 2), "label-leaves", f'{tag} "{x["text"][:40]}" goes away and "{then["text"][:40]}" comes {then["vis"][0] - x["vis"][1]:.1f} s later: look that the picture changes with it'))
     if gone:
         x = max(gone, key=lambda q: q["size"])
         alone = any(q["vis"][1] > x["vis"][1] + .1 and q["seen"] > .2 for q in g["media"]) or g["tops"][-1]["key"] != "bg"
@@ -521,6 +567,8 @@ def shot_rules(r, m, g, eyes, thr, t0):
         d = max(decl, key=lambda q: _iou([float(v) for v in q["box"]], b["box"]), default=None)
         if d and _iou([float(v) for v in d["box"]], b["box"]) < .6:
             d = None
+        if not d and b.get("says"):                                          # the page says it itself: data-target="part" on the outline
+            d = dict(box=b["box"], target=b["says"], kind="target")
         ok = False
         if d:                                                                # the device says what it surrounds
             tg = [float(v) for v in d["target"]]
@@ -560,7 +608,7 @@ def shot_rules(r, m, g, eyes, thr, t0):
             ok = True
         und = [q for q in b["media"] if q["nat"] and not q["video"] and q["src"].startswith("assets/") and q["part"] != b["part"] and _area(_inter(q["seen"], L)) > .5 * _area(L)
                and eyes.path(q["src"]).exists()]
-        if und and not near and not b.get("round"):                          # an outline on a page picture: read the words under it
+        if und and not near and not b.get("round") and not any(q["inside"] for q in b["texts"]):      # an outline on a page picture: read the words under it (a sticker with words of its own is no outline)
             q = und[-1]
             kx, ky, ox, oy = _fit_map(q["box"], q["nat"], q["fit"], q["pos"])
             bi = [(L[0] - ox) / kx, (L[1] - oy) / ky, (L[2] - ox) / kx, (L[3] - oy) / ky]
@@ -592,7 +640,7 @@ def shot_rules(r, m, g, eyes, thr, t0):
             if b.get("round") or b.get("radius", 0) >= .4 * min(L[2] - L[0], L[3] - L[1]):
                 add("W", b["at"], "box-undeclared", f'the ring "{b["part"]}": check by eye that it is centred on its subject')
             else:
-                add("B", b["at"], "box-undeclared", f'the outline "{b["part"]}" does not say what it surrounds: boxes=[dict(box=, target=, at=, kind=)] from the target\'s real bounds')
+                add("W", b["at"], "box-undeclared", f'the outline "{b["part"]}" does not say what it surrounds: look that it does; data-target="the part inside it" on the outline and it is measured')
 
     # R2: a vertical recording shown as a thin strip between two blurred copies of itself
     for q in g["media"]:
@@ -668,6 +716,11 @@ def rest_rules(r, m, g, t0, cover=0.):
             continue
         if _why(_declared(m.get("labels"), q["part"], q.get("text") or ""), "leaves", "moves"):
             continue
+        if q["kind"] == "counter" and q["gone"] is not None and q.get("box") and any(abs(x["vis"][0] - q["gone"]) < .12 and _area(_inter(x["ink"], q["box"])) > .5 * _area(q["box"]) for x in g.get("texts") or []):
+            continue                                                         # the counter ends in the words that take its place
+        if q["gone"] is not None and q["gone"] <= q["done"] + .2 and any(o is not q and abs(o["from"] - q["from"]) < .2 and abs(o["done"] - q["done"]) < .2 and
+                                                                         (o["gone"] is None or o["gone"] > q["gone"] + .3) for o in g["grows"]):
+            continue                                                         # the pale tip of a pen: it runs before its stroke and goes when the stroke stands
         rest = min(end, end if q["gone"] is None else q["gone"]) - q["done"]
         if rest < REST_LOOK - .02:
             bad.append((rest, q))
@@ -804,9 +857,112 @@ def picture_text(r, g, eyes, thr, t0):
     return rows
 
 
-def film_rules(recs, geo, thr, share, fps):
+def page_sharp(r, m, g, t0):
+    """R41: the words that are marked on a printed page are there to be read. A page = type "page" in the meta, or a marker that names printed words (data-mark), whatever the type
+    says: a page that is called a graphic is still a page. One line a scene, the worst mark"""
+    page = str(m.get("type") or "").lower() in ("page", "document", "scan")
+    worst = None
+    for x in g.get("grows") or []:
+        b = x.get("box")
+        if x["kind"] != "sweep" or not (page or x.get("mark")) or not b or not 8 < b[3] - b[1] < 400:
+            continue
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        under = [q for q in g["media"] if q.get("nat") and not q["video"] and q["src"].lower().split("?")[0].endswith((".png", ".jpg", ".jpeg", ".webp")) and q["box"][0] - 40 < cx < q["box"][2] + 40 and q["box"][1] - 40 < cy < q["box"][3] + 40]
+        if not under:
+            continue
+        q = min([q for q in under if _area(q["box"]) > 8 * _area(b)] or under, key=lambda q: _area(q["box"]))      # the page, not a cut-out of the marked words that lies on it
+        big, tall = (q["box"][2] - q["box"][0]) / max(1, q["nat"][0]), .7 * (b[3] - b[1])
+        why = f"the picture is enlarged {big:.1f} times there, its letters are soft" if big > 3 or big > 2 and tall / big < 14 else f"its letters are about {tall:.0f} px high, 16 is the least" if tall < 16 else ""
+        if why and (worst is None or big > worst[0]):
+            worst = (big, x, why, q)
+    if not worst:
+        return []
+    _, x, why, q = worst
+    return [("B", round(t0 + x["done"], 2), "page-soft", f'{r["id"]} the marked words {repr(x["mark"]) + " " if x.get("mark") else ""}cannot be read ({Path(q["src"]).name}): {why}. A sharper scan of the page, or a clear real photo of the same moment')]
+
+
+TURN = .5                                       # degrees a thing may stand turned: more is seen
+POINTS = re.compile(r"arrow|pointer|line\b|leader|\bhand\b|finger|\barm\b|needle|clock_?hand|string|rope", re.I)
+
+
+def tilt_said(project):
+    """the user's own words that this film may have tilted cards ("tilted" in RUN.json): the channel having them is no reason"""
+    try:
+        v = json.loads((Path(project).resolve().parent / "RUN.json").read_text(encoding="utf-8")).get("tilted")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return v if isinstance(v, str) and len(v.split()) >= 3 else ""
+
+
+_BAKED = {}
+
+
+def baked_turn(f):
+    """degrees a cut picture is turned inside its own file: its outline is a (torn) rectangle that does not lie straight. 0 for every other shape"""
+    f = Path(f)
+    try:
+        key = (str(f), f.stat().st_mtime)
+        if key not in _BAKED:
+            import cv2
+            im = cv2.imdecode(np.fromfile(str(f), np.uint8), cv2.IMREAD_UNCHANGED)
+            _BAKED[key] = 0.
+            if im is not None and im.ndim == 3 and im.shape[2] == 4 and im[..., 3].min() < 40:
+                k = 640 / max(im.shape[:2])
+                a = (cv2.resize(im[..., 3], None, fx=k, fy=k, interpolation=cv2.INTER_AREA) > 128).astype(np.uint8)
+                L = cv2.findContours(a, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
+                if L:
+                    c = max(L, key=cv2.contourArea)
+                    (_, (w, h), turn) = cv2.minAreaRect(c)
+                    turn -= 90 * round(turn / 90)
+                    if min(w, h) > 24 and cv2.contourArea(c) > .92 * w * h and a.sum() > .85 * w * h:
+                        _BAKED[key] = turn
+        return _BAKED[key]
+    except (OSError, ValueError):
+        return 0.
+
+
+def tilt_rules(r, m, g, t0, level="B", project=None):
+    """rule R39: a text, card, label, sticker, sign, document or cut picture that stands turned. What moves at that moment, what points, and what lies in a real 3D camera is not measured as standing;
+    in_place="why" (or {part: why}) in the meta: it lies in the perspective of its own photo. turn=degrees in the meta: what a canvas draws turned, the page cannot tell"""
+    own, rows, seen = m.get("in_place"), [], []
+    if isinstance(own, str) and len(own.split()) >= 3:
+        return []
+    own = {str(k) for k, v in own.items() if len(str(v).split()) >= 3} if isinstance(own, dict) else set()
+    said = m.get("turn")
+    L = [dict(part=k, names=[k], kind="canvas", what="declared", turn=float(v), t0=0., t1=g["dur"]) for k, v in (said.items() if isinstance(said, dict) else [("canvas", said)] if said else [])]
+    known = {(x["what"], x["part"]): x["turn"] for x in g.get("turned") or []}
+    for q in (g.get("media") or []) if project else []:                      # turned already in the file: 1.5 degrees at least, an outline tells no less
+        b = q.get("seen_box") or [0, 0, 0, 0]
+        if q["src"].lower().endswith((".png", ".webp")) and b[2] - b[0] > 80 and b[3] - b[1] > 40 and not re.search(r"(?:^|_)sh(?:adow)?\d*$", q["part"]) and (own_ := baked_turn(Path(project) / q["src"])):
+            t = known.get((q["src"], q["part"]), 0.) + own_
+            if abs(own_) >= 1.5 and abs(t) >= 1.5:
+                L.append(dict(part=q["part"], names=[q["part"]], kind="picture", what=q["src"], turn=t, t0=q["vis"][0], t1=q["vis"][1]))
+    for x in sorted(L + list(g.get("turned") or []), key=lambda x: (-abs(x["turn"]), x["t0"])):
+        words = " ".join([*x["names"], Path(x["what"]).stem if x["kind"] == "picture" else ""]).replace("_", " ")
+        if abs(x["turn"]) <= TURN or own & set(x["names"]) or x["kind"] != "text" and POINTS.search(words):
+            continue
+        if any(abs(x["turn"] - q["turn"]) < .15 and (set(x["names"][:1]) & set(q["names"]) or set(q["names"][:1]) & set(x["names"])) for q in seen):      # the words on a turned card turn with it
+            continue
+        seen.append(x)
+    one = []                                                                                    # parts that turn by the same angle at the same time are one thing
+    for x in seen:
+        q = next((q for q in one if abs(q["turn"] - x["turn"]) < .06 and x["t0"] < q["t1"] and q["t0"] < x["t1"] and x["kind"] == q["kind"] == "picture"), None)
+        if q:
+            q["also"] = [*q.get("also", []), x["part"]]
+        else:
+            one.append(dict(x))
+    seen = one
+    for n, x in enumerate(seen[:4]):
+        what = f"'{x['what']}'" if x["kind"] == "text" else Path(x["what"]).name if x["what"] else x["kind"]
+        rows.append((level, round(t0 + x["t0"], 2), "tilted", f'{r["id"]} "{x["part"]}" ({what}) stands at {x["turn"]:+.1f} degrees from {x["t0"]:.1f} to {x["t1"]:.1f} s' + (f' (with {", ".join(x["also"][:4])})' if x.get("also") else "") +
+                     ": stand it straight" + (', or say in "in_place" what holds it so (in water, in flight, in a hand)' if x["kind"] == "picture" else "") +
+                     (f" (and {len(seen) - 4} more in this scene)" if n == 3 and len(seen) > 4 else "")))
+    return rows
+
+
+def film_rules(recs, geo, thr, share, fps, least=.8):
     """R3 / R4 along the film: shots and picture layers shorter than the minimum hold"""
-    rows, runs = [], []
+    rows, runs, up = [], [], []
     short_designed = 0
     for i, r in enumerate(recs):
         m, d = r.get("meta") or {}, (r["end_f"] - r["start_f"]) / fps
@@ -821,6 +977,10 @@ def film_rules(recs, geo, thr, share, fps):
                              f'lengthen it, or mark it designed="why"'))
         if not g:
             continue
+        import flash_pictures
+        for at, stood in flash_pictures.from_page(r, g, least):              # rule R38: two whole pictures in one scene, one of them gone at once
+            up.append((r["id"], ("B", round(t0 + at, 2), "flash-picture", f'{r["id"]} shows a whole picture for {stood:.2f} s only ({least:.1f} s is the least, 1.5 s with something to read): drop one of the pictures of '
+                         "this scene or hold it longer; a declared montage has montage=True or designed=\"why\"")))
         nxt = recs[i + 1] if i + 1 < len(recs) else None
         if nxt and not why and m.get("_ends") is None and d < 2 * thr and g["moves_out"] > 100 and str((nxt.get("meta") or {}).get("transition_in") or "cut").lower() in ("cut", "hard"):
             rows.append(("B", round(t0 + d - .1, 2), "unfinished-move", f'{r["id"]} is {d:.2f} s long and its picture still moves at {g["moves_out"]:.0f} px/s when the hard cut comes: '
@@ -865,6 +1025,7 @@ def film_rules(recs, geo, thr, share, fps):
         rows.append(("B", round(u["a"], 2), "short-layer", f'{sid} ({u["dev"]}) shows "{Path(u["key"]).name}" for {dt:.2f} s only' +
                      (f" (and {len(L) - 1} more)" if len(L) > 1 else "") + f": a stray flash between two beats (minimum {thr:.2f} s); drop it, hold it, or declare layers=[dict(src=, designed=)] "
                      "(a device that takes over from the scene before or gives over to the next: data-starts / data-ends=\"handover\" on its root)"))
+    rows += [q for sid, q in up if not any(x[2] in ("short-layer", "short-shot") and x[3].split()[0] == sid for x in rows)]      # said once
     if short_designed > max(2, share * 1.5 * len(recs)):
         rows.append(("W", 0., "short-shot", f"{short_designed} of {len(recs)} shots are marked as designed short shots; the reference has about {share * 100:.0f} % of its shots under {thr:.2f} s"))
     return rows
@@ -880,8 +1041,13 @@ def voice_words(project):
 
 
 def records(project):
-    """the shot records: shots.json, with the newer build/shots/<ID>.json of a shot written since the last booking"""
+    """the shot records: shots.json, with the newer build/shots/<ID>.json of a shot written since the last booking; scenes that nobody booked yet are read from build/shots"""
     project = Path(project)
+    if not (project / "shots.json").exists():
+        recs = [r for r in (json.loads(f.read_text(encoding="utf-8")) for f in sorted((project / "build" / "shots").glob("*.json"))) if isinstance(r, dict) and "start_f" in r]
+        if not recs:
+            sys.exit(f"no scene to measure: neither {project / 'shots.json'} nor {project / 'build' / 'shots'} has one. Write them, then: shotbook.py book {project} --style STYLE/style.json --words build/words.json")
+        return sorted(recs, key=lambda r: r["start_f"]), 30
     sj = json.loads((project / "shots.json").read_text(encoding="utf-8"))
     recs = {r["id"]: r for r in sj["shots"]}
     for i in recs:
@@ -913,9 +1079,9 @@ def run(project, out, style=None, jobs=2, only=None, measured=None):
     cover = {a["id"]: max(0., (a["end_f"] - b["start_f"]) / fps) for a, b in zip(all_recs, all_recs[1:])}
     t_probe = time.time() - t
     thr, share = min_hold(style)
-    eyes = Eyes(project, out)
+    eyes, may_tilt = Eyes(project, out), tilt_said(project)
     rows = [("B", r["start_f"] / fps, "not-measured", f'{r["id"]}: the page could not be measured ({failed.get(r["id"], "no composition")[:160]})') for r in recs if r["id"] not in geo]
-    rows += [q for q in film_rules(all_recs, geo, thr, share, fps) if not only or q[3].split()[0] in only]
+    rows += [q for q in film_rules(all_recs, geo, thr, share, fps, flash_least(style)) if not only or q[3].split()[0] in only]
 
     def one(r):
         g, t0 = geo.get(r["id"]), r["start_f"] / fps
@@ -923,7 +1089,7 @@ def run(project, out, style=None, jobs=2, only=None, measured=None):
             return []
         try:
             m = r.get("meta") or {}
-            return shot_rules(r, m, g, eyes, thr, t0) + rest_rules(r, m, g, t0, cover.get(r["id"], 0.)) + phrase_rules(r, m, g, voice, t0) + list_hint(r, g, t0) + picture_text(r, g, eyes, thr, t0)
+            return shot_rules(r, m, g, eyes, thr, t0) + rest_rules(r, m, g, t0, cover.get(r["id"], 0.)) + phrase_rules(r, m, g, voice, t0) + list_hint(r, g, t0) + picture_text(r, g, eyes, thr, t0) + page_sharp(r, m, g, t0) + ([] if may_tilt else tilt_rules(r, m, g, t0, project=project))
         except Exception as e:                                               # noqa: BLE001  (a check that breaks never passes)
             return [("B", t0, "not-measured", f'{r["id"]}: {type(e).__name__}: {e}')]
     with ThreadPoolExecutor(max_workers=max(1, min(4, jobs))) as ex:
@@ -958,13 +1124,16 @@ def run_pack(projects, style_dir, style=None, templates=None, jobs=2):
                 rec = f.parent.parent / "build" / "shots" / f"{f.stem}.json"      # the pack's own example: what it declares counts
                 m = (json.loads(rec.read_text(encoding="utf-8")).get("meta") or {}) if rec.exists() else {}
                 r["meta"] = own_words(r, {k: m[k] for k in ("layers", "labels", "designed", "ends", "starts") if m.get(k)}, f.parent.parent, g["dur"], pack_devices(style))
-                rows = shot_rules(r, r["meta"], g, eyes, thr, 0.) + rest_rules(r, r["meta"], g, 0.) + picture_text(r, g, eyes, thr, 0.) + film_rules([r], {f.stem: g}, thr, 1., 30)
+                rows = shot_rules(r, r["meta"], g, eyes, thr, 0.) + rest_rules(r, r["meta"], g, 0.) + picture_text(r, g, eyes, thr, 0.) + film_rules([r], {f.stem: g}, thr, 1., 30) + tilt_rules(r, r["meta"], g, 0., project=f.parent.parent)
                 eyes.save()
                 r = dict(rows=[q[1:] for q in rows if q[0] == "B"], warns=[q[1:] for q in rows if q[0] == "W"])
             else:
                 r = run(projects[i], base / i, style, jobs=1, measured=geo[i])
             # a proof is a shot on its own: its length and its hard end belong to the proof, not to the device
             r["rows"] = [q for q in r["rows"] if q[1] not in ("short-shot", "unfinished-move")]
+            # what the channel itself does is the kit's to know and the film's to ask: a device that turns or flashes is named here, and stops in a film
+            r["warns"] = [q for q in r["rows"] if q[1] in ("tilted", "flash-picture")] + r["warns"]
+            r["rows"] = [q for q in r["rows"] if q[1] not in ("tilted", "flash-picture")]
             return i, r
         except Exception as e:                                               # noqa: BLE001
             return i, dict(rows=[(0., "not-measured", f"{type(e).__name__}: {str(e)[:200]}")], warns=[])

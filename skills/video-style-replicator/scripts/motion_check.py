@@ -18,12 +18,16 @@ half a minute, two on a PC that is busy with other work); --only reads just the 
                    away under the card
   ground-shift     the dark ground gets darker or lighter for a moment and comes back (a blur filter without
                    color-interpolation-filters="sRGB", a glow or a grade that switches on during a move)
-  black-level      a dark scene or card that stands on a lighter black than the rest of the film
+  black-level      a dark scene or card that stands on a lighter black than the rest of the film (a grey one: a ground with a colour, a night sky, is none)
   text-cut-short   a sentence the voice reads along leaves less than 0.3 s after its last word is said (needs --words). A name, a date or a tag may
                    leave with its shot
   word-cut         the next scene arrives before the last word of this one is finished (needs --words; --voice, the voice alone on
                    the film's clock, gives the real end of the word: a transcript is off by up to 0.3 s). `shotbook.py book` prints the
                    same before the render. A plain picture may come 0.2 s early; a word that opens the next scene's line is no fault
+  flash-picture    a whole picture stands under 0.8 s, or under 1.5 s with something to read, also inside a scene (or the channel's own times; lib/flash_pictures.py, rule
+                   R38). `montage` or a `designed` reason in the meta of the scene: on purpose
+  shimmer          the fine lines of a still picture (an engraving, a banknote, a map) flicker from frame to frame while the camera creeps (lib/shimmer.py, rule R40). Scenes of
+                   moving footage are left out
   frozen           the picture does not change at all for 1.5 s or more (a broken join or a stuck clip; a real hold keeps a drift)
   late-text        a text or a marker is complete only just before the next picture comes in, before the page moves on or before something is laid over it
                    (read from the scenes' own pages, lib/scene_clock.py; the line gives the seconds to write)
@@ -43,7 +47,7 @@ from pathlib import Path
 import cv2, numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
-import look, priority, scene_clock, shotbook
+import flash_pictures, look, priority, scene_clock, shimmer, shotbook
 
 FPS, W, H = 10, 640, 360
 OFFS = (-.1, .1, .3, .6, 1.1)
@@ -56,13 +60,17 @@ PAGE = r"""
  /* can anybody see where the ground ends? not when it has the colour of what lies behind it and no picture is there */
  const seen_=p=>{let a=p.parentElement,g=[0,0,0];while(a){const c=getComputedStyle(a).backgroundColor;if(px(c)>.9){g=rgb(c);break}a=a.parentElement}
   const q=p.getBoundingClientRect(),c=rgb(getComputedStyle(p).backgroundColor);return Math.max(...c.map((v,i)=>Math.abs(v-g[i])))>=24||pics.some(r=>r.left<q.right&&r.right>q.left&&r.top<q.bottom&&r.bottom>q.top)};
+ /* a bar beside other things in one big layer is the ground of the words that lie on it, not of all words of that layer */
+ const on_=(k,b)=>{const q=k.getBoundingClientRect(),x=(b.left+b.right)/2,y=(b.top+b.bottom)/2;return x>q.left&&x<q.right&&y>q.top&&y<q.bottom};
  const st=document.createElement('style');st.textContent='*{transform:none!important;perspective:none!important;filter:none!important}.k{display:inline-block!important}';document.head.appendChild(st);
  const root=document.getElementById('root').getBoundingClientRect();
  const w=document.createTreeWalker(document.getElementById('root'),NodeFilter.SHOW_TEXT);const done=new Map();
  while(w.nextNode()){const n=w.currentNode;if(!n.textContent.trim()||['STYLE','SCRIPT'].includes(n.parentElement.tagName))continue;
-  const r=document.createRange();r.selectNodeContents(n);const b=r.getBoundingClientRect();if(b.width<2)continue;
+  const r=document.createRange();r.selectNodeContents(n);let b=r.getBoundingClientRect();if(b.width<2)continue;
+  /* letters drawn narrow or small on purpose: a transform that only scales is how they look, not how they move */
+  for(let a=n.parentElement;a&&a.id!=='root';a=a.parentElement){const m=/^\s*scale(X|Y)?\(\s*([\d.]+)\s*\)\s*$/.exec(a.style.transform||'');if(!m||+m[2]>=1)continue;const x=(b.left+b.right)/2,y=(b.top+b.bottom)/2,k=+m[2],w=b.width/2*(m[1]==='Y'?1:k),h=b.height/2*(m[1]==='X'?1:k);b={left:x-w,right:x+w,top:y-h,bottom:y+h,width:2*w,height:2*h};break}
   let e=n.parentElement,p=null;while(e&&e.id!=='root'){const c=getComputedStyle(e);if(px(c.backgroundColor)>.2){p=e;break}
-   const s=[...e.children].find(k=>{const q=getComputedStyle(k);return q.position==='absolute'&&!k.textContent.trim()&&px(q.backgroundColor)>.2&&k.getBoundingClientRect().height>=b.height*.7&&(z(k)<0||k.compareDocumentPosition(n)&4)});if(s){p=s;break}
+   const s=[...e.children].find(k=>{const q=getComputedStyle(k);return q.position==='absolute'&&!k.textContent.trim()&&px(q.backgroundColor)>.2&&on_(k,b)&&k.getBoundingClientRect().height>=b.height*.7&&(z(k)<0||k.compareDocumentPosition(n)&4)});if(s){p=s;break}
    e=e.parentElement}
   if(!p)continue;const q=p.getBoundingClientRect();if(q.width>=1500&&q.height>=700||!seen_(p))continue;
   const o=done.get(p)||{l:1e9,t:1e9,r:-1e9,b:-1e9,txt:'',q:[q.left,q.top,q.right,q.bottom]};
@@ -258,7 +266,9 @@ def scene(a, sc, k, F, p, words, T0):
         add(t, "camera-stop", f"the camera stops here between two fast moves ({u:.0f} and {v:.0f} px a second)" + (", then flies through what it stopped at" if thr else "") + ": make it one move on one curve")
     if n > 12 and len(F) > 8:                           # the black this scene stands on (None: a picture or a pale ground)
         m = [np.bincount(f.max(2).ravel(), minlength=256) for f in S[4:n - 4:3]]; v = [int(b.argmax()) for b in m if b.argmax() <= 24 and b[max(0, b.argmax() - 1):b.argmax() + 2].sum() > .45 * b.sum()]
-        if len(v) > .5 * len(m): BLACK[s["id"]] = (t0, int(np.median(v)))
+        if len(v) > .5 * len(m):
+            v = int(np.median(v)); q = np.concatenate([f[np.abs(f.max(2).astype(int) - v) <= 1] for f in S[4:n - 4:3]]).astype(int)
+            if np.median(q.max(1) - q.min(1)) <= 8: BLACK[s["id"]] = (t0, v)      # grey: a black. A ground with a colour (a night sky, a dark blue sea) is a ground of its own
     if n > 12:                                          # the ground: the most common dark value of each frame
         def dark(g):
             q = g.max(1) < 40; m = int(q.sum())
@@ -272,7 +282,7 @@ def scene(a, sc, k, F, p, words, T0):
                 if back and (back - j) / FPS > .15:
                     add((j + 2) / FPS, "ground-shift", f"the dark ground goes from {a0.astype(int).tolist()} to {b0.astype(int).tolist()} (blue, green, red) and is back {(back - j) / FPS:.1f} s later"); j = back
             j += 1
-    if s.get("text") and k + 1 < len(sc) and not sc[k + 1].get("text"):
+    if s.get("text") and k + 2 < len(sc) and not sc[k + 1].get("text"):      # the last scene of a film is its end, no chapter card
         c0 = sc[k + 1]["f0"] / 30 - T0 - t0; say = max([w["end"] for w in words if t0 <= w["start"] - T0 < t0 + c0] or [c0]) - T0 - t0
         i0 = max(0, int((min(say, c0) - .5) * FPS)); L = F[i0:int((c0 + 2.6) * FPS), :, :, 1].astype(np.float32).reshape(-1, H, W)
         L = np.concatenate([L[:, :H * 2 // 5], L[:, H * 3 // 5:]], 1).reshape(len(L), -1).mean(1); top, lo = float(L[:4].mean()), float(L.min()); q = (L - lo) / max(top - lo, .1)
@@ -319,6 +329,7 @@ def blinks(F, ends=()):
         if M.mean() < .01: continue
         jump = float(d[M].mean()); full = ed(F[i], M)
         if max(D[i - 1][M].mean(), D[i - 2][M].mean()) > .6 * jump or ed(F[i + 1], M) > .5 * full: continue
+        if sum(float(D[j][M].mean()) > .4 * jump for j in range(max(0, i - 30), min(len(D), i + 45)) if not i - 1 <= j <= i + 16) >= 3: continue      # it changes like this again and again: digits that count
         end = next((e for e in ends if 0 < e - i <= 16), None)
         for k in range(i + 1, min(i + 16, len(D))):
             if end is not None and k >= end - 1:
@@ -427,6 +438,12 @@ def spoken(texts, sc, words, E):
     return bad
 
 
+def moving(r, project):
+    """a scene of footage: its page plays a clip, or the plan calls it that and no page is there to ask"""
+    f = Path(project) / "compositions" / f"{r['id']}.html"; m = r.get("meta") or {}
+    return bool(re.search(r"<video\b", f.read_text(encoding="utf-8", errors="replace"))) if f.exists() else m.get("type") in ("footage", "broll", "clip")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("film", type=Path); ap.add_argument("--project", type=Path, required=True); ap.add_argument("--scenes", type=Path, required=True)
@@ -440,6 +457,7 @@ def main():
     sc = [s for s in sc if s["f0"] / 30 >= a.first - .02 and s["f0"] / 30 - a.first < dur - .2]
     words = json.loads(a.words.read_text(encoding="utf-8")) if a.words else []; words = words.get("words", words) if isinstance(words, dict) else words
     ks = [k for k, s in enumerate(sc) if not only or s["id"] in only]; P = {sc[k]["id"]: Future() for k in ks}; lo = round(a.first * 30); n = round(dur * 30); lum, mv = np.full(n, 99.), np.ones(n); probe(a.project, sc, ks, P, not a.no_pages)
+    ex = ThreadPoolExecutor(1); seen = ex.submit(flash_pictures.changes, a.film, a.first, dur, [(sc[k]["f0"] / 30 - 2, sc[k]["f1"] / 30 + 2) for k in ks] if only else None)      # beside the rest
     bad = read_all(a, sc, pieces(sc, ks, lo, lo + n, not only), P, words, lum, mv, lo)
     bad += stuck(lum, mv, a.first)
     if words:
@@ -453,6 +471,17 @@ def main():
             if first <= x["film"] <= last: bad.append((round(x["film"], 2), x["id"], "late-text", scene_clock.late_line(x).split(": ", 1)[1]))
     except Exception as e:                                                       # noqa: BLE001
         print(f"late-text: not checked ({type(e).__name__}: {e})")
+    try:
+        recs = d.get("shots") or [dict(id=s["id"], start_f=s["f0"], end_f=s["f1"], meta=dict(s.get("meta") or {}, texts=s.get("texts"))) for s in sc]
+        shots, least = flash_pictures.for_film(a.project, recs, {r["id"]: scene_clock.read(a.project / "build" / "events" / f"{r['id']}.json", {}).get("events") for r in recs})
+        bad += [(t, s, "flash-picture", say) for t, s, say in flash_pictures.judge(seen.result(), shots, a.first, a.first + dur, least) if not only or s in only]
+    except Exception as e:                                                       # noqa: BLE001
+        bad.append((a.first, "film", "flash-picture", f"could not be checked ({type(e).__name__}: {e}): a check that breaks never passes"))
+    try:
+        real = {r["id"] for r in d.get("shots") or [] if moving(r, a.project)}
+        bad += [(t, s, "shimmer", say) for t, s, say in shimmer.look_at(a.film, [(sc[k]["id"], sc[k]["f0"] / 30, min(sc[k]["f1"] / 30, a.first + dur)) for k in ks if sc[k]["id"] not in real], a.first, max(2, min(4, priority.jobs())))]
+    except Exception as e:                                                       # noqa: BLE001
+        bad.append((a.first, "film", "shimmer", f"could not be checked ({type(e).__name__}: {e}): a check that breaks never passes"))
     lo = min((v for _, v in BLACK.values()), default=0)      # one black for the whole film
     bad += [(round(t, 2), s, "black-level", f"this scene stands on black {v}, the film's black is {lo}: a lighter ground hides under it") for s, (t, v) in BLACK.items() if v > lo + 2]
     bad.sort(); md = ["# Motion check", "", f"{a.film.name}: {len(bad)} measured faults. Look at every sheet in this folder as well.", "", "| time | scene | check | what |", "|---|---|---|---|"]

@@ -3,7 +3,7 @@
     python shots/film.py go w6 [d04 d05] [--ok d06 d07] [--hold d08]
         makes the scenes that changed, writes their records, puts their stills on look/w6.jpg and says what a viewer would notice.
         A scene you have changed counts as accepted: the camera films it. --ok ID: an untouched draft is good as it is. --hold ID: the camera leaves this scene alone until you say --ok ID
-    python shots/film.py go w6 --cut "d05 clip_d05 = VIDEO 171-177 : what is seen" ...      cuts these clips first (the lines of source_queue.py cut), then all of the above: one call
+    python shots/film.py go w6 --cut "d05 clip_d05 = VIDEO 171-177 : what is seen" ...      cuts these clips first (the lines of source_queue.py cut; --again after them replaces a clip of another scene on purpose), then all of the above: one call
     python shots/film.py go w6 --fixed d05    the MUST lines of a reviewer on d05 are repaired (or you looked and it is no fault). They stay until you say so, however often the scene changes
     python shots/film.py go w6 --done         hands the scenes over: the camera takes them at once, and it waits a minute for the findings of the reviewers
     python shots/film.py stop                 ends the helper of this film (it ends by itself after 15 minutes without an order)
@@ -125,7 +125,7 @@ def client(a):
             now = x[2:]
         elif x == "--done":
             lists["done"] = True
-        elif now == "cut" and not x.startswith("--"):
+        elif now == "cut" and (x == "--again" or not x.startswith("--")):
             lists["cut"].append(x)
         elif x.startswith("-"):
             raise SystemExit(__doc__)
@@ -439,7 +439,7 @@ class Helper:
         if names:
             out.append("EVENTS, their names for your sounds\n  " + "\n  ".join(names[:14]))
         if unknown:
-            out.append(f"ADDRESS NOT IN THE LISTS (filmed all the same, put it into mat/{w}.md for the list of sources): {', '.join(unknown[:12])}")
+            out.append(f"ADDRESS NOT IN THE LISTS (filmed all the same; one row each in mat/{w}.md, the file's NAME and its address, else run.py release stops): {', '.join(unknown[:12])}")
         out.append(self.status(w, known, accepted, bad, P))
         if hand:
             out.append(self.hand_over(w, known, accepted, bad, P, t0 + left - 15, older))

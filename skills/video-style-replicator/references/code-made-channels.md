@@ -101,7 +101,7 @@ python "$S"/drawn.py beside STYLE --theirs "V1.mp4@1:12" --ours review/a.png    
 python "$S"/drawn.py beside STYLE --theirs "V1.mp4@1:12,2:40;V2.mp4@0:31,3:05" --ours a.png,b.png,c.png,d.png      # four pairs, and match/stranger.jpg
 ```
 **The stranger.** Give `match/stranger.jpg` (eight pictures, mixed) to somebody who has seen neither the build nor your opinion, a fresh agent will do, and ask: "These come from two films. Which belong together, and how do you know?" Its reasons are your next corrections.
-**Good when** the stranger sorts them wrong, or only by the people in them.
+**Good when** the stranger sorts them wrong, or only by who and what is in them (another subject always gives itself away). Every other reason they name is a repair.
 **Then show the user** the four pairs, before any film is rendered. One sentence on what is weaker than theirs. Their word goes behind `Shown:` in MATCH.md.
 **Usual mistakes.** Comparing from memory. Changing five things at once. Judging small copies: open one pair at full size. Repairing details while the whole picture is too dark. Comparing a poor picture of theirs with your best.
 
@@ -120,10 +120,10 @@ python "$S"/analyze.py frames "V1.mp4" --at 72 --span 2 --fps 12 --out reap/fram
 3. **Plan**, one entry a sentence: place, who, action, joke, camera, `size` (far, whole, half, face, thing), what comes back. `drawn.py plan .` stops it when most shots have the same distance, when people only stand and talk, when nothing returns.
 4. `drawn.py start .` makes `project/` from the kit, with the seconds of every shot and word.
 5. **All shots roughly**, one overview of the whole film, changed as a whole: distance, light and place from shot to shot. Only then details.
-6. **Each shot** once at full size and once as a strip. `drawn.py check .`
-7. **Render in parts**, so that a repair costs one part. On a computer somebody is using: `lib/priority.py power light`, one browser, nothing else at the same time.
-8. **Sound**: real recordings on what is seen, music only with a free licence and when the user wants it, everything under the voice. `mix_audio.py`, `drawn.py join . --audio build/mix.wav`.
-9. **Listen** once with closed eyes, **look** once without sound, then `drawn.py motion .` and one fresh reviewer who fills `review/REVIEW.md`. One round of repairs. Deliver with the licences.
+6. **Each shot** once at full size and once as a strip. `run.py look --dir .`: clean, and its page answered by a fresh reviewer.
+7. **`run.py film`** draws what changed. On a computer somebody is using: `lib/priority.py power light`, one browser, nothing else at the same time.
+8. **Sound**: real recordings on what is seen, music only with a free licence and when the user wants it, everything under the voice. `mix_audio.py mix --out build/mix.wav`, before `run.py film`.
+9. **Listen** once with closed eyes, **look** once without sound, then `run.py review` and its page for the fresh reviewer. One round of repairs. `run.py release`, and deliver with the licences ([deliver](../steps/6-deliver.md)).
 
 **Good when** a viewer of the channel stays, and somebody without sound still understands two jokes out of three.
 **Usual mistake.** Shots first, voice afterwards. Then every action lands beside its word.
@@ -144,7 +144,7 @@ Something out of reach carries half of the channel? Say so, and propose what you
 6. **One idea a picture**, readable in half a second; what matters is the brightest, or the only one of its colour.
 7. **Nothing dead**: no empty wall over half the picture, no second and a half without any movement, no flash at a cut.
 8. **Where the channel is weak, be better.** Its frozen faces and empty corners are not part of the manner.
-9. **Who speaks on screen moves the mouth on the words.** A still does not show when it stays shut: draw a strip of one long word for every speaking shot, before the render (a whole film of ours went out with still lips).
+9. **Who speaks on screen moves the mouth on the words.** A still does not show when it stays shut: draw a strip of one long word for every speaking shot, before the render.
 
 ## 11. Keep it: the next video starts here
 The kit keeps what was found: `look.json` with its measured moments, `match/` (the four pairs and the verdicts), people and places in `toon/`, shared shot code as `toon/shots/A_*.js`, an own tool, `DNA.md` with the five sentences. A technique that was new goes on as a tool; the look stays in this kit and never becomes a preset for another channel. Later videos: new people and places, `drawn.py start`, and one check that the four pairs still hold. When the user corrects something, change the look file or the body, not only the shot, and write the reason in one line into DNA.md under `## Never`.

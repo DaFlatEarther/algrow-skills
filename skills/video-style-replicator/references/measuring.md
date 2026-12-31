@@ -27,7 +27,7 @@ look to know *what* happens. Every script lists all its options with `-h`.
 
 ## Getting a reference file
 
-Channels go through `analyze.py channel` (step 1). For one link:
+Channels go through `analyze.py channel` ([the pack](../steps/1-pack.md)). For one link:
 
 ```bash
 yt-dlp -f "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[vcodec^=avc1]/bv*[height<=1080]+ba" -S vcodec:h264 --merge-output-format mp4 \

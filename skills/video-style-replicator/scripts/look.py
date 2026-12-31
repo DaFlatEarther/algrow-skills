@@ -244,6 +244,19 @@ def _end_tree(p):
         pass
 
 
+FAT = float(os.environ.get("VSR_BROWSER_GB") or 1.8)
+
+
+def _fat(pid):
+    """a kept browser that has grown over FAT GB is closed as soon as nobody films with it; the next call starts a fresh one in a second"""
+    try:
+        import psutil
+        me = psutil.Process(pid)
+        return sum(x.memory_info().rss for x in [me, *me.children(recursive=True)]) > FAT * 2 ** 30
+    except Exception:                                             # noqa: BLE001  no psutil, or it has just gone
+        return False
+
+
 def _keeper(d, idle):
     """the small process that owns one kept browser: starts it, keeps it awake, closes it when nobody has used it for a
     while or when somebody asks (the file `stop`). It holds keeper.lock for as long as the browser lives"""
@@ -275,6 +288,7 @@ def _keeper(d, idle):
     priority.guard_tree(p, every=1, want=lambda: priority.of_now(table))      # a kept browser follows the power switch: one of the last film stood above everything after the switch was turned down
     said = False
     hold = []
+    next_ = time.time() + 5
     try:
         while p.poll() is None and not (d / "stop").exists():
             if not said:
@@ -287,10 +301,12 @@ def _keeper(d, idle):
                 still = time.time() - (d / "used").stat().st_mtime
             except OSError:
                 still = 0
-            if still > idle:
+            if still > idle or (said and time.time() > next_ and _fat(p.pid)):      # large maps and 3D stay in the memory of the card's process: 2.6 GB after half an hour
                 hold = _all(d)                     # nobody can start a job on it while it closes
                 if hold:
                     break
+            if time.time() > next_:
+                next_ = time.time() + 5
             time.sleep(.5 if said else .1)
     finally:
         (d / "port").unlink(missing_ok=True)
@@ -936,7 +952,7 @@ STATE = """([files, texts]) => {
       out.push(n, shown ? 1 : 0, q(r.left), q(r.top), q(r.right), q(r.bottom));
       if (n === 'video') {
         const i = L.V.indexOf(e), v = L.info[i];
-        if (v && t >= v.start - 1e-6 && t < v.end - 1e-6) out.push(v.src, dated(v.src), ((t - v.start) * v.rate + v.from).toFixed(4), e.className, e.style.cssText.replace(/visibility:[^;]*;?/g, ''));
+        if (v && t >= v.start - .002 && t < v.end - .002) out.push(v.src, dated(v.src), ((t - v.start) * v.rate + v.from).toFixed(4), e.className, e.style.cssText.replace(/visibility:[^;]*;?/g, ''));
         return;
       }
       for (const a of e.attributes) if (data || !a.name.startsWith('data-')) out.push(a.name, num(a.value), dated(a.value));
@@ -944,7 +960,7 @@ STATE = """([files, texts]) => {
     };
     for (const c of L.C) {
       const x = t - c.start;
-      if (!(x > -1e-6 && x < c.dur - 1e-6)) continue;
+      if (!(x > -.002 && x < c.dur - .002)) continue;
       if (c.free || (c.host || document.body).getAnimations({ subtree: true }).length) out.push(c.text, x.toFixed(4));
       walk(c.host || document.body, c, x.toFixed(4));
     }
@@ -957,13 +973,13 @@ STATE = """([files, texts]) => {
 SEEK = """async ([t, urls]) => {
   const L = window.__look, wait = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 15000))]), busy = [];
   for (const c of L.C) {
-    const x = t - c.start, on = x > -1e-6 && x < c.dur - 1e-6;
+    const x = t - c.start, on = x > -.002 && x < c.dur - .002;
     if (c.host) c.host.style.visibility = on ? 'visible' : 'hidden', c.host.style.display = on ? '' : 'none';
     if (!on) continue;
     c.tl.totalTime(Math.max(0, x), false);
     for (const e of c.timed) {
       const s = +e.dataset.start, d = e.dataset.duration ? +e.dataset.duration : 1e9;
-      e.style.visibility = x >= s - 1e-6 && x < s + d - 1e-6 ? 'visible' : 'hidden';
+      e.style.visibility = x >= s - .002 && x < s + d - .002 ? 'visible' : 'hidden';
     }
     if (c.host) for (const a of c.host.getAnimations({ subtree: true })) { try { a.pause(); a.currentTime = x * 1000; } catch {} }
   }
@@ -1015,7 +1031,7 @@ EVENTS = """async ([dur, step]) => {
     return { k: [Math.round(4 * (s.opacity === '' || s.opacity === undefined ? 1 : +s.opacity)), s.visibility, s.display, s.clipPath, s.width, s.height, s.strokeDashoffset, s.backgroundSize, e.getAttribute('stroke-dashoffset'), e.getAttribute('class'),
       e.childElementCount ? '' : e.textContent, w * h > 0 ? 1 : 0].join('|'), x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: r.width, on: w * h > 400 }; };
   const at = (t) => { c.tl.totalTime(Math.min(t, dur), false);
-    for (const e of c.timed) { const s = +e.dataset.start, d = e.dataset.duration ? +e.dataset.duration : 1e9; e.style.visibility = t >= s - 1e-6 && t < s + d - 1e-6 ? 'visible' : 'hidden'; } };
+    for (const e of c.timed) { const s = +e.dataset.start, d = e.dataset.duration ? +e.dataset.duration : 1e9; e.style.visibility = t >= s - .002 && t < s + d - .002 ? 'visible' : 'hidden'; } };
   at(.001); o.takeRecords();
   for (const e of root.querySelectorAll('*')) if (!e.closest('defs,filter,style,script,template')) was.set(e, read(e));
   for (let t = step; t < dur; t += step) {
@@ -1096,7 +1112,7 @@ class Videos:
             if p["hdr"]:
                 notes["short"].append(f"{v['src']} is HDR: its colours are only right in local_render.py, or after normalize_clips.py")
             for r, row in enumerate(rows):
-                on = [t for t in row if v["start"] - 1e-6 <= t < v["end"] - 1e-6]
+                on = [t for t in row if v["start"] - .002 <= t < v["end"] - .002]
                 if not on:
                     continue
                 fps = (len(row) - 1) / (row[-1] - row[0]) / v["rate"] if len(row) > 1 else 25.
@@ -1351,7 +1367,7 @@ class Shown:
             pics.stills(self.files[i], self.p[i], x)
 
     def on(self, t):
-        return [i for i, v in enumerate(self.infos) if self.p[i] and v["start"] - 1e-6 <= t < v["end"] - 1e-6]
+        return [i for i, v in enumerate(self.infos) if self.p[i] and v["start"] - .002 <= t < v["end"] - .002]
 
     def many(self, t):
         return len(self.on(t)) > self.MANY
@@ -1401,7 +1417,7 @@ def _ahead(st, times, pics):
             got.append((f, a, min(dur, a + d if d else 1e9), num("playback-start", "media-start"), num("playback-rate") or 1.))
 
     for t in times or ():
-        on = [g for g in got if g[1] - 1e-6 <= t < g[2] - 1e-6]
+        on = [g for g in got if g[1] - .002 <= t < g[2] - .002]
         for f, a, _, start, rate in on if len(on) <= Shown.MANY else ():
             p = pics.info(f)
             if p.done():
@@ -1751,6 +1767,56 @@ def tag(im, text, size=15):
     return im
 
 
+def spoken(project):
+    """-> f(scene, second in the scene): [(word, is it said now)] round that second, nearest first in time order; [] when the film has no voice.
+    A picture is judged against what is heard over it (R5, R41): so the words stand under it on every sheet"""
+    P = Path(project)
+    try:
+        T = {str(x["id"]): float(x["start"]) for x in json.loads((P / "timeline.json").read_text(encoding="utf-8")).get("shots", [])}
+        W = json.loads((P / "words.json").read_text(encoding="utf-8"))
+        W = [(str(x.get("w") or x.get("word")).strip(), float(x["start"])) for x in (W["words"] if isinstance(W, dict) else W)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return lambda i, t: []
+
+    def at(i, t):
+        if i not in T:                             # one page for several shots of the plan (c02 = c02a, c02b): its own record says where it begins
+            try:
+                T[i] = json.loads((P / "build" / "shots" / f"{i}.json").read_text(encoding="utf-8"))["start_f"] / 30
+            except (OSError, ValueError, KeyError, TypeError):
+                T[i] = None
+        if T[i] is None or not W:
+            return []
+        s = T[i] + t
+        k = max((n for n, w in enumerate(W) if w[1] <= s + .05), default=0)
+        return [(w, n == k) for n, (w, _) in enumerate(W[max(0, k - 14):k + 15], max(0, k - 14))]
+    return at
+
+
+def under(im, words, size=13):
+    """the picture with a dark strip below it: the words said at its second, the present one yellow. As many as fit"""
+    if not words:
+        return im
+    from PIL import Image, ImageDraw
+    f, now = _font(size), next(k for k, (_, n) in enumerate(words) if n)
+    d, a, b = ImageDraw.Draw(im), now, now
+    long = lambda p, q: d.textlength(" ".join(w for w, _ in words[p:q + 1]), font=f)
+    while True:                                    # one word before, one after, until the strip is full
+        c, e = max(0, a - 1), min(len(words) - 1, b + 1)
+        if (c, e) == (a, b) or long(c, b) > im.width - 12:
+            break
+        a = c
+        if long(a, e) > im.width - 12:
+            break
+        b = e
+    out = Image.new("RGB", (im.width, im.height + size + 8), (16, 16, 16))
+    out.paste(im, (0, 0))
+    d, x = ImageDraw.Draw(out), 6
+    for w, n in words[a:b + 1]:
+        d.text((x, im.height + 2), w, fill=(255, 225, 0) if n else (225, 225, 225), font=f)
+        x += d.textlength(w + " ", font=f)
+    return out
+
+
 def said_lines(q):
     return [f"  {q.stage.name}: {w}" for w in [f"DID NOT LOAD: {x}" for x in q.lost] + q.warn] + (
         [f"  {q.stage.name}: no font file in the project for {', '.join(q.loose)}: this look uses the computer's own, the render may take another"] if q.loose else [])
@@ -1867,29 +1933,31 @@ def cmd_stills(a):
         d = sc.dur or 3.
         want.append((sc, None if ts == "events" else [float(v) for v in ts.split(",") if v] or [round(min(.12, d / 4), 3), round(d / 2, 3), round(d - min(.12, d / 4), 3)]))
     cols = a.cols or min(5, max(2, max(len(t or "12345") for _, t in want)))
-    w, ex = 2000 // cols, ThreadPoolExecutor(2)
+    w, ex, say = 2000 // cols, ThreadPoolExecutor(2), spoken(a.project)
 
-    def small(data, text):
+    def small(data, text, words):
         im = Image.open(io.BytesIO(data))
         if im.format == "JPEG":
             im.draft("RGB", (2 * w, 2 * w * im.height // im.width))        # decoded at half size when that is enough
         im = im.convert("RGB")
-        return tag(im.resize((w, round(w * im.height / im.width)), Image.LANCZOS), text)
+        im = tag(im.resize((w, round(w * im.height / im.width)), Image.LANCZOS), text)
+        return under(im, words), im.height
     for n, (sc, times) in enumerate(want):
         _plain(sc)
 
         def save(i, t, data, n=n, sc=sc):
             if full:
-                (full / f"{sc.name}_{t:g}.png").write_bytes(data)
-            pics[(n, i)] = ex.submit(small, data, f"{sc.name} {t:g}")
+                (full / f"{sc.name}_{t:g}.{'jpg' if a.jpg else 'png'}").write_bytes(data)
+            pics[(n, i)] = ex.submit(small, data, f"{sc.name} {t:g}", say(sc.name, t))
         jobs.append(Job(Stage(a.project, [sc]), times, save))
         jobs[-1].made_of = made_of(sc)
-    film_stills(jobs, "png" if full else "jpeg")
+    film_stills(jobs, "png" if full and not a.jpg else "jpeg")
     for q in jobs:
         said(q)
     bad = [q.error for q in jobs if q.error]
     Looked(a.project).add({q.stage.name: q.made_of for q in jobs if not q.error})
-    ims, out = [pics[k].result() for k in sorted(pics)], Path(a.out)
+    ims, tall = [pics[k].result()[0] for k in sorted(pics)], [pics[k].result()[1] for k in sorted(pics)]
+    out = Path(a.out)
     ex.shutdown()
     most = cols * max(4, 2000 // max(1, ims[0].height)) if ims and a.changed else 10 ** 6     # a sheet that is too long is shown too small to read
     names = [out if not k else out.with_name(f"{out.stem}_{k // most + 1}{out.suffix}") for k in range(0, len(ims), most)]
@@ -1897,8 +1965,8 @@ def cmd_stills(a):
         sheet(ims[k * most:(k + 1) * most], cols, f)
         here = ims[k * most:(k + 1) * most]                  # which still lies where: film.py go reads it
         w, h = here[0].width, max(x.height for x in here)
-        f.with_suffix(".json").write_text(json.dumps([dict(id=jobs[n].stage.name, t=jobs[n].times[i], file=f.name, x=c % cols * w, y=c // cols * h, w=w, h=x.height)
-                                                      for c, ((n, i), x) in enumerate(zip(sorted(pics)[k * most:], here))]), encoding="utf-8")
+        f.with_suffix(".json").write_text(json.dumps([dict(id=jobs[n].stage.name, t=jobs[n].times[i], file=f.name, x=c % cols * w, y=c // cols * h, w=w, h=th)      # h: without the words
+                                                      for c, ((n, i), th) in enumerate(zip(sorted(pics)[k * most:(k + 1) * most], tall[k * most:]))]), encoding="utf-8")
     if ims:
         print(f"{', '.join([a.out, *map(str, names[1:])])}: {len(ims)} stills of {len(jobs) - len(bad)} scenes in {time.time() - t0:.1f} s" + (f", full size in {full}" if full else ""))
     if bad:
@@ -2089,6 +2157,7 @@ def main():
     s.add_argument("--out", required=True, help="the sheet (.jpg)")
     s.add_argument("--cols", type=int, default=0)
     s.add_argument("--full", metavar="DIR", help="also every still at full size (PNG)")
+    s.add_argument("--jpg", action="store_true", help="with --full: jpg, much faster than png")
     c = sp.add_parser("clip", help="every picture of one or many scenes, as video")
     c.add_argument("project")
     c.add_argument("scenes", nargs="+", metavar="ID[:from[:seconds]][=FOLDER]")

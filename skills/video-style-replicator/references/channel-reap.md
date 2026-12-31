@@ -1,7 +1,7 @@
 # Taking a channel apart: sweep, inventory, labels
 
-Open this during step 1 when a label is refused, a number looks wrong, or the sheets are hard to read.
-`S="<skill_dir>/scripts"`, `reap/` is the output folder. The commands and their order are in step 1.
+Open this during the pack job when a label is refused, a number looks wrong, or the sheets are hard to read.
+`S="<skill_dir>/scripts"`, `reap/` is the output folder. The commands and their order are in [the pack](../steps/1-pack.md).
 
 A style is what repeats across a channel's videos. The *windows* (about 19 minutes at 720p or more) measure the pace and
 give sharp frames. The *sweep* (10 whole videos at 360p) and the *inventory* are the real extraction: an effect used
@@ -103,7 +103,7 @@ video: a real device looks the same in every row.
 
 ## The long way: sweep and inventory of 10 whole videos
 
-`channel start` of [step 1](../steps/1-pack.md) lists the effects in minutes. Take this longer way when the user wants every rare effect of the channel (`run.py start --effects all`), or when `channel missed` keeps showing new ones. It runs in the background while the builders work on the first list.
+`channel start` of [the pack](../steps/1-pack.md) lists the effects in minutes. Take this longer way when the user wants every rare effect of the channel (`run.py start --effects all`), or when `channel missed` keeps showing new ones. It runs in the background while the builders work on the first list.
 
 ```bash
 python "$S"/analyze.py channel pick "CHANNEL_URL" --out reap --n 6     # the videos that did best for their age
@@ -151,5 +151,5 @@ Then look, in this order: `reap/inventory/INDEX_*.jpg`, `reap/inventory/groups/*
 - G013 ... -> same as G012        - G014 ... -> base: city footage, no effect        - G015 ... -> one-off: a sponsor logo
 ```
 
-Camera groups take `preset ID` and sound groups `sfx ID`. The label grammar, the kinds of group and the traps of the
-detectors are in [channel reap](../references/channel-reap.md); open it when a label is refused or a number looks wrong.
+Camera groups take `preset ID` and sound groups `sfx ID`. The grammar of the labels, the kinds of group and the traps of the detectors stand above on this page.
+What has to be answered in `inventory/CATEGORIES.md`: [the catalogue of devices](device-catalog.md). A kit that is not merged from parts gets its `style/STYLE.md` by hand: copy [the template](style-spec-template.md) and fill every section.

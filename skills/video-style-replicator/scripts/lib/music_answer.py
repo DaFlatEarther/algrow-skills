@@ -2,6 +2,8 @@
 
     style/music.json       the answer of the kit, for every later film: yes, no, or own (the user's own tracks), with the user's words
     RUN.json of a film     "music": an answer for that film alone (run.py music --this-film); it goes before the kit's
+                           "profile": the answer of the first use on this computer (onboard.py), for every video whose film and kit have none of their own:
+                           yes, no, or each (then the question comes for every film, and an answer is for that film alone)
     out/DESCRIPTION.txt    the credits the user pastes into the video's description, written by `run.py finish` from the sounds that are really in the
                            mix (out/final.mp4.audio.json) and from the pictures, clips and maps of CREDITS.md and ASSETS.md that ask for one
 
@@ -31,12 +33,23 @@ def of_kit(style):
     return a if isinstance(a, dict) and a.get("answer") in ("yes", "no", "own") else {}
 
 
+def of_setup(st):
+    return ((st or {}).get("profile") or {}).get("music") or ""
+
+
+def each_time(st):
+    """the user wants to be asked for each video"""
+    return of_setup(st) == "each"
+
+
 def holds(style, st=None):
-    """(the answer that counts, whose it is: film, kit or "")"""
+    """(the answer that counts, whose it is: film, kit, setup or "")"""
     own = (st or {}).get("music")
     if isinstance(own, dict) and own.get("answer"):
         return own, "film"
     a = of_kit(style)
+    if not a and of_setup(st) in ("yes", "no"):
+        return dict(answer=of_setup(st), words=""), "setup"
     return a, "kit" if a else ""
 
 
@@ -77,7 +90,7 @@ def line(style, st=None):
     if not a:
         return "Music: nobody has answered yet. Until then the film gets music"
     said = f' (the user: "{a["words"]}")' if a.get("words") else ""
-    far = "this film alone" if whose == "film" else "every film with this kit"
+    far = {"film": "this film alone", "setup": "every video (the setup of this computer)"}.get(whose, "every film with this kit")
     if a["answer"] == "own":
         home = Path(st["dir"]) if whose == "film" else Path(style)
         fs = [home / f for f in a.get("files") or []]
@@ -91,7 +104,8 @@ def line(style, st=None):
 
 def question(style, st, run):
     """the block for the agent before the first film with a kit; "" once there is an answer or a finished film"""
-    if holds(style, st)[0] or more_effects.book(style)["films"]:
+    each = each_time(st)
+    if holds(style, st)[0] or more_effects.book(style)["films"] and not each:
         return ""
     d = Path(st["dir"]).as_posix()
     d = f'"{d}"' if " " in d else d
@@ -101,7 +115,8 @@ def question(style, st, run):
                       f"  Yes:              {run} music --dir {d} yes --said \"their words\"",
                       f"  No:               {run} music --dir {d} no --said \"their words\"",
                       f"  Their own tracks: {run} music --dir {d} FILE FILE --said \"their words\"",
-                      "  It holds for every later film with this kit (--this-film: for this one alone) and can be changed at any time. Nobody there: the film gets music, and the report says so."])
+                      ("  They want to be asked for each video: the answer is for this film alone" if each else "  It holds for every later film with this kit (--this-film: for this one alone)") +
+                      " and can be changed at any time. Nobody there: the film gets music, and the report says so."])
 
 
 # ---------------------------------------------------------------------------------------------------------------- the licences
@@ -198,7 +213,7 @@ def stops(rows, style, st=None):
     a = holds(style, st)[0].get("answer", "")
     all_ = list(sounds(rows, style, a))
     tracks, out = [s for s in all_ if s["role"] == "music"], []
-    again = "mix again and put the new sound under the film (steps/5-check-and-render.md, sections 2 and 3: no picture is filmed again)"
+    again = "mix again and put the new sound under the film (steps/4-build.md, section 4; then run.py film: no picture is filmed again)"
     if a == "no" and tracks:
         return [f"the user wants no music, and {', '.join(s['name'] for s in tracks)} is in the mix: leave --music out, {again}"]
     if a in ("yes", "own") and rows and not tracks:
@@ -257,12 +272,18 @@ def pictures(*texts, skip=()):
                 continue
             if not L["name"].startswith("CC"):
                 L = dict(L, name="", url="")                     # "credit required" in other words: its line is given as it stands
-            cells = [c.strip() for c in re.sub(r"^\s*[-*]\s*", "", x).split(" | ")]
+            cells = [c.strip() for c in re.sub(r"^\s*[-*]\s*", "", x).strip().strip("|").split(" | ")]
             author = ""
+            at = next((k for k, c in enumerate(cells) if re.match(r"(?i)CC[\s-]BY", c)), 0) if x.lstrip().startswith("|") else 0      # a table: ... | who made it | CC BY 4.0 | address
+            if at > 1 and 2 < len(cells[at - 1]) < 60 and not re.search(r"(?i)see the page|unknown|https?:|\d ?s$|^\d+x\d+", cells[at - 1]):
+                m = re.match(r"([^(\"]+?)\s*\(\"([^\"]+)\"\)$", cells[at - 1])           # Joe Haupt ("old razor"): the name and the title he gave it
+                author, titled = (m[1], m[2]) if m else (cells[at - 1], "")
+                cells[at - 1] = author
+                cells = [titled] if titled and "File:" not in u else cells
             for p in (r"\"\s+by\s+([^,|(]+),", r"(?i)\bauthor:?\s+(?!on the page)([^,|()]+)", r"(?i)\b(?:photo|picture|image|clip|video)\s+by\s+([^,|()]+)",
                       r"\((?:[^()]*,\s*)?([^(),|]+),\s*CC[\s-]BY", r"CC[\s-]BY[^|(]*\(([^(),|]+), ?(?:flickr|wikimedia|commons|youtube)", r"CC[\s-]BY[\w\s.-]*?\d\.\d,?\s*\(([^(),|]+)\)"):
                 m = re.search(p, x)
-                if m and not NAMEFILE.search(m[1]) and "author" not in m[1]:
+                if not author and m and not NAMEFILE.search(m[1]) and "author" not in m[1]:
                     author = m[1].strip(" .;:\"")
                     break
             h = re.search(r"flickr\.com/photos/([^/\s]+)/", u)
@@ -270,12 +291,14 @@ def pictures(*texts, skip=()):
             q = re.search(r"\"([^\"|]{3,})\"", x) if len(cells) == 1 else None
             text = [re.sub(r"https?://\S+", "", c) for c in cells]
             text = [re.sub(r"(?i)\s*\([^()]*" + NAMEFILE.pattern[4:] + r"[^()]*\)|,?\s*CC[\s-]BY[\w\s.-]*?\d\.\d(?:\s*\([^()]*\))?|^\w+:\s*(?=(?:real|capture|alt|drawn|procedural)\b)", "", c) for c in text]
-            text = [c.strip(" .,;:-") for c in text if not re.fullmatch(r"\W*(?:[a-z]?\d*:?\s*(?:real|capture|alt|drawn|procedural)|scenes?\b.*|[\d.]+\s?[sx].*)?\W*", c)]
+            text = [c.strip(" .,;:-") for c in text if not re.fullmatch(r"\W*(?:[a-z]?\d*:?\s*(?:real|capture|alt|drawn|procedural)|scenes?\b.*|[\d.]+\s?[sx].*|[a-z]\d+\w?(?:, ?[a-z]\d+\w?)*)?\W*", c) and c != author]
             what = q[1] if q else max((NAMEFILE.sub("", c).strip(" .,;:-") for c in text), key=len, default="")
             what = re.sub(r"\s*\([^()]*$|\s*\(\W*\)", "", what)
-            if not what and "File:" in u:
-                what = unquote(u.split("File:", 1)[1]).rsplit(".", 1)[0].replace("_", " ")
-            what = what if len(what) <= 90 else what[:90].rsplit(" ", 1)[0]
+            if "File:" in u and (at > 1 or not what):             # the title its author gave it, and what we did to it
+                name = unquote(u.split("File:", 1)[1]).rsplit(".", 1)[0].replace("_", " ")
+                what = f"{name} ({what})" if re.search(r"(?i)retouch|cut out|turned|drawn|changed|removed|cleaned|mirror", what) else name
+            if len(what) > 150:
+                what = what[:150].rsplit(" ", 1)[0].rstrip(" ,;(") + (")" if "(" in what[:140] else "")
             key = u or x
             new = dict(what=what if u else re.sub(r"^\s*[-*]\s*", "", x), author=author, address=u, lic=L)
             if key not in out or author and not out[key]["author"]:

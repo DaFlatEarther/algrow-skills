@@ -89,7 +89,7 @@ TIDY_JS = r"""(hide)=>{
   for(const k of ['data-lazy-src','data-src','data-original','data-lazy']){const v=i.getAttribute(k);if(v&&!v.startsWith('data:')){i.removeAttribute('srcset');i.src=v;i.style.opacity=1;break}}}
  return out.length}"""
 
-# where the asked phrases stand, line by line, the text column round each, and the pictures of the page (css px)
+# where the asked phrases stand, line by line, the text column round each, the pictures of the page, and what is no text of it: videos, buttons, adverts (css px)
 FIND_JS = r"""(phrases)=>{
  window.__want=[];window.__at=[...document.querySelectorAll('p,h1,h2,h3,li,blockquote,td,img')].map(e=>[e,e.getBoundingClientRect().top+scrollY]);      // where all stood when the boxes were taken: see screens()
  const norm=s=>s.replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,'-').replace(/\s+/g,' ').toLowerCase();
@@ -109,7 +109,10 @@ FIND_JS = r"""(phrases)=>{
   if(L.length)column[p]=[Math.min(...L.map(l=>l[0])),Math.max(...L.map(l=>l[0]+l[2]))]}
  const pics=[];for(const e of document.querySelectorAll('img,svg,video,canvas,picture,[style*="background"]')){const r=e.getBoundingClientRect();
   if(r.width<40||r.height<40||e.tagName==='IMG'&&e.naturalWidth<2)continue;pics.push([r.top+scrollY,r.bottom+scrollY])}
- return {boxes,column,pics,h:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight),w:document.documentElement.clientWidth||innerWidth}}"""
+ const aside=[];for(const e of document.querySelectorAll('video,iframe,ins,button,[role=button],input[type=submit],a[class*="btn" i],a[class*="button" i],[class*="video" i],[class*="player" i],[id*="player" i],[class*="advert" i],[class*="taboola" i],[class*="outbrain" i]')){
+  const r=e.getBoundingClientRect();if(r.width<40||r.height<16||getComputedStyle(e).visibility==='hidden'||(e.innerText||'').trim().length>60||window.__want.some(R=>R.intersectsNode(e)))continue;
+  aside.push([r.left+scrollX,r.top+scrollY,r.width,r.height])}                                             // videos, buttons, adverts: a piece of the page ends before them
+ return {boxes,column,pics,aside:aside.slice(0,400),h:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight),w:document.documentElement.clientWidth||innerWidth}}"""
 
 
 # ------------------------------------------------------------------ is the page whole before it is photographed?
@@ -460,7 +463,7 @@ def cmd_yt(a):
     sys.path.insert(0, str(Path(__file__).parent))
     import yt_fast
     if yt_fast.no_direct():
-        raise SystemExit("the picture and title of a YouTube video come over the home connection, which BROLL_NO_DIRECT keeps off YouTube: take a frame of the downloaded video, or let the person unset it")
+        raise SystemExit("the picture and title of a YouTube video come over the user's own connection. " + yt_fast.profile_file.refused() + ". Or take a frame of the downloaded video")
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     ok = 0
     for s in a.videos:
@@ -638,7 +641,7 @@ def cmd_pdf(a):
     for phrase in a.find or []:
         found[phrase] = [[round(r.x0 * a.zoom), round(r.y0 * a.zoom), round((r.x1 - r.x0) * a.zoom), round((r.y1 - r.y0) * a.zoom)]
                          for r in pg.search_for(phrase)]
-    info = {"file": f.name, "page": a.page, "pages": doc.page_count, "size": [pix.width, pix.height], "find": found}
+    info = {"file": f.name, "page": a.page, "pages": doc.page_count, "size": [pix.width, pix.height], "find": found, "boxes": {k: v or None for k, v in found.items()}}      # "boxes": what the kit's capture() reads, as for a web page
     (out / f"{name}_p{a.page}.json").write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
     add_manifest(out, {"file": f.name, "kind": "document", "url": src, "retrieved": now(), "page": a.page,
                        "rights": "page of a public document, shown for commentary with credit"})

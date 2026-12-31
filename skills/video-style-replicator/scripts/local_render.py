@@ -50,6 +50,8 @@ def main():
     a = ap.parse_args()
     P, OUT = Path(a.project).resolve(), Path(a.out).resolve(); priority.apply(); priority.guard_tree(types.SimpleNamespace(pid=os.getpid(), poll=lambda: None))      # below normal, and no efficiency mode for the browsers
     origin_check.require(P)
+    if not a.only:
+        import empty_share; empty_share.require(P)      # rule R37: not emptier than the channel
     OUT.mkdir(parents=True, exist_ok=True)
     idx = (P / "index.html").read_text(encoding="utf-8"); clips = []
     total = round(float(re.search(r'id="stage"[^>]*data-duration="([\d.]+)"', idx).group(1)) * a.fps)

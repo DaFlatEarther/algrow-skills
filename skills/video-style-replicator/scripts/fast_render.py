@@ -33,7 +33,7 @@ and the settings are the same (OUT/pieces/), so a corrected shot costs only its 
              is put back finds its pieces again. First what was written again after a review named it
              (review/*.md, a line with MUST that begins with the scene), then the accepted scenes, last those without a record yet; an untouched draft never. Of a changed scene
              only the pieces that look different are filmed: each piece keeps what its pictures were made of, and one that would be the same is taken over (`same`).
-             A status line a minute: pictures a second, what is left, what it waits for and why; the same in OUT/pieces/state.json. It ends when all --total seconds are there (with --stay only with --stop)
+             A status line a minute: pictures a second, what is left, what it waits for and why; the same in OUT/pieces/state.json. It ends when all --total seconds are there; with --stay (the usual way: repairs are filmed too) only with --stop
 --theme      the kit's theme.css, the same as for `shotbook.py book`: --watch puts it into the project as book does. Every piece hangs on that file
 --look       the kit's look (lib/film_look.py says what the file holds), or --grade, --vignette, --look-png, --grain. It is laid on each
              piece and kept with it; another look does not film anything again. The fade at the end is on the last pieces
@@ -43,7 +43,7 @@ and the settings are the same (OUT/pieces/), so a corrected shot costs only its 
 It ends with OUT/film_sheet.jpg, the middle of every shot: look at it. Exit 1 when a file did not load, a piece is missing or a picture has
 no source (the film is not joined then, all other pieces are made), exit 3 when a scene needs HyperFrames' own runtime (Lottie, a scene inside
 a scene, ...): then local_render.py makes the film; it is slower and always works.
-Somebody works on the PC: `lib/priority.py power light`. It asks origin_check.py (rule R20), like local_render.py.
+Somebody works on the PC: `lib/priority.py power light`. It asks origin_check.py (rule R20) and, for a whole film, lib/empty_share.py (rule R37), like local_render.py.
 """
 import argparse
 import hashlib
@@ -63,6 +63,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "lib")]
+import desk  # noqa: E402
 import film_look  # noqa: E402
 import look  # noqa: E402
 import priority  # noqa: E402
@@ -1306,6 +1307,9 @@ def main():
     a0, b0 = (max(0, F.f(look.seconds(a.range[0]))), min(F.total, F.f(look.seconds(a.range[1])))) if a.range else (0, F.total)
     if b0 <= a0:
         sys.exit("the range is empty")
+    if not a.range:
+        import empty_share
+        empty_share.require(P, say=lambda x: print(x, flush=True))       # rule R37: far emptier than the channel is found on stills, before the film is filmed
     enc, args = codec(a.encoder, F.fps, OUT / "pieces")
     whole_look = bool(a.final or a.send or a.range and lk)
     W = Works(OUT, enc, args, [F.shots[0][2].w, F.shots[0][2].h], lk, (a.send_mb, float((b0 - a0) / F.fps)) if a.send else None, not whole_look)
@@ -1334,7 +1338,8 @@ def main():
             sign.on(True)
             todo.sort(key=lambda p: p[0] - p[1])      # the long ones first, so that all browsers end together
             W.list(F, todo)
-            t0 = told = time.time()
+            t0 = told = grew = time.time()
+            seen = 0
             W.hands(N)
             while any(w.poll() is None for w in W.ws):
                 time.sleep(.3)
@@ -1343,7 +1348,10 @@ def main():
                     told = time.time()
                     done = W.made(todo)
                     left = f", about {(n - done) * (told - t0) / done / 60:.1f} min left" if done else ""
-                    print(f"  {done} of {n} pictures, {told - t0:.0f} s{left}", flush=True)
+                    if done > seen:
+                        seen, grew = done, told
+                    still = f"; no new picture for {told - grew:.0f} s, {sum(w.poll() is None for w in W.ws)} browser(s) alive: the PC is busy{desk.busy()}. It goes on by itself, do not start it again" if told - grew >= 30 else ""
+                    print(f"  {done} of {n} pictures, {told - t0:.0f} s{left}{still}", flush=True)
             sign.on(False)
             print(f"  {n} pictures in {time.time() - t0:.0f} s ({(time.time() - t0) / n:.3f} s a picture)", flush=True)
     except KeyboardInterrupt:
@@ -1385,6 +1393,12 @@ def main():
     pic = OUT / ("film_sheet.jpg" if not a.range else out.stem + ".jpg")
     with ThreadPoolExecutor(1) as ex:
         s = ex.submit(film_sheet, F, plan, W, a0, b0, pic)
+        if (a.final or a.send) and not a.range:
+            import gatekeeper
+            job = gatekeeper.before_join(P)            # the lock: a film job is joined only after a clean `run.py look`, and its copy to send stays in out/held/ until `run.py release`
+            if job and a.send and Path(a.send).resolve() != job.held.resolve():
+                print(f"the copy to send goes to {job.held}: run.py release hands it over", flush=True)
+                a.send = str(gatekeeper.held(job, a.send))
         if a.final or a.send or a.prelook:
             finish(a, F, plan, W, end, a0, b0, heard)
         if not (a.final or a.send):

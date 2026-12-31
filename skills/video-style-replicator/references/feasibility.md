@@ -1,6 +1,6 @@
 # Feasibility: which tool reproduces which device
 
-Open this in step 1 to fill the Feasibility section of `STYLE.md`. Give each device a tier, then tell the user the
+Open this in the pack job, or before you promise a film, to fill the Feasibility section of `STYLE.md`. Give each device a tier, then tell the user the
 result before building.
 
 ## T1: ffmpeg (`render_edl.py`, `render_edl.py captions`), always available

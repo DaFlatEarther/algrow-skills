@@ -15,7 +15,7 @@
   drawn.py start  FILM                         project/ from the kit: look, fonts, cast, sets, the seconds of every shot and word
   drawn.py check  FILM [--every .25]           the check of the tool, and what the drawing itself noted -> project/check/CHECK.json
   drawn.py join   FILM --audio build/mix.wav   project/render/film.mp4 + sound -> out/final.mp4
-  drawn.py motion FILM                         the finished film: dead stretches, flashes, empty pictures -> review/motion/, and review/REVIEW.md for the reviewer
+  drawn.py motion FILM                         the finished film: dead stretches, flashes, empty pictures, a sheet of every shot -> review/motion/ (run.py review calls it and writes the reviewer's page)
 """
 import argparse
 import base64
@@ -143,6 +143,15 @@ window.__timelines["{name}"] = gsap.timeline({{ paused: true }}).to({{}}, {{ dur
 """
 
 
+def helpers(body, own):
+    """what a file of the kit puts on `window` (window.FIG = {...}) is found by its bare name in a page of its own, as toon.py finds it. In here `window` is a box, so each name is tied to it"""
+    names = sorted(set(re.findall(r"\bwindow\.([A-Za-z_]\w*)\s*=(?!=)", own)) - set(re.findall(r"\bglobalThis\.([A-Za-z_]\w*)\s*=(?!=)", own)) - {"TOON", "ERR", "OVER", "draw"})
+    if not names:
+        return body
+    tie = " ".join(f"var {n}; Object.defineProperty(window, '{n}', {{ get: () => {n}, set: v => {{ {n} = v; }} }});" for n in names)
+    return f"{tie}\n(function () {{\n{body}\n}})();"
+
+
 def demo_page(style, name, only=None):
     """one page that carries the engine, the look, the cast, the sets and ONE demo: it changes when any of them changes, so the proof is always of the kit as it is"""
     if D.technique(style) != "toon":
@@ -161,9 +170,10 @@ def demo_page(style, name, only=None):
     used = [n for n in look.get("fontFiles", {})]
     fonts = "".join(f"document.fonts.add(new FontFace({json.dumps(n)}, Uint8Array.from(atob('{base64.b64encode(f.read_bytes()).decode()}'), c => c.charCodeAt(0))));" for n in used
                     for f in [next((q for q in (toon / "fonts" / look["fontFiles"][n], D.engine() / "fonts" / look["fontFiles"][n]) if q.exists()), None)] if f)
-    js = [*engine_text(), clock_js(), *(f.read_text(encoding="utf-8") for k in ("cast", "sets") for f in sorted((toon / k).glob("*.js"))), code,
+    own = [f.read_text(encoding="utf-8") for f in [*(f for k in ("cast", "sets") for f in sorted((toon / k).glob("*.js"))), *sorted((toon / "shots").glob("[A-Z]_*.js"))]] + [code]
+    js = [*engine_text(), clock_js(), *own,
           f"TOON.film({{ look: TOON.look, shots: TOON.timed().filter(s => s.id === '{name}').map(s => Object.assign({{}}, s, {{ t1: s.t1 - s.t0, t0: 0 }})), over: window.OVER, canvas }});"]
-    body = "\n".join(js).replace("</script", "<\\/script")
+    body = helpers("\n".join(js).replace("</script", "<\\/script"), "\n".join(own))
     n = max(1, round(sec * 30))
     return f"""<template id="{name}-template">
 <div id="{name}-canvas" data-composition-id="{name}" data-width="{W}" data-height="{H}" data-duration="{sec:.8f}" style="position:absolute;inset:0;overflow:hidden;background:#000">
@@ -418,7 +428,9 @@ def film_faults(f, fps, end=None):
         if end is not None and t > end:
             break
         # nothing drawn: one tone, white, or bare sky and floor. The black moment between two shots is shorter than this
-        what = "one tone fills the picture" if x.std() < 5 else "nearly white" if x.mean() > 240 else "nothing is drawn but the ground" if not cv2.Canny(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), 40, 100)[3:-3, 3:-3].any() else ""
+        lines = float((cv2.Canny(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), 40, 100)[3:-3, 3:-3] > 0).mean())
+        # a white page with people or things drawn on it is a picture; one with a speck on it is not
+        what = "one tone fills the picture" if x.std() < 5 else "nothing is drawn but the ground" if not lines else "nearly white" if x.mean() > 240 and lines < .004 else ""
         bare = bare + 1 if what else 0
         if bare >= .4 * fps:
             out.append((t - (bare - 1) / fps if bare < .4 * fps + 1 else t, "empty", what))
@@ -443,24 +455,6 @@ def film_faults(f, fps, end=None):
     return [(t, c, w) for t, c, w, _ in rows]
 
 
-def review_page(J, shots, sheets, changed):
-    """review/REVIEW.md: the reviewer's page. Answers stay when it is made again; a shot whose pictures changed is asked again where it was OPEN"""
-    p, COLS = J["review"] / "REVIEW.md", D.COLS
-    old, verdict = D.review_answers(p)[0], re.search(r"(?mi)^verdict\s*:.*$", D.text(p))
-    brief = D.text(HERE.parent / "assets" / "drawn_starter" / "REVIEWER.md") or "# Look at the film\n"
-    plan_ = {str(s.get("id")): s for s in D.plan_rows(D.jload(J["build"] / "plan.json") or {})}
-    L = [brief.rstrip(), "", "## Shots", "", f"| shot | seconds | sheets | {' | '.join(COLS)} |", "|" + "---|" * (len(COLS) + 3)]
-    for s in shots:
-        i = str(s["id"])
-        was = old.get(i) or [""] * len(COLS)
-        cells = [("LOOK AGAIN, it was " + re.sub(r"^LOOK AGAIN, it was ", "", c) if c.startswith("OPEN") and i in changed else c) for c in was]
-        L.append(f"| {i} | {s['start']:.1f}-{s['end']:.1f} | {', '.join(sheets.get(i, []))} | " + " | ".join(cells) + " |")
-    L += ["", "## What each shot is meant to show", ""] + [f"- {i}: {plan_[i].get('line', '')} -> {plan_[i].get('action', '')}. Joke: {plan_[i].get('joke', '')}" for i in (str(s["id"]) for s in shots) if i in plan_]
-    L += ["", "## The film as a whole", "", verdict[0] if verdict else "Verdict:"]
-    write(p, "\n".join(L) + "\n")
-    return p
-
-
 def motion(a):
     """the finished film once through: what is measured, and a sheet of every shot for the eye"""
     import cv2
@@ -475,7 +469,6 @@ def motion(a):
     black = float(tl.get("fade") or 0) + float(tl.get("black") or 0)
     rows = film_faults(f, fps, n / fps - black if black else None)
     out.mkdir(parents=True, exist_ok=True)
-    was = {p.name: cv2.imread(str(p)) for p in out.glob("*.jpg")}
     for p in out.glob("*.jpg"):
         p.unlink()
     pics, want = {}, {}
@@ -489,23 +482,19 @@ def motion(a):
             cv2.rectangle(q, (0, 0), (64, 18), (20, 20, 20), -1)
             cv2.putText(q, f"{t:.2f}", (4, 14), cv2.FONT_HERSHEY_SIMPLEX, .45, (120, 220, 255), 1, cv2.LINE_AA)
             pics.setdefault(i, []).append(q)
-    sheets, changed = {}, set()
+    sheets = {}
     for i, ims in pics.items():
         for j in range(0, len(ims), 16):
             part = ims[j:j + 16] + [np.zeros_like(ims[0])] * (-len(ims[j:j + 16]) % 4)
             im, name = np.vstack([np.hstack(part[r:r + 4]) for r in range(0, len(part), 4)]), f"{i}_{j // 16 + 1:02d}.jpg"
             cv2.imwrite(str(out / name), im, [cv2.IMWRITE_JPEG_QUALITY, 88])
             sheets.setdefault(i, []).append(name)
-            o = was.get(name)
-            if o is None or o.shape != im.shape or float(np.abs(o.astype(int) - im).mean()) > 1.5:
-                changed.add(str(i))
     of = lambda t: next((s["id"] for s in shots if s["start"] <= t < s["end"]), shots[-1]["id"])
     L = ["# In motion", "", f"film: {f.name}, {n} pictures, {n / fps:.2f} s", "", "| at | shot | check | what |", "|---|---|---|---|"] + [f"| {int(t // 60)}:{t % 60:05.2f} | {of(t)} | {c} | {w} |" for t, c, w in rows] + ([] if rows else ["", "Nothing measured."])
     (out / "MOTION.md").write_text("\n".join(L) + "\n", encoding="utf-8", newline="\n")
-    p = review_page(J, shots, sheets, changed)
     for t, c, w in rows:
         say(f"  {t:.2f} s {c}: {w}")
-    say(f"{out / 'MOTION.md'}: {len(rows)} measured, {sum(map(len, sheets.values()))} sheets. Give {p} to an agent that drew nothing here")
+    say(f"{out / 'MOTION.md'}: {len(rows)} measured, {sum(map(len, sheets.values()))} sheets. The reviewer's page comes from run.py review")
 
 
 def measure(a):

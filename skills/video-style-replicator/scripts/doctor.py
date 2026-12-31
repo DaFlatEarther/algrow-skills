@@ -3,7 +3,7 @@
 import sys as _sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _sys.path.insert(0, str(_Path(__file__).resolve().parent / "lib"))   # helper modules live in scripts/lib
-import computer  # noqa: E402  (the lists of what is needed)
+import computer  # noqa: E402  (the lists of what is needed; `onboard.py` says the same in plain words)
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
     frontdoor.start("doctor.py")
@@ -33,6 +33,9 @@ for mod, pkg, required in computer.PACKAGES:
     except ImportError:
         line("MISSING" if required else "OPTIONAL", pkg, f"{computer.python()} -m pip install {pkg}"
              + ("" if required else "  (fallback / feature off without it)"))
+
+import ears  # noqa: E402
+line("OK" if ears.there() else "OPTIONAL", "the listening models (hear.py)", "" if ears.there() else f"{computer.python()} scripts/hear.py install  (964 MB once; without them a sound is only measured)")
 
 if shutil.which("nvidia-smi") and "torch" in sys.modules:   # the words, the picture search and the cut-outs run on the card with it
     if not sys.modules["torch"].cuda.is_available():

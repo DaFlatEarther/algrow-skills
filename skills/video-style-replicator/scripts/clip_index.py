@@ -9,16 +9,17 @@ clip_index.py - one look at every clip and every download of a film, made by its
 
 It reads  FILM/project/assets/*.mp4 (clips, ready to use; the kit's own demo files D01_... are left out)  and  FILM/clips/** (downloads, not cut yet),
 and writes FILM/mat/strips/:
-    NAME.jpg       a clip: 12 moments with their seconds, its length, size, cuts and what disturbs. A download: one picture per take, "12.4-17.9",
+    NAME.jpg       a clip: 12 moments with their seconds, its length, size, cuts and what disturbs. A download: one picture per take, "12.4-17.9", in a take over 12 s more of them ("at 34.0"),
                    only takes long enough for a scene, in the file's own seconds: what you order with `source_queue.py cut`
     sheet_01.jpg   12 clips on one picture, in the order they came (a clip keeps its place); only `now` makes these
 and FILM/mat/clips_index.md: one line per file with length, size, hard cuts, black bars, a logo or caption that stands still, the source, and for a download
 the scenes it serves already. A clip made by `source_queue.py cut` is measured there, not again here.
 
-What it can see: hard cuts (15 pictures a second in a clip, 4 or 8 in a download), black bars, and in a download of five takes or more a logo or caption that
-stays at one place ("LOGO OR CAPTION tr" = top right). Not found, look at the picture: a soft cross-fade, running captions, a logo in a single take.
+What it can see: hard cuts (15 pictures a second in a clip, 4 or 8 in a download; only a change of the whole picture is one), black bars, and in a download whose picture
+changes a logo, caption or watermark that stays at one place ("LOGO OR CAPTION tr" = top right; "middle": the mark of a preview). Not found, look at the picture: a soft
+cross-fade, running captions, a mark on a scene that itself stands still.
 A download over 25 min is only sampled at its key pictures. FILE is a path, a file name or its beginning (an id is enough; "s2_tower/coverr_1" names the folder too).
-`look` is done by the small server of this computer (lib/desk.py): it answers in a second or two and holds nothing while it waits.
+`look` is done by the small server of this computer (lib/desk.py): it answers in a second or two and holds nothing while it waits. It is the quick way: `now` reads whole files, minutes for many.
 """
 import os
 import sys
@@ -40,13 +41,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 import cut_orders  # noqa: E402
-from cut_orders import NOWIN, VIDEO, ff, left_behind, find_file, label_time, probe, real_bars, serves, source_of  # noqa: E402  (standard library only)
+from cut_orders import NOWIN, VIDEO, ff, left_behind, find_file, find_part, label_time, probe, real_bars, serves, source_of, with_dash  # noqa: E402  (standard library only)
 
 W, H = 320, 180                         # the size the pictures are read in
 LONG_S = 1500.0                         # a download longer than this: only its key pictures are read
 TAKE_S, SHORT_S = 1.6, .9               # the shortest take of a download worth showing; of one under two minutes (an advert is cut fast)
 PER_SHEET = 12
 IDLE_S = 45 * 60                        # the background job ends when nothing new came for so long
+PACE = 20e6, 2.5e6                      # bytes of a download read in a second, on a free computer and beside eight writers: the first guess of `now`
 KIT = re.compile(r"^D\d\d_")
 
 
@@ -86,6 +88,18 @@ def is_cut(d, k):
     return d[k] > 14 and d[k] > 3.0 * (near[len(near) // 2] if near else 0) and d[k] > 1.8 * (near[-2] if len(near) > 3 else 0)
 
 
+def part_only(a, b):
+    """did only a part of the picture change from a to b (both from small)? A machine that works in steps, a hand that comes in: a jump, but no cut. Told by the 4x4 fields with
+    something on them: a third of them stays as it was, or an eighth and the light of the whole is the same"""
+    import numpy as np
+    if a.shape != (36, 64) or b.shape != (36, 64):
+        return False
+    f, d = lambda x: x.reshape(9, 4, 16, 4), np.abs(a - b)
+    lit = np.maximum(f(a).std(axis=(1, 3)), f(b).std(axis=(1, 3))) > 4
+    stays = float((f(d).mean(axis=(1, 3))[lit] <= 6).mean()) if lit.sum() > 10 else 0
+    return stays >= .35 or stays >= .12 and np.abs(np.sort(a, axis=None) - np.sort(b, axis=None)).mean() < .3 * d.mean()
+
+
 def bars(pics):
     """black bars as (left, top, right, bottom) shares of the picture that stays, or None"""
     import numpy as np
@@ -100,6 +114,39 @@ def bars(pics):
     return [round(a / w, 3), round(c / h, 3), round(b / w, 3), round(d / h, 3)]
 
 
+PLACES = (("tl", (0, .33), (0, .4)), ("top", (0, .25), (.4, .6)), ("tr", (0, .33), (.6, 1)), ("middle", (.33, .67), (0, 1)), ("bl", (.67, 1), (0, .4)), ("bottom", (.7, 1), (.4, .6)), ("br", (.67, 1), (.6, 1)))
+
+
+def _inside(low, box):
+    """without the rim of the picture and the edges of its black bars: they are no logo"""
+    h, w = low.shape
+    for x in (box[0] * w, box[2] * w) if box else ():
+        low[:, max(0, int(x) - 3):int(x) + 4] = False
+    for y in (box[1] * h, box[3] * h) if box else ():
+        low[max(0, int(y) - 3):int(y) + 4] = False
+    low[:2] = low[-2:] = low[:, :2] = low[:, -2:] = False
+    return low
+
+
+def marked(pics, box=None):
+    """the places of a pale mark (PREVIEW, the name of a station) over a picture that changes, from about 40 moments of the whole file: what lies behind it differs every time, the step
+    of brightness at its letters does not. [] = none, or the scene itself stands still and nothing can be told (a clip of some seconds is mostly like that)"""
+    import numpy as np
+    if len(pics) < 20:
+        return []
+    g = np.stack([p.astype(np.float32).mean(axis=2) for p in pics])
+    on = _inside(np.hypot(np.median(np.diff(g, axis=2, prepend=g[:, :, :1]), axis=0), np.median(np.diff(g, axis=1, prepend=g[:, :1]), axis=0)) > 4, box)
+    h, w = on.shape
+    if on.mean() > .065:
+        return []
+
+    def round_(a):                                                # the mean of the 21 x 13 points round each point
+        c = np.cumsum(np.cumsum(np.pad(a, ((7, 6), (11, 10)), mode="edge"), 0, np.float64), 1)
+        return (c[13:, 21:] - c[:-13, 21:] - c[13:, :-21] + c[:-13, :-21]) / 273
+    thick = round_((on & (round_(g.std(axis=0)) > 7)).astype(np.float32)) > .42
+    return [n for n, (y0, y1), (x0, x1) in PLACES if thick[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)].sum() >= 25]
+
+
 def standing(pics, box=None):
     """what stays at one place while the picture changes (a logo, a caption, a banner): words such as ["tr"]; None when the picture hardly changes"""
     import numpy as np
@@ -109,18 +156,10 @@ def standing(pics, box=None):
     if float(np.median(np.abs(np.diff(g, axis=0)).mean(axis=(1, 2)))) < 9:
         return None
     e = np.maximum(np.abs(np.diff(g, axis=2, prepend=g[:, :, :1])), np.abs(np.diff(g, axis=1, prepend=g[:, :1])))
-    low = np.percentile(e, 15, axis=0) > 14                       # an edge in nearly every picture
+    low = _inside(np.percentile(e, 15, axis=0) > 14, box)         # an edge in nearly every picture
     h, w = low.shape
-    if box:                                                       # the edge of a black bar is no logo
-        for x in (box[0] * w, box[2] * w):
-            low[:, max(0, int(x) - 3):int(x) + 4] = False
-        for y in (box[1] * h, box[3] * h):
-            low[max(0, int(y) - 3):int(y) + 4] = False
-    low[:2] = low[-2:] = False
-    low[:, :2] = low[:, -2:] = False
     out = []
-    for name, (y0, y1), (x0, x1) in (("tl", (0, .33), (0, .4)), ("top", (0, .25), (.4, .6)), ("tr", (0, .33), (.6, 1)), ("middle", (.33, .67), (0, 1)),
-                                     ("bl", (.67, 1), (0, .4)), ("bottom", (.7, 1), (.4, .6)), ("br", (.67, 1), (.6, 1))):
+    for name, (y0, y1), (x0, x1) in PLACES:
         if low[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)].sum() >= (40 if name == "middle" else 22):
             out.append(name)
     return out if len(out) < 4 else []                            # everywhere: the scene itself stands still
@@ -141,28 +180,28 @@ def measure(path, clip, given=None):
             raise ValueError("no picture could be read")
         g = [small(f) for f in F]
         d = [0.0] + [float(np.abs(a - b).mean()) for a, b in zip(g, g[1:])]
-        cuts = [i for i in range(1, len(d)) if is_cut(d, i)]
+        cuts = [i for i in range(1, len(d)) if is_cut(d, i) and not part_only(g[i - 1], g[i])]
         cuts = [i for k, i in enumerate(cuts) if not k or i - cuts[k - 1] > 2]
         info["cuts"] = [round(i / fps, 2) for i in cuts]
         at = [round((len(F) - 1) * (i + .5) / 12) for i in range(12)]
         some = [F[i] for i in at]
         pics = [(F[i], f"{i / fps:.1f}") for i in at]
         info["still"] = bool(np.median(d[1:] or [0]) < .15 and max(d) < 2)
-        try:                                              # rest, corner logo, burnt-in words, movement: `film.py go` reads them from the card
-            import clip_facts
-            info.update(clip_facts.facts(F, fps))
-        except Exception as e:  # noqa: BLE001
-            info["facts"] = f"not read: {type(e).__name__}"
     else:
-        takes, cur, d, last, n = [], [], [], None, 0
+        takes, cur, d, last, n, moved, thin = [], [], [], None, 0, set(), []
+        step = max(1, int(dur * fps / 40))
         raw = []                                          # (jump, picture kept) ; the pictures of the running take are thinned out
         for f in frames(path, fps, w, h, keys=keys, quick=fps < 10):
             s = small(f)
             d.append(0.0 if last is None else float(np.abs(s - last).mean()))
+            if d[-1] > 14 and part_only(last, s):
+                moved.add(n)
+            if n % step == 0:
+                thin.append(f.copy())
             last = s
             raw.append(f.copy())
             i = n - 7                                     # seven pictures later it is clear whether this was a cut
-            if i > 0 and cur and (keys or is_cut(d, i)):
+            if i > 0 and cur and (keys or is_cut(d, i) and i not in moved):
                 a = takes[-1][1] if takes else 0
                 takes.append((a, i, _middle(cur)))
                 cur = []
@@ -192,11 +231,18 @@ def measure(path, clip, given=None):
                 continue
             info["takes"].append([round(a + .049, 1), round(b - .049, 1)])
             pics.append((f, f"{label_time(a)}-{label_time(b)}"))
+            if b - a > 12 and not keys:                   # a walk without a cut: one picture hides what it passes
+                gap, t0 = max(4.0, (b - a) / 14), a
+                for k, g in enumerate(thin):
+                    s = k * step / fps
+                    if a + 1 < s < b - 1 and s - t0 >= gap - .01 and len(pics) < 72:
+                        pics.append((g, f"at {label_time(s)}"))
+                        t0 = s
         info["cuts"], info["sampled"] = len(takes) - 1 if not keys else None, keys
         info["empty"], info["least"] = dark, least
         info["barred"] = [[round(a / fps, 1), round(b / fps, 1)] for a, b, f in takes if bars([f])]
     info["bars"] = bars(some)
-    info["stands"] = None if clip or len(info["takes"]) < 5 else standing(some, info["bars"])        # one take alone cannot show it
+    info["stands"] = None if clip else sorted({*((standing(some, info["bars"]) or []) if len(info["takes"]) > 4 else []), *marked(thin, info["bars"])})
     return info, pics
 
 
@@ -538,10 +584,22 @@ def start(film, hours=8.0):
 
 
 def now_(film, names=()):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     only = {find_file(film.film, n) for n in names} if names else None
     for again in (0, 1):                    # a file younger than 4 s is left out by the first look; when it stands still a second later, it is whole
-        for p, st in film.todo(only):
-            film.make(p, st)
+        new, t0, done = film.todo(only), time.time(), 0
+        every, told, n = sum(st.st_size for _, st in new) or 1, -20, 0
+        if len(new) > 8:
+            a, b = (max(1, round(every / x / 60)) for x in PACE)
+            print(f"{len(new)} files, {every / 1e6:.0f} MB: about {a} min on a free computer, up to {b} on a full one. The quick way to see one: clip_index.py look FILM OUT.jpg \"FILE 0-60\"", flush=True)
+        with ThreadPoolExecutor(2) as pool:                                          # two at once, as the background job
+            jobs = {pool.submit(film.make, p, st): st.st_size for p, st in new}
+            for j in as_completed(jobs):
+                j.result()
+                done, n, gone = done + jobs[j], n + 1, time.time() - t0
+                if gone - told > 30 and n < len(new):
+                    told = gone
+                    print(f"  {n} of {len(new)} after {gone:.0f} s, about {gone * (every - done) / done / 60:.1f} min more", flush=True)
         if again or not film.size:
             break
         time.sleep(1)
@@ -552,14 +610,18 @@ def now_(film, names=()):
 def look(film, out, asks, base=None):
     from concurrent.futures import ThreadPoolExecutor
     from PIL import Image
-    jobs = []
+    jobs, lost = [], []
     for a in asks:
         m = re.match(r"^\s*(.+?)[\s:]+([\d.:]+)\s*-\s*([\d.:]+)(?:[\s:/]+([\d.]+))?\s*$", a)
         if not m:
             raise SystemExit(f"clip_index look: not understood: {a!r}. Write \"FILE START-END [STEP]\", seconds")
         s = [sum(float(v) * 60 ** k for k, v in enumerate(reversed(t.split(":")))) for t in (m[2], m[3])]
         step = float(m[4]) if m[4] else max(.1, (s[1] - s[0]) / 16)
-        jobs.append((find_file(film.film, m[1], base), s[0], s[1], step))
+        try:
+            p, off = find_part(film.film, m[1], *s, base)
+            jobs.append((p, s[0] - off, s[1] - off, step))
+        except SystemExit as e:                           # the others are shown all the same
+            lost.append(f"{a.strip()!r}: {e}")
 
     def one(j):
         p, a, b, step = j
@@ -568,7 +630,7 @@ def look(film, out, asks, base=None):
         k = min(W / w0, H / h0)
         n = min(64, int((min(b, dur) - a) / step + 1e-6) + 1)
         if n < 1:
-            raise SystemExit(f"clip_index look: {p.name} is {dur:.1f} s long, {a:g}-{b:g} is not in it")
+            return lost.append(f"{p.name} is {dur:.1f} s long, {a:g}-{b:g} is not in it")
         F = [(f.copy(), f"{a + i * step:.2f}") for i, f in zip(range(n), frames(p, 1 / step, max(2, round(w0 * k / 2) * 2), max(2, round(h0 * k / 2) * 2), ss=a, t=(n - 1) * step + .12, quick=step >= .2))]
         return grid(F, 8, 200, 112, f"{film.name(p)}   {a:g}-{b:g} s, one picture every {step:g} s")
     if cut_orders.LINE:
@@ -576,6 +638,11 @@ def look(film, out, asks, base=None):
     else:
         with ThreadPoolExecutor(4) as pool:
             G = list(pool.map(one, jobs))
+    G = [g for g in G if g]
+    for x in lost:
+        print(f"LEFT OUT {x}")
+    if not G:
+        raise SystemExit("clip_index look: nothing to show")
     s = Image.new("RGB", (1600, sum(g.height for g in G)))
     y = 0
     for g in G:
@@ -583,7 +650,7 @@ def look(film, out, asks, base=None):
         y += g.height
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     s.save(out, quality=88)
-    print(f"{out}: {len(jobs)} looks, {s.width}x{s.height}")
+    print(f"{out}: {len(G)} looks, {s.width}x{s.height}")
 
 
 def main(argv=None, base=None):
@@ -597,7 +664,7 @@ def main(argv=None, base=None):
     s = sp.add_parser("now"); s.add_argument("film"); s.add_argument("files", nargs="*")
     s = sp.add_parser("look"); s.add_argument("film"); s.add_argument("out"); s.add_argument("asks", nargs="+", metavar="'FILE START-END [STEP]'")
     s = sp.add_parser("stop"); s.add_argument("film")
-    a = ap.parse_args(argv)
+    a = ap.parse_args(with_dash(sys.argv[1:] if argv is None else argv))
     film = Film(Path(base or ".") / a.film)
     if a.cmd == "start":
         print(start(film, a.hours))

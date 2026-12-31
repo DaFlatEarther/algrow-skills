@@ -14,7 +14,7 @@ What the user gets: the channel's manner with **our own** people, places and jok
 - A collage of cut-out photos that moves, a hand that draws on a board, simple shapes with faces: ask what carries it. Mostly drawn people and places: this page. Mostly photos: the normal way.
 
 ## 2. DNA.md of a drawn channel
-Ten heads, each with what you counted on the sheets: `## Materials` (`- drawn: NN %`), `## Line` (px at 1080p, on whom, where not, hatching, colours, paper, light), `## Cast` (`- hero: #rrggbb, why the eye finds it`, `- theirs: names` nobody may use, how the others are built), `## Worlds` (kinds of places, how full),
+Ten heads, each with what you counted on the sheets: `## Materials` (`- drawn: NN %`), `## Line` (px at 1080p, on whom, where not, hatching, colours, paper, light), `## Cast` (`- hero: #rrggbb` = THEIR hero's colour (ours goes into look.json and must be another one), `- theirs: names` nobody may use, how the others are built), `## Worlds` (kinds of places, how full),
 `## Pace` (`- ideas: N a minute` = new pictures and new things inside a picture, `- cuts: N a minute`), `## Jokes` (`- jokes: N a minute`, the kinds), `## Returning` (sign, place, running joke), `## Camera`, `## Scenes` (6 real ones, `### name VIDEO@m:ss-m:ss`: line, picture, joke), `## Never`.
 
 **How to measure.** `drawn.py cuts FILM --fixed x,y,w,h --out DIR` counts the shots: the other counters take every new pose and quick zoom on flat colour for a cut (once 525 instead of 157). `--fixed` is the corner with a sign that always stays. Then 10 to 12 moments of 5 seconds in 1080p, looked at picture by picture:
@@ -52,7 +52,7 @@ A channel without jokes, signs, props, transitions or camera moves: `- no jokes:
 Each entry: `toon/shots/<name>.js`, filmed by `drawn.py demo STYLE IDs`, laid beside the channel's moment by `compare.py prove`. The content differs on purpose; the reviewer judges line, colour, fullness, acting and timing, and calls a copied person, sign or joke `different`. Reel, sheet, sounds, `finish`: as for every kit.
 
 ## 4. The film
-`run.py` has its own steps for it: script, plan, cast, shots, check, render, sound, motion, feel, review, deliver. No search for footage, no ASSETS.md.
+The eight steps and the four commands of every film (`run.py look`, `film`, `review`, `release`); `run.py status` prints the lines. Step 3 is the cast and the places instead of footage: no search, no ASSETS.md. `look` runs `drawn.py plan` and `drawn.py check` and makes the page for a fresh reviewer out of stills; `film` draws what changed and joins it with the mix; `review` runs `drawn.py motion` and the fingerprint and makes the page again, with four pictures a second of every shot.
 
 **Script.** The voice says it plainly, the picture makes the joke. Short sentences, concrete things that can be drawn, `you` or one hero with a wish. Facts are looked up as for every film. A sentence with only an idea in it ("the economy changed") gets a person, a thing and a number first.
 **Plan**, one entry a sentence (often two shots for a long one), `build/plan.json`:
@@ -72,9 +72,9 @@ Each entry: `toon/shots/<name>.js`, filmed by `drawn.py demo STYLE IDs`, laid be
 | cast | the new people of this film, from the kit's, all on one sheet beside each other | their special moves (sits in a barrel, wears a bucket) |
 | sets | the places, empty, camera path of each | signs and lettering, life in the background |
 | writers (2 or 3) | wait for one picture of cast and place, 5 minutes | one place each, all its shots: `assets/drawn_starter/WRITER.md` |
-| sound | sounds on the beats of the plan, music when the user wants it | mix, `drawn.py join` |
+| sound | sounds on the beats of the plan, music when the user wants it | the mix: `build/mix.wav` |
 
-Then `drawn.py check FILM`, `toon.py render project`, `drawn.py motion FILM`, one fresh reviewer on `review/REVIEW.md`, one round of repairs (`toon.py render --from --to`, or `--only` the parts that changed), done.
+Then `run.py look`, `film`, `review`, one round of repairs, `look`, `film`, `review` again, `release` ([look, film, review](../steps/5-check-and-render.md)). A shot that did not change is not asked again.
 
 **Fingerprint of a drawn film.** Dark, light, colour strength and movement must fit. The two hero colours are left out by themselves. A colour family can be out because the subject plays elsewhere (fields, snow, sea), and `worlds` are told apart by colour alone, so a short film in many places shows more of them: look at both films side by side, and when the subject is the reason, say so in `review/DISMISSED.md` (`- fingerprint green_pct: the film plays in fields, the channel's places are shops`). Too grey, too dark or too bright is never the subject: change the look.
 
@@ -115,7 +115,7 @@ The two other pages of this engine: people in places that are built in 3D, [sect
 7. **Lettering** over its edge, mirrored on a turned card, wrong word. 8. **The hero lost** in a crowd, before a wall of his colour, or behind a prop. 9. **Copied**: a face, a hat, a sign you remember from the channel.
 10. **One distance**: the same size of people in every shot, nothing near in front. 11. **No weight**: a body on a heap, a bed or a chair like a plank; the hips sink in, the back bends, something of it lies in front of the legs. 12. A flash at a cut, a still end, a colour ground of one tone, black shapes instead of people, white over the whole picture.
 
-`drawn.py check` measures errors, empty and still pictures, sliding feet, long arms, pupils outside the eye, a hero too small, a word that is not said in its shot, and whatever the drawing notes itself. It does not see an odd look, an ugly face, clip art or a joke that is not understood: that is what the sheets and the reviewer are for.
+`run.py look` measures errors, empty and still pictures, sliding feet, long arms, pupils outside the eye, a hero too small, a word that is not said in its shot, and whatever the drawing notes itself. It does not see an odd look, an ugly face, clip art or a joke that is not understood: that is what the sheets and the reviewer are for.
 
 ## 8. What to tell the user
 Before the work, in plain words: line, colours, fullness, camera, pace and humour come close; the acting is simpler than an animator's (few hand poses, no lip sync letter by letter, no fight, no dance); the people, places and jokes are new. A minute of film is 12 to 20 shots, each one drawn for it: a drawn film takes longer than one from footage, and most of the time goes into looking at motion.

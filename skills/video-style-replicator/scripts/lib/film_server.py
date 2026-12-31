@@ -535,11 +535,12 @@ class Server:
         if m.get("review"):
             return self.for_review(shown, out)
         cols = m["cols"] or min(5, max(2, max(len(r["cells"]) if t else 5 for (_, r), t in zip(shown, [not m["changed"]] * len(shown)))))
-        w, ims = 2000 // cols, []
+        w, ims, say = 2000 // cols, [], L.spoken(self.P)
         for name, r in shown:
             for t, c in zip(r["times"], r["cells"]):
                 im = Image.open(self.store / c).convert("RGB")
-                ims.append((name, t, L.tag(im.resize((w, round(w * im.height / im.width)), Image.LANCZOS), f"{name} {t:g}")))
+                im = L.tag(im.resize((w, round(w * im.height / im.width)), Image.LANCZOS), f"{name} {t:g}")
+                ims.append((name, t, im.height, L.under(im, say(name, t))))
         h = max(x.height for *_, x in ims)
         most = cols * max(4, 2000 // h) if m["changed"] else 10 ** 6
         files = []
@@ -548,26 +549,26 @@ class Server:
             new = f.with_name(f"{f.stem}.{secrets.token_hex(3)}{f.suffix}")
             L.sheet([x for *_, x in part], cols, new)
             L.move(new, f)
-            f.with_suffix(".json").write_text(json.dumps([dict(id=n, t=t, file=f.name, x=c % cols * w, y=c // cols * h, w=w, h=x.height) for c, (n, t, x) in enumerate(part)]), encoding="utf-8")
+            f.with_suffix(".json").write_text(json.dumps([dict(id=n, t=t, file=f.name, x=c % cols * w, y=c // cols * h, w=w, h=tall) for c, (n, t, tall, _) in enumerate(part)]), encoding="utf-8")
             files.append(f)
         return files
 
     def for_review(self, shown, out):
         """35 pictures a sheet, in the order of the film"""
         from PIL import Image
-        L, ims, files, W, H = self.L, [], [], 5, 7
+        L, ims, files, W, H, say = self.L, [], [], 5, 7, self.L.spoken(self.P)
         for old in out.parent.glob(f"{out.stem}_[0-9]*.jpg"):
             if re.fullmatch(re.escape(out.stem) + r"_\d+", old.stem):
                 old.unlink(missing_ok=True)
         for name, r in shown:
             a = self.C.read(self.P / "build" / "shots" / f"{name}.json", {}).get("start_f", 0) / 30
-            ims += [(a + t, f"{name} {int((a + t) // 60)}:{(a + t) % 60:04.1f} +{t:.1f}", c) for t, c in zip(r["times"], r["cells"])]
+            ims += [(a + t, f"{name} {int((a + t) // 60)}:{(a + t) % 60:04.1f} +{t:.1f}", c, say(name, t)) for t, c in zip(r["times"], r["cells"])]
         ims.sort(key=lambda x: x[0])
         for k in range(0, len(ims), W * H):
             f = out.with_name(f"{out.stem}_{k // (W * H) + 1}.jpg")
             new = f.with_name(f"{f.stem}.{secrets.token_hex(3)}.jpg")
-            cells = [Image.open(self.store / c).convert("RGB") for *_, c in ims[k:k + W * H]]
-            L.sheet([L.tag(im.resize((384, round(384 * im.height / im.width)), Image.LANCZOS), text, 13) for im, (_, text, _) in zip(cells, ims[k:k + W * H])], W, new)
+            cells = [Image.open(self.store / c).convert("RGB") for *_, c, _ in ims[k:k + W * H]]
+            L.sheet([L.under(L.tag(im.resize((384, round(384 * im.height / im.width)), Image.LANCZOS), text, 13), words, 12) for im, (_, text, _, words) in zip(cells, ims[k:k + W * H])], W, new)
             L.move(new, f)
             files.append(f)
         return files

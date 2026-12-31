@@ -36,7 +36,7 @@ ROW = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 1))
 
 RULES = """# The effects of this channel: one line each, then `analyze.py channel moments reap/effects.md --out reap`
 # ID | short_name | VIDEO@m:ss.s-m:ss.s | length in s | what it is and how it moves, one line | main (or: second)
-# VIDEO is V1, V2 ... as on the pages, or the id of the video. More moments of the same effect: after a comma, V1@0:12.0-0:23.0, V4@3:41
+# VIDEO is V1, V2 ... as on the pages, or the id of the video (`channel moments` writes the ids for you). More moments of the same effect: after a comma, V1@0:12.0-0:23.0, V4@3:41
 #
 # One effect or two?
 # 1. Same thing with other words, pictures, side, colour or number of items: ONE line. The difference is an argument of its function.
@@ -139,6 +139,33 @@ def pictures(path):
     p.wait()
 
 
+def cut_list(D):
+    """differences from picture to picture -> the pictures that begin a new shot"""
+    med = np.array([np.median(D[max(0, i - 5):i + 6]) for i in range(len(D))])
+    return [i for i in range(1, len(D)) if D[i] > max(7.0, 3.2 * med[i]) and D[i] >= D[max(0, i - 1):i + 2].max()]
+
+
+def pace(path, seconds, short=False):
+    """(cuts a minute, median shot in s) of a whole file, by the same rule as the sheets: 10 minutes in about 10 s. short: and the seconds under which 5 % of its pictures stand,
+    and how uneven they are (spread / mean: 0.4 = all alike, 1 = rows of quick ones and long scenes)"""
+    from concurrent.futures import ThreadPoolExecutor
+    k = 4 if seconds > 60 else 1
+
+    def part(i):
+        c = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{i * seconds / k:.3f}", "-t", f"{seconds / k:.3f}", "-i", str(path), "-an", "-vf",
+             f"fps={FPS},scale={W}:{H}:flags=fast_bilinear,scale=16:9:flags=area", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+        return np.frombuffer(subprocess.run(c, capture_output=True, stdin=subprocess.DEVNULL, check=True).stdout, np.uint8).reshape(-1, 9, 16, 3)
+    with ThreadPoolExecutor(k) as ex:
+        f = np.concatenate(list(ex.map(part, range(k))))
+    if len(f) < 2:
+        return (0.0, 0.0, 0.0, 0.0) if short else (0.0, 0.0)
+    lab = np.stack([cv2.cvtColor(x, cv2.COLOR_BGR2LAB) for x in f]).astype(np.float32)
+    cuts = cut_list(np.concatenate([[0], np.abs(np.diff(lab, axis=0)).reshape(len(lab) - 1, -1).mean(1)]))
+    L = np.diff([0, *cuts, len(f)]) / FPS
+    own = (round(len(cuts) / (len(f) / FPS / 60), 1), round(float(np.median(L)), 1))
+    return (*own, round(float(np.percentile(L, 5)), 2), round(float(L.std() / L.mean()), 2)) if short else own
+
+
 def read(path, start, name, vid, out):
     """one file of one video -> its sheets, cuts, stretches. start: where the file begins in the whole video"""
     priority.apply()
@@ -158,8 +185,7 @@ def read(path, start, name, vid, out):
     if not n:
         return None
     S, D = np.array(S, np.float32), np.array(D)
-    med = np.array([np.median(D[max(0, i - 5):i + 6]) for i in range(n)])
-    cuts = [i for i in range(1, n) if D[i] > max(7.0, 3.2 * med[i]) and D[i] >= D[max(0, i - 1):i + 2].max()]
+    cuts = cut_list(D)
     # stretches: from cut to cut, and a new one where the layout has become another inside a shot
     edges, a = [0], 0
     V = np.array([look_of(S[i], LAB[i], TM[i], ED[i]) for i in range(n)])

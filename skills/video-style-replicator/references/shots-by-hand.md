@@ -38,7 +38,7 @@ card, let the scene run about 2.5 s under the card while it recedes and dims (R1
 
 ## Motion blur
 
-Motion blur for scenekit scenes is made between the local render of step 5 and `finish_film.py`, which then takes `--renders project/renders_blur` (the rented host
+Motion blur for scenekit scenes is made between the local render ([render hosts](render-hosts.md#on-this-machine)) and `finish_film.py`, which then takes `--renders project/renders_blur` (the rented host
 adds the look by itself, so this join is not for its films):
 
 ```bash

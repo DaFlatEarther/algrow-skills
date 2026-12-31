@@ -225,7 +225,7 @@ def list_rows(kit):
             if number(section(t, head), name) is None:
                 miss.append(f"DNA.md ## {head}: `- {name}: N a minute`, counted on two minutes of the channel. Films are planned with it")
         if not rgb(theirs(t)[0]):
-            miss.append("DNA.md ## Cast: `- hero: #rrggbb, what makes the eye find it`, and `- theirs: names` of the characters nobody may copy")
+            miss.append("DNA.md ## Cast: `- hero: #rrggbb, the colour of THEIR hero` (or of what their leaders wear most, when every film has other people), and `- theirs: names` of the characters nobody may copy")
         n = len(re.findall(r"(?m)^###\s+\S+.*@\s*\d", section(t, "Scenes")))
         if n < 6:
             miss.append(f"DNA.md ## Scenes holds {n} real scenes (`### name VIDEO@m:ss-m:ss`: line, picture, joke): 6 at least")
@@ -386,6 +386,13 @@ def check_plan(plan, timeline, style):
             look.append("no `size` (far, whole, half, face, thing) in the plan: nobody can see yet whether every shot has the same distance")
         elif len(sizes) >= .8 * len(rows) and sizes.count(top) > .6 * len(sizes):
             stop.append(f"{sizes.count(top)} of {len(sizes)} shots are `{top}`: one distance for a whole film looks like a stage. Far, whole, half, face and thing, never three alike in a row")
+    span = (((jload(Path(style) / "fingerprint.json") or {}).get("range") or {}).get("cuts_per_min") or [])[:2]
+    if len(span) == 2 and sec >= 25:                             # the finished film is measured against this: here a repair costs one line
+        n, top, low = len(rows) / minutes, span[1] + .15 * sum(span) / 2, span[0] - .15 * sum(span) / 2
+        if n > top:
+            stop.append(f"{len(rows)} shots in {sec:.0f} s are {n:.0f} a minute, the channel has {span[0]:g} to {span[1]:g}: {int(span[1] * minutes)} at most. Put neighbours in one place into one shot with `beats`")
+        elif n < low:
+            stop.append(f"{len(rows)} shots in {sec:.0f} s are {n:.0f} a minute, the channel has {span[0]:g} to {span[1]:g}: {int(span[0] * minutes) + 1} at least")
     ideas = number(section(dna, "Pace"), "ideas")
     have = sum(max(1, len(as_list(s.get("beats")))) for s in rows)
     if ideas and have < .6 * ideas * minutes:
@@ -479,43 +486,6 @@ def build_rows(ids, project):
     return miss
 
 
-# what the reviewer of a film answers for every shot
-COLS = ("eyes", "feet", "arms", "lettering", "hero", "joke", "alive", "ours")
-
-
-def review_answers(p):
-    """review/REVIEW.md -> ({shot: [an answer for each of COLS]}, is anything answered)"""
-    out = {}
-    for x in text(p).splitlines():
-        c = [q.strip() for q in x.strip().strip("|").split("|")]
-        if x.startswith("|") and len(c) == len(COLS) + 3 and c[0] != "shot" and not c[0].startswith("---"):
-            out[c[0]] = c[3:]
-    return out, any(q for v in out.values() for q in v)
-
-
-def review_rows(p, ids, folder):
-    got, some = review_answers(p)
-    name = Path(p).name
-    if not got:
-        return [f"{name} missing: drawn.py motion writes it, with a sheet of every shot"]
-    if not some:
-        return [f"{name} has no answers yet"]
-    miss = []
-    if lost := [i for i in ids if i not in got]:
-        miss.append(f"{name} lacks {', '.join(lost)}: drawn.py motion (it keeps the answers)")
-    if blank := [i for i, v in got.items() if not all(v)]:
-        miss.append(f"{name}: not fully answered: {', '.join(blank)}")
-    for i, v in got.items():
-        for c, x in zip(COLS, v):
-            if re.search(r"\bOPEN\b|\bLOOK AGAIN\b", x):
-                miss.append(f"{i} {c}: {x[:160]}")
-            elif x.lower().startswith("fixed") and not pictures_in(x, folder, Path(folder) / "motion"):
-                miss.append(f"{i} {c}: \"fixed\" names no picture that exists")
-    if not re.search(r"(?mi)^verdict\s*:\s*\S+(\s+\S+){5,}", text(p)):
-        miss.append(f"{name} has no `Verdict: ...`: the film as a whole, in a sentence or two, weakest shot named")
-    return miss
-
-
 def own_colours(style, project=None):
     """the colour families of fingerprint.py that MUST differ: the channel's hero has one strong colour, ours another"""
     look = jload(Path(project) / "look.json") if project else None
@@ -540,18 +510,6 @@ def fault_of(x):
     t = re.search(r"(\d+(?:\.\d+)?)\s*(?:to\s*\d+(?:\.\d+)?\s*)?s\b", low)
     c = next((c for c in CHECKS if low.startswith(c)), None) or ("dead" if "nothing moves" in low else "empty" if "empty picture" in low or "nearly white" in low else "slow" if "ms a picture" in low else "error")
     return dict(check=c, shot="", t=float(t[1]) if t and c != "slow" else 0.0, what=x)
-
-
-def open_faults(rows, dismissed):
-    """the faults nobody dismissed. dismissed(check, t) -> True (with its picture), False (without), None"""
-    out = []
-    for f in rows:
-        if f["check"] == "slow":                                 # the machine's affair, not the viewer's
-            continue
-        ok = dismissed(f["check"], f["t"])
-        if ok is not True:
-            out.append(f"{f['check']} at {f['t']:.2f}{' in ' + f['shot'] if f.get('shot') else ''}: {f['what'][:170]}" + (" | its dismissal names no picture that exists" if ok is False else ""))
-    return out
 
 
 # ------------------------------------------------------------------------------------------------------------- the start of a kit

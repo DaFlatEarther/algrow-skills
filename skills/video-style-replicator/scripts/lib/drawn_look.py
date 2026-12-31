@@ -184,7 +184,7 @@ def words(m, sheet="the sheets"):
     says = m["says"]
     head = {"drawn": f"THIS CHANNEL LOOKS DRAWN: {m['ink']} % of its pictures are ink lines on flat colour.", "people": f"DRAWN FIGURES: {why}.",
             "perhaps": f"PERHAPS A CARTOON WITHOUT OUTLINES: {why}."}[says]
-    return (f"{head} Look at {sheet}. Technique to try first: `{engine}`{'' if sure else ', NOT SURE'}. " + ("" if sure else QUESTIONS + ". Still unsure: show the user the three pictures and ask. ")
+    return (f"{head} Look at {sheet}. " + (f"Technique to try first: `{engine}`. " if sure else f"Which technique the numbers do NOT say (NOT SURE; nearest `{engine}`, but painted rooms and soft edges look the same to them): your eye decides, now. " + QUESTIONS + ". Still unsure: show the user the three pictures and ask. ")
             + "When your eye agrees, write `- drawn: NN %` and `- engine: NAME` under Materials in DNA.md (`- 3d: NN %` still means drawn people in 3D places) and follow references/code-made-channels.md: "
               "the look is measured on this channel, there is no search for footage. Photos or footage with a line round a person = nothing changes. The user's word wins (`run.py mode`)")
 

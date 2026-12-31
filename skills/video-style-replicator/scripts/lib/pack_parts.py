@@ -268,7 +268,7 @@ load = jload
 
 def looks(f):
     """what a page draws: without its comments and its spacing. Words about a page are no reason to film it again"""
-    t = re.sub(r"<!--.*?-->|(?m:^\s*//.*$)", "", text(f), flags=re.S)
+    t = re.sub(r"<!--.*?-->|(?m:^[ \t]*//[^\n]*$)", "", text(f), flags=re.S)
     return hashlib.sha1(re.sub(r"\s+", " ", t).strip().encode()).hexdigest()
 
 
@@ -430,7 +430,14 @@ def init(a):
     print(f"kit -> {out}: {len(listed)} effects in the list, {len(added)} new parts{' (' + ', '.join(added[:12]) + (' ...' if len(added) > 12 else '') + ')' if added else ''}. "
           + (f"New seconds from the list: {', '.join(other)}. " if other else "") + (f"No longer in the list, moved to parts/out: {', '.join(gone)}. " if gone else "")
           + (f"Next: `drawn.py study` on the channel, write toon/look.json (line, colours, shadow, light, `\"hero\"`, `\"measured\"`), draw L01 and the hero first and lay that still beside theirs (`drawn.py beside`), show the user, then each builder draws toon/shots/<name>.js and writes parts/<ID>.json (BUILDER.md). " if drawn else
-             "Next: correct pack/devices/kit.json, then each builder writes parts/<ID>.json and its page. ") + f"{len(s['open'])} still to build.")
+             "Next: correct pack/devices/kit.json, then each builder writes parts/<ID>.json and its page. ") + f"{len(s['open'])} still to build{_asked(out, s['open'], st)}.")
+
+
+def _asked(out, open_, st):
+    """the list may hold more than the job wants (run.py start --effects 14): those that carry the channel come first, the others may wait"""
+    n = str((jload(Path(out).parent / "RUN.json") or {}).get("effects") or "")
+    left = int(n) - (len(st["devices"]) - len(open_)) if n.isdigit() else len(open_)
+    return f" ({n} are asked for: the most used ones first, {len(open_) - left} may wait)" if 0 < left < len(open_) else ""
 
 
 # ------------------------------------------------------------------------------------------------------------- the merge

@@ -21,6 +21,25 @@ def frames(path):
 def norm(x):
     x = x.reshape(len(x), -1); x = x - x.mean(1, keepdims=True); return x / (np.linalg.norm(x, axis=1, keepdims=True) + .5 * x.shape[1] ** .5)
 
+def blend(f, a, b):
+    """is what lies between two pictures a mix of the two (a fade), or something of its own (a clip in which the camera walks)? The share of the picture between them that no mix of both explains: a fade .00 to .05, a camera .35 to .98"""
+    A = np.stack([f[a].ravel(), f[b].ravel(), np.ones(f[a].size, np.float32)], 1); out = []
+    for m in range(a + 3, b - 2):
+        y = f[m].ravel(); w = np.linalg.lstsq(A, y, rcond=None)[0]; out.append(float(((y - A @ w) ** 2).sum() / (((y - y.mean()) ** 2).sum() + 1e-6)))
+    return float(np.median(out)) if out else 1.
+
+def moved(x, y):
+    """how alike two pictures are when the first may lie a little higher, lower or nearer: a page that is pushed or scrolled is one picture, though its lines of text no longer lie on each other"""
+    import cv2
+    best = -1.
+    for z in np.linspace(.94, 1.06, 13):
+        for dy in np.linspace(-2, 2, 17):
+            for dx in (-1, 0, 1):
+                w = cv2.warpAffine(x, np.float32([[z, 0, (1 - z) * W / 2 + dx], [0, z, (1 - z) * H / 2 + dy]]), (W, H), borderMode=cv2.BORDER_REPLICATE)
+                u, v = w[3:-3, 4:-4].ravel(), y[3:-3, 4:-4].ravel(); u, v = u - u.mean(), v - v.mean()
+                best = max(best, float(u @ v / (np.linalg.norm(u) * np.linalg.norm(v) + 1e-6)))
+    return best
+
 def small(x): return x[:, :H // 4 * 4, :].reshape(len(x), H // 4, 4, W // 4, 4).mean((2, 4))      # 16 x 9: a picture and its blurred copy look the same
 
 def shots(q):
@@ -49,7 +68,7 @@ def look(path):
         a, b = i + 1, min(i + 16, len(q) - 1)
         if b - a < 10 or lum[a] < 8 or d[i] < 3 * max(d[max(i - 2, 0):i].max(initial=0), d[i + 1:i + 3].max(initial=0)): continue
         step = 1 - (q[a + 1:b + 1] * q[a:b]).sum(1); left = (q[a] * q[b]).sum()
-        if left < .45 and step.max() < .16 and step.sum() > .10: found.append(('old-picture', a / FPS, f'jump, then a fade to something else (what shows here is only there for {(b - a) / FPS:.1f} s)'))
+        if left < .45 and step.max() < .16 and step.sum() > .10 and blend(f, a, b) < .15 and moved(f[a], f[b]) < .85: found.append(('old-picture', a / FPS, f'jump, then a fade to something else (what shows here is only there for {(b - a) / FPS:.1f} s)'))
     keys = []
     for a, b in S:
         m = (a + b) // 2; g = f[m]; e = np.abs(np.diff(g, axis=1)).mean()

@@ -1,4 +1,4 @@
-# Step 1: the style pack (the brand kit)
+# The pack job: the style pack (the brand kit)
 
 **Goal.** Turn a reference channel into a set of reusable effects ("devices") that look and move like the originals, each with a clear note on
 when to use it. An effect is anything that comes back with a rule: a title treatment, a framed screenshot, a counter, a transition, a camera move
@@ -20,7 +20,7 @@ style/pack/assets/, material/      fonts, icons, pictures                       
 style.json, STYLE.md, BREAKDOWN.md, proof/PROOF.md, ASSETS.md, COMPARE.md, pack/README.md      made from the parts by `pack merge`: nobody writes these by hand
 ```
 
-**Target: one hour** ([the hour of the kit](../references/kit-hour.md): who does what at which minute, how to look at a strip, what cost the most time). The hour never decides
+**One hour with 6 to 8 builders** ([the hour of the kit](../references/kit-hour.md): who does what at which minute, how to look at a strip, what cost the most time); alone it takes several. The hour never decides
 which effects are built: a slow computer takes longer, and you say so.
 
 ## 1. From the link to the list (10 to 15 minutes)
@@ -33,7 +33,7 @@ python "$S"/analyze.py channel start "CHANNEL_URL" --out reap --subject "words o
 python "$S"/analyze.py channel start --out reap --wait                # until it says WRITE THE LIST NOW
 ```
 
-It downloads through Algrow when that works, else through the user's own connection, slowly ([youtube access](../references/youtube-access.md) when it is blocked). Files the user has:
+It downloads through Algrow when that works. With an Algrow key the user's own connection is used only after their yes: when the command stops with ASK THE USER NOW, ask. Without a key it uses that connection, slowly ([youtube access](../references/youtube-access.md) when it is blocked). Files the user has:
 `channel look FILE...` does the same from the disk.
 
 **One era, one format.** A channel changes its look every year or so. Keep the videos that share the newest look and one format, drop the others. Effects of two eras in one kit are the main reason
@@ -47,17 +47,22 @@ the file):
 D07 | post_card | VIDEO_ID@4:12.3-4:15.6 | 11 | a post on a dark blurred ground, words marked on the voice | main
 ```
 
+**Then find out what the pictures are FOR.** The sheets show how the channel looks; `reap/said/V1_1.jpg` (made by itself, or `channel said --out reap`) shows every picture with the words spoken over it. Read two
+videos like that from start to end. For ten pictures say why they stand there: the noun itself, its price, the proof, a joke the voice does not tell, "but". And look for the **running object**: the one thing a whole film hangs on, that
+comes back again and again and has changed each time (a sum that shrinks, a line of years, a road with stages, a list that fills). It goes to the top of the list. A kit with forty good cards and without these two does not feel like the
+channel, and nobody can say why.
+
 ```bash
 python "$S"/analyze.py channel moments reap/effects.md --out reap     # per effect: sharp clip, still, strip with one row per second, a proposal for its box
 ```
 
-Look at `reap/stills_*.jpg`: is it the right second, is the box round the effect and nothing else? Correct the lines and run it again (4 seconds when little changed). A card on a moving ground needs
+It writes the full video ids into the list; read the list again before you change it by hand. Look at `reap/stills_*.jpg`: is it the right second, is the box round the effect and nothing else? Correct the lines and run it again (4 seconds when little changed). A card on a moving ground needs
 `box=x,y,w,h` (shares of the frame) at the end of its line. A wrong second costs a builder ten minutes. Then once: `channel missed reap/effects.md --out reap`, one page of pictures that no line explains.
 
 **The look of the whole picture** (shaded corners, grain, lens fringes) is measured, not guessed, as soon as the sharp clips are there:
 
 ```bash
-python "$S"/lib/film_look.py measure style          # -> style/look.json and style/look/look_sheet.jpg: original | ours without | ours with
+python "$S"/lib/film_look.py measure style          # 2 to 4 minutes, in the background -> style/look.json and style/look/look_sheet.jpg: original | ours without | ours with
 ```
 
 The film takes that file (`--look`), plain footage gets its corners from it. Builders do not draw again what it lays over everything. Run it **once more when the effects are filmed**: it compares each one with its original and takes off what
@@ -72,17 +77,27 @@ review, reel and `finish` as below. Only some parts of a channel of footage are 
 Write it while the sheets are open; it decides which effects matter, and every film is planned from it. `python "$S"/fingerprint.py measure reap/full/*.mp4 --out style/fingerprint.json` gives the numbers, in the background.
 
 - `## Era`: which videos, which look, what was left out.
-- `## Materials`: what the pictures are made of, one line each with its share of the time: `- footage: 40 %`, `- pages: 20 %`, `- people: 15 %`, `- sentence: 10 %`, `- place: 15 %`, `- 3d: none`. Films are checked against it (R21).
+- `## Materials`: what the pictures are made of, one line each with its share of the time, counted and not guessed (`python "$S"/materials_check.py sheet reap/full/*.mp4 --out reap`: 120 numbered pictures; say in `reap/what.txt` which number is what; `materials_check.py count reap/what.txt` gives the lines; 3 minutes): `- footage: 40 %`, `- pages: 20 %`, `- people: 15 %`, `- sentence: 10 %`, `- place: 15 %`, `- 3d: none`. Names may have several words (`- white stage with cut-outs: 12 %`). Films are checked against it (rules R21 and R37): name every kind of flat thing the channel shows often (slips of paper, phones, charts), or a film may have hardly any.
 - `## Worlds`: the 3 to 6 grounds the channel lives in, with exact colours, light, what stands in them, their share of the time.
-- `## Pace`: places per minute, how long it stays, how often something is added inside a place, how a chapter opens.
+- `## Running object`: what carries a whole film, when it is first seen, how it has changed each time, how it ends the film. `- returns: every 35 s`. No such thing: `none: why`, after two whole videos.
+- `## Word and picture`: how many words a picture gets, and why each kind of picture stands on its words, with three or more real lines in quotes and what was shown on them.
+- `## Humour`: `- humour: none` (under one amusing place a minute) or `- humour: 4 a minute` with the ways and their timing ([funny beats](../references/funny-beats.md), last part): films are written with it, and their plan is read for it.
+- `## Editing`: which of [ten ways of cutting](../references/cuts-that-carry.md) the channel uses and how often: `- acts: 2.9 a minute | the thing that is bought turns green in its shape`, or `- editing: plain cuts`.
+- `## Pace`: `23 cuts a minute` (the number of `channel start`, of the videos you copy; the plan and the finished film are measured against it), places per minute, how long it stays, how often something is added inside a place, how a chapter opens, whether lists speed up. `- pictures with words: 1.2 s`: the shortest time something to read stands (without it: 1.5 s).
 - `## Type`: which font does which job, sizes, how text arrives.
 - `## Finish`: true or lifted black, glow, screen texture, grain, vignette, how a marker looks, how one picture becomes the next.
 - `## Camera`: glide, cut, push; one direction or not; does it ever stop.
 - `## Scenes`: 8 to 12 real scenes, `### name VIDEO@m:ss-m:ss`: the ground, what is added on which word, the camera's path, the last image. The recipes of the film.
+- `## Sound`: `python "$S"/analyze.py soundtrack reap/full/*.mp4 --out style/sound.json` prints it, half a minute a video: how far music and effects lie under the voice, pieces of music, dead stops and dead air a minute, the share without music. You add what no number
+  knows: what one piece belongs to and on which words it stops, `- effects: 12 a minute | their kinds`, `- its own sound: the purchase = a till, 48 times` (`--like SECOND` finds them all). How a film uses it: [music and sound](../references/sound-design.md).
+- `## Ending`: the last 20 s of two or three videos: what stands there, how it leaves (a word, an end card, a last picture that fades). `- hold: 1.5 s`: how long the last picture stands after the last word.
 - `## Never`: what this channel does not do.
 - `## Voice and script`: words per minute, share of pauses, sentence length, how it opens and closes, tone. No cloning.
 
 **Tell the user now** which effects cannot be made here (photoreal people in 3D, a presenter without their own take: with one, [creator mode](../references/creator.md)) and what you do instead, then go on without waiting.
+
+**Two things are never copied as they are.** What the channel leaves crooked at rest stands straight here (R39): keep its paper, its torn edge, its shadow and the turn while it lands. A mascot, or a figure that wears the channel's logo or name,
+is the channel's own: the kit gets a figure of its own for the same part, in the same place and size, from a real photo of a thing. Say both in the same message.
 
 ## 3. Make the kit, settle what is shared, hand out the effects
 
@@ -96,15 +111,14 @@ It writes a part for each effect, `BUILDER.md` (the builders' one page) and, in 
 Before anybody builds, the lead alone does this:
 
 1. **Fonts, colours, marker, ground, camera** into `kit.json`, font files into `style/pack/assets/`. Compare a font on lines that hold M, I, i, l, t, 0 and 1: `analyze.py text font CLIP --at S --box x,y,w,h --text "EXACT WORDS"` (`reap/fonts.jpg` shows
-   where to look; the box must hold whole words, not half-typed ones). One wrong font spoils forty effects.
+   where to look; the box must hold whole words, not half-typed ones, that stand straight on a plain ground: tilted or handwritten ones give a sure-looking wrong answer; letters with a line round them: `--polarity outline`). Then look at `font_eye.jpg`, theirs above the same words in each candidate: your eye decides, not the score. One wrong font spoils forty effects.
    A dark ground with a surface: `kit.json` `dusk.picture` names one of the real surfaces of the ready material (`ground_dust`, `ground_wall`, `ground_cloth`, `ground_paper`).
 2. **The shelf function beside each effect**, from the table in `assets/pack_starter/shelf/README.md`, into the hand-out. Effects without one go to the strongest builders, first.
 3. **The hand-out**: 6 to 8 builders with 5 to 7 effects each, all in one go, similar effects together. The brief is `BUILDER.md` with its blanks filled, no essay. At the same time one agent for the sounds
    and one for missing material.
-4. **Sound belongs to the kit**, no film searches for it: `style/sfx_map.json` (which event gets which recorded sound) and **`style/music/`: 3 to 5 pieces with a free licence** that fit the channel
+4. **Sound belongs to the kit**, a film only adds the sounds of its own things: `style/sfx_map.json` (which event gets which recorded sound) and **`style/music/`: 3 to 5 pieces with a free licence** that fit the channel
    (`python "$S"/mix_audio.py music TRACKS --ref "reap/sweep/*.mp4"` says FITS, then the ear decides), each with its line in `style/music/LICENCES.md`: file, title, author, address, licence, where it has its pulse.
-   Calm before dramatic: nothing creepy, menacing or pushing unless the channel itself sounds like that. Only licences that allow a monetised video (CC0, CC BY; never NC, ND or "personal use"),
-   and never the channel's own track. Note in `DNA.md` how much of the channel's films has no music at all: the film leaves the same room.
+   Calm before dramatic. Only licences that allow a monetised video (CC0, CC BY; never NC, ND or "personal use"), and never the channel's own track ([recorded audio](../references/recorded-audio.md)). A channel that cuts its music for each gag needs pieces that begin at once and a sound of its own for each thing that comes back.
 
 **One agent alone** does the same in this order: list, `kit.json`, then the effects by family, five in one file and one `prove` call for the five while the next five are written. Never one effect at a time.
 
@@ -163,11 +177,11 @@ would see and every `FAULT` line, then run the same line once more: only what ch
 3. `python "$S"/analyze.py pack reel style --audio-sources style/audio-sources.json` joins the proof clips: every effect once, on one subject, with its recorded sounds ([recorded audio](../references/recorded-audio.md)).
 4. `python "$S"/run.py finish --dir .` makes the kit's pages from the parts and names everything still open in one pass. Lines under "Information" keep nothing open.
 
-Then watch the reel yourself, whole, at normal speed. Give the user the reel, one sheet of all effects beside their originals, the list of what still differs, and the minutes by kind of work from `RUN_REPORT.md`.
+Then look at the reel whole, in sheets of its motion (step 5), and say who has listened to it. Give the user the reel, one sheet of all effects beside their originals, the list of what still differs, and the minutes by kind of work from `RUN_REPORT.md`.
 
 ## More effects later
 
-40 is a setting, not a limit: a finished kit can grow at any time, and after the second film with it you ask the user once ([SKILL.md](../SKILL.md), at the end).
+40 is a setting, not a limit: a finished kit can grow at any time. After the second film with it `run.py finish` prints the one question to pass on to the user.
 Effects the channel does **not** have (the user's own words, another channel, a picture) go in by `run.py idea`: [new effects](../references/new-effects.md). Both can be open at once.
 
 ```bash
@@ -196,10 +210,9 @@ missing moments are downloaded again. Then parts 4 and 5 of this page, for the n
 - **A trigger that names the look** ("retro TV effect") instead of the moment. The planner cannot use it.
 - **Forgetting shapes.** Vertical footage in a landscape screen is one of the most visible faults: `not_when`.
 - **Two forms of one effect as two effects** (left and right, two colours). They are arguments.
-- **Copying the channel's footage, corner logo or intro.** Those belong to the channel.
 - **Taking a bad effect out to be finished.** Rebuild it. When it cannot be made, its part says `"verdict": "cannot"` and why, and the user is told.
 
 ## Done when
 
 `run.py finish --dir .` prints FINISHED and you have watched the reel. Every rare effect of the channel as well: [the long way](../references/channel-reap.md#the-long-way-sweep-and-inventory-of-10-whole-videos). If a film follows,
-start the film job and open [2-plan.md](2-plan.md).
+start the film job and open [the plan](2-plan.md).

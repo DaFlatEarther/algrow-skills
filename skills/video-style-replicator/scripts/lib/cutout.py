@@ -15,8 +15,9 @@ memory, or its process dies, the pictures that are left go to isnet-general-use 
 of 4). A model that is on the disk, wherever rembg ever put it, is used from there and never fetched again; `--model` names
 another one (read its licence first: bria-rmbg may not be used in commercial work).
 Writes DIR/<name>.png (the old background's colour taken out of the edge when pymatting is installed) and DIR/_cutouts.jpg,
-every result on green with its faults named by asset_check.py. LOOK at it: hair, hands, thin parts, a side that fades out.
-Needs: rembg, onnxruntime."""
+every result on green with its faults named by asset_check.py, and a question where only the eye can tell: a second thing that
+came along (two large parts, or one that hangs on at a narrow place), a piece that stayed in the photo. LOOK at it: hair, hands,
+thin parts, a side that fades out. Needs: rembg, onnxruntime."""
 import argparse
 import hashlib
 import os
@@ -156,7 +157,10 @@ def lines(path):
             return out, True
         if x and not x.startswith("#"):
             f, _, n = x.partition(" > ")
-            f = Path(f.strip().strip('"'))
+            f = f.strip().strip('"')
+            if os.name == "nt" and f[:1] == "/" and f[2:3] == "/" and f[1].isalpha():        # /c/Users/...: what Git Bash writes for C:/Users/...
+                f = f"{f[1]}:{f[2:]}"
+            f = Path(f)
             out.append((str(f if f.is_absolute() or f.exists() else base / f), n.strip().removesuffix(".png") or f.stem))
     return out, False
 
@@ -176,7 +180,7 @@ def main(argv=None):
     priority.apply()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True); STORE.mkdir(parents=True, exist_ok=True)
     first = a.model or (SMALL if on_disk(SMALL) and not on_disk(FIRST) else FIRST)
-    names, made, failed, seen, model, last = list(dict.fromkeys((first, SMALL))), [], {}, set(), None, time.time()
+    names, made, failed, seen, model, last, photo = list(dict.fromkeys((first, SMALL))), [], {}, set(), None, time.time(), {}
     t0, stored = time.time(), 0
 
     def todo():
@@ -187,6 +191,7 @@ def main(argv=None):
         shutil.copyfile(src, out / f"{name}.png")
         os.utime(src)
         made.append(out / f"{name}.png")
+        photo[made[-1]] = f
         if a.batch:
             with open(out / "_batch.txt", "a", encoding="utf-8") as b:
                 b.write(f"{name}.png  from {f}\n")
@@ -235,23 +240,55 @@ def main(argv=None):
             lock.__exit__(None, None, None)
     tidy()
     if made:
-        sheet(list(dict.fromkeys(made)), out / "_cutouts.jpg")
+        sheet(list(dict.fromkeys(made)), out / "_cutouts.jpg", photo)
         print(f"{len(made)} cut-outs in {time.time() - t0:.0f} s, {stored} of them from the store")
     if failed:
         sys.exit("not cut: " + ", ".join(f"{f} ({w})" for f, w in failed.items()))
     return 0
 
 
-def sheet(made, path):
+def doubt(im, photo=None):
+    """questions for the eye: did a second thing come along, did a piece of the thing stay in its photo?"""
+    import numpy as np
+    from PIL import Image, ImageOps
+    from scipy import ndimage as nd
+    im = im.convert("RGBA")
+    im.thumbnail((600, 600))
+    a, out = np.asarray(im)[..., 3], []
+    thing = np.pad(a > 128, 1)
+    parts = lambda m: sorted(np.bincount(nd.label(m)[0].ravel())[1:].tolist(), reverse=True)  # noqa: E731
+    S = parts(thing)
+    if not S:
+        return ["nothing is left of it"]
+    deep, all_ = nd.distance_transform_edt(thing), S[0]
+    apart = [x for x in S if x > .02 * all_]
+    hung = max(([x for x in parts(deep > r * all_ ** .5) if x > .04 * all_] for r in (.02, .03, .04)), key=len)      # what falls off when the edge is taken away
+    if len(apart) > 1:
+        out.append(f"{len(apart)} separate parts: is this one thing?")
+    elif len(hung) > 1:
+        out.append(f"a part ({hung[1] / all_:.0%}) hangs on at a narrow place: is this one thing?")
+    if photo:
+        p = np.asarray(ImageOps.exif_transpose(Image.open(photo)).convert("RGB").resize(im.size), int)
+        gone, solid = nd.binary_erosion(a < 20, iterations=3), a > 128
+        ground = np.median(p[gone], 0) if gone.any() else 0
+        if gone.any() and np.median(np.abs(p[gone] - ground)) < 8:                 # a plain ground: what is not like it, with the thing on three sides, belongs to the thing
+            sides = sum(np.maximum.accumulate(solid, x).astype(int) + np.flip(np.maximum.accumulate(np.flip(solid, x), x), x) for x in (0, 1))
+            lost = max(parts(gone & (np.abs(p - ground).max(2) > 70) & (sides > 2)), default=0) / all_
+            if lost > .02:
+                out.append(f"a piece ({lost:.0%}) inside it stayed in the photo: is it torn?")
+    return out
+
+
+def sheet(made, path, photo=None):
     sys.path.insert(0, str(HERE.parent))
     import asset_check as ac
     from PIL import Image, ImageDraw
     W, H, cols = 560, 520, min(4, len(made)); s = Image.new("RGB", (W * cols, H * -(-len(made) // cols)), "#1faa4b"); d = ImageDraw.Draw(s)
     for i, f in enumerate(made):
-        r, im = ac.one(f); im.thumbnail((W - 20, H - 80)); x, y = i % cols * W, i // cols * H
+        r, im = ac.one(f); ask = doubt(im, (photo or {}).get(f)); im.thumbnail((W - 20, H - 80)); x, y = i % cols * W, i // cols * H
         s.paste(im, (x + (W - im.width) // 2, y + 10), im); d.text((x + 10, y + H - 60), f.name[:44], fill="#fff", font_size=20)
-        d.text((x + 10, y + H - 32), ", ".join(k for k, _ in r) or "no fault measured", fill="#ffe14d", font_size=20)
-        print(f"  {f}: " + ("; ".join(f"{k} ({w})" for k, w in r) or "no fault measured"))
+        d.text((x + 10, y + H - 32), ", ".join([k for k, _ in r] + ask) or "no fault measured", fill="#ffe14d", font_size=20)
+        print(f"  {f}: " + ("; ".join([f"{k} ({w})" for k, w in r] + ask) or "no fault measured"))
     s.save(path, quality=88); print(f"-> LOOK at {path}")
 
 

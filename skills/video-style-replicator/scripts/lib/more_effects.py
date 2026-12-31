@@ -176,6 +176,8 @@ def question(style, reap, run):
     return "\n".join(["ASK THE USER NOW, once, in their own language: do they want more effects of this channel in the kit?", *(f"  {x}" for x in L),
                       f"  Say: \"You have made {len(b['films'])} videos with this kit, which holds {len(built)} effects; {more}. "
                       f"Shall I add them, which takes about {minutes(n, not wait)} minutes (my estimate: a first kit of 40 took 67) and leaves everything you have as it is?\"",
+                      "  And in the same message: new ones that this channel does not have are possible too. They send a channel or a video they like, a picture, or say it in their own words"
+                      f" ({run} idea --dir {kit}).",
                       f"  Yes: {run} more --dir {kit} --effects {n}" + ("      (a number, all, or the ids" + (f"; a film's own effect by its code, {own[0][0]})" if own else ")")),
                       f"  No:  {run} more --dir {kit} --no \"their words\"      (nobody asks again; they can still ask for more at any time)"])
 

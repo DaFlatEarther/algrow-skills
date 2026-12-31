@@ -1,7 +1,8 @@
 # Render hosts: this machine or a rented GPU
 
 Open this when you prepare a rented host, when a render fails, or when a local render makes the machine unusable.
-`S="<skill_dir>/scripts"`. The normal commands are in step 5.
+`S="<skill_dir>/scripts"`. Normally `run.py film` does all of it ([step 6](../steps/5-check-and-render.md#6-film)). Every command here that joins a whole film
+refuses while the film's `look` is open (`NOT JOINED`): that is the next step, not a fault of the render.
 
 ## On this machine
 
@@ -31,6 +32,16 @@ two-second test of the card is late; `lib/gpu_probe.mjs` gives the test more tim
 **Speed.** `--gpu` encodes with the graphics card. `--browser-gpu` draws with it: a still then takes about 10 s, against
 several minutes when Chrome draws in software.
 
+**A scene that needs HyperFrames' own player** (`run.py film` ends with 3 and names it), and every scene when the fast camera does not work here:
+
+```bash
+python "$S"/local_render.py project --out project/renders --parts 12 --at-once 3 --workers 3      # --only 4,7 makes parts again, --resume keeps finished ones
+python "$S"/finish_film.py project --renders project/renders --audio build/mix.wav --vignette 0.35 --grain 2 --fade 3.5 --black 1.0 \
+  --out out/final.mp4 --prelook out/final_prelook.mp4
+```
+
+`--vignette`, `--look-png`, `--grain` and `--grade` take the values of `style/look.json`; leave out what the channel does not have. They belong here and not into the pages, so that they never jump at a cut. A part of the film for a look: `fast_render.py project --range 1:02.5 1:07.5 --out DIR`, a folder of its own.
+
 **When it fails**
 
 | Symptom | Do |
@@ -57,7 +68,7 @@ machines when it reaches zero.
 **During the film**
 
 ```bash
-python "$S"/pod_pipeline.py up --state <slug> --hours 3                 # at the start of step 4; it deletes itself after --hours
+python "$S"/pod_pipeline.py up --state <slug> --hours 3                 # when the scenes are begun; it deletes itself after --hours
 python "$S"/pod_pipeline.py sync project --state <slug>                 # after each chapter: uploads what is new, cuts clips in the background
 python "$S"/pod_pipeline.py scan project --state <slug>                 # hidden cuts in the footage windows (instead of the book's scan)
 python "$S"/pod_pipeline.py snap project --state <slug> --at 1,2.5 --out project/stills
@@ -89,9 +100,10 @@ film took about 52 minutes when clips and finish were made on the laptop.
 - Cuts can start one frame earlier with an older ffmpeg than with ffmpeg 8; `up` installs ffmpeg 8 for that reason. A few
   shots may still be one footage frame off, which nobody sees.
 - Datacentre addresses are refused by YouTube: download sources at home and let `sync` send them.
-## The three commands of step 5
 
-**On a rented GPU host.** Faster, costs money, and is only started if the user agreed to it:
+## Filming on the rented host
+
+After a clean `run.py look`:
 
 ```bash
 python "$S"/pod_pipeline.py sync project --state <slug>
@@ -100,7 +112,5 @@ python "$S"/pod_pipeline.py render project --state <slug> --audio build/mix.wav 
 python "$S"/pod_pipeline.py down --state <slug>            # when the film is delivered
 ```
 
-Measured for a 9 min 38 s film: 6 to 7 minutes from booked project to final file, about $0.90 for the hour of
-rental. Setup, sending clips during the build, low-priority rendering and what to do when a render fails:
-this page.
+Then `python "$S"/run.py review --dir .` as always. About $0.90 for the hour of rental.
 

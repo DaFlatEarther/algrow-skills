@@ -6,12 +6,13 @@ it, one loudness target, and the ending faded with the picture (gate rows 23 and
     python mix_audio.py voice LAYOUT.json --out voice.wav [--target -20] [--max-gain 6] [--no-leveller]
     python mix_audio.py voice --in VO.wav --out voice.wav [...]                  (one file: gain + leveller only)
     python mix_audio.py mix --voice voice.wav --audio-sources SOURCES.json --out mix.wav
-                        [--music A.mp3 --music B.mp3@121.4 --music C.mp3@180+42 --music silence@201 ...]
+                        [--music A.mp3 --music stop@17.3 --music B.mp3@18.2 --music C.mp3@180+42 --music silence@201 ...]
                         [--under 19] [--gap-lift 5] [--dip 0] [--xfade 1.5]
                         [--cues sfx_cues.json --sfx-dir DIR [--sfx-dir DIR2]] [--sfx-under 14] [--sfx-gain gains.json]
                         [--total S | --timeline timeline.json] [--fade 3.5] [--black 1.0]
                         [--target -16] [--tp -1] [--stems DIR]
-    python mix_audio.py check STEMS_DIR [--margin 4] [--music-gap 15] [--out balance.json]
+    python mix_audio.py check STEMS_DIR [--margin 4] [--music-gap 15] [--out balance.json] [--cues CUES.json]
+    python mix_audio.py runs CUES.json [--sfx-dir DIR] [--out THINNED.json]     (only the rattle of the cues, in no time)
     python mix_audio.py music TRACK.mp3 [TRACK2.mp3 ...] [--ref "reap/sweep/*.mp4"] [--seconds 150] [--out music.json]
     python mix_audio.py report FILE [--voice voice.wav --music music_ducked.wav] [--timeline timeline.json]
 
@@ -29,15 +30,18 @@ voice   LAYOUT.json is build_timeline.py's voice_layout.json ({"chunks": [{"audi
 mix     music: each --music FILE[@START] plays from START (film s, default 0; the next one's START ends it, with an
         --xfade s equal-power crossfade), from its first sound, levelled to a steady loudness (3 s windows held to
         their median, +-6 dB), never looped; FILE@START+OFFSET starts OFFSET s inside the track (its calm first minute
-        skipped), silence@START leaves the film without music until the next --music (a stop on purpose) (a track shorter than its span fails: pick a longer one). Set RELATIVE to
-        the measured voice: --under dB under the voice while it speaks (default 19, the gate wants 18-22), --gap-lift
-        dB higher in the pauses (default 5), --dip dB taken out of 1-4 kHz under speech (optional, 2-3 dB).
+        skipped), silence@START lets the music fade out there (over --xfade) and leaves the film without music until the next --music. stop@SECONDS cuts it dead:
+        it falls in the 60 ms before that second, nothing rings on, and the piece after a stop is there at once, at full level (references/sound-design.md:
+        when a channel does that). One file may come back as often as you like, a piece may be shorter than the crossfade (a track shorter than its span fails: pick a longer one). Set RELATIVE to
+        the measured voice: --under dB under the voice while it speaks (without it: the channel's own level, `- music:` under `## Sound` in the kit's DNA.md, never
+        louder than 17; no kit: 19; the gate wants 18-22. It counts the voice as one channel: what is heard, and what `check` prints, is 3 dB more), --gap-lift
+        dB higher in the pauses (default 5; 2 when --under is less than 19; 0 in a film with stops; under a word that is spoken softly it steps back by itself, up to 6 dB), --dip dB taken out of 1-4 kHz under speech (optional, 2-3 dB).
         sources (required): SOURCES.json has a row for every music and effect file that is heard (a whole library may stand in it, the voice adds itself):
         [{"role": "music", "origin": "library", "file": "A.mp3", "credit": "...", "source": "https://...", "license": "..."}]
         (role voice | music | sfx, origin library | user_supplied | artist_release; paths from the folder of the JSON;
         sfx_vary.py --sources writes the rows of the effects)
         sfx: sfx_cues.json from hf_build.py ([name, t, dur, vol] in film seconds; name = a file stem found in the
-        --sfx-dir folders: real recordings, never synthesized). Each hit's loudest 400 ms is set to --sfx-under dB
+        --sfx-dir folders: real recordings, never synthesized; one more number places it, -1 left, 0 the middle, 1 right). A recording in stereo stays as wide as it is. Each hit's loudest 400 ms is set to --sfx-under dB
         under the voice's loudness at vol 0.5 (+3 dB at vol 1.0, -3 dB at 0.25), times an optional per-name gain from --sfx-gain
         ({"whoosh": -2}); clipped to its dur with a 50 ms fade-out.
         ending: the last --fade s before the final --black s fade everything (voice, music, effects) to silence
@@ -50,6 +54,11 @@ mix     music: each --music FILE[@START] plays from START (film s, default 0; th
         qa_gate.py --voice / --music.
         balance: `mix` ends with the check below on its own voice, music and effects. When it fails, the mix is written so you
         can hear it, but it gets no source receipt, so finish_film.py refuses it, and the exit code is 1.
+        rattle (rule R38, lib/sound_runs.py): more than 3 hits inside 0.6 s or 5 inside 1.5 s are thinned by themselves: the first hit, then one every 0.3 s at
+        least, each softer, and the last; the print names what was taken out. --no-thin-runs leaves them, and the mix gets no receipt. The same kind of sound
+        more than 4 times a minute, and highlights with a sound, are named; far more (8) and there is no receipt either.
+        beside the channel: the last lines hold the use of music and silence against the kit (`## Sound` in DNA.md): level, pieces of music, dead stops, dead
+        air, a minute each (lib/sound_dna.py). `run.py film` says them again, and stops at a line that is FAR OFF.
         No second call of `check` is needed. 10 minutes of film take 15 to 30 s and 1 GB, with a line per step: make the whole
         mix again when a sound moves, nothing is kept from the last one.
 check   is the voice clearly above music plus effects over the whole film? Reads voice.wav, music_ducked.wav and sfx.wav of one
@@ -58,6 +67,7 @@ check   is the voice clearly above music plus effects over the whole film? Reads
              spoken stretches, soft words included (down to 18 dB under the voice's level), so a pause is no false alarm,
           2. every 5 s: the music alone --music-gap dB (15, as in qa_gate.py) under the voice while it speaks,
           3. where nobody speaks: music and effects still --margin dB under the voice's usual level.
+        And the rattle of the cues, from STEMS_DIR/cues.json (what `mix` really played) or --cues.
 music   which track carries a voice and sounds like the channel's bed: see lib/music_fit.py. Exit 1 when no track fits.
 report  integrated loudness, true peak, short-term loudness per chapter / 30 s section, and with stems the
         music-to-voice gap per 10 s block (the qa_gate rows).
@@ -75,6 +85,8 @@ if __name__ == "__main__" and _sys.argv[1:2] == ["music"]:           # answered 
 import clock as job_clock
 import music_answer
 import recorded_audio
+import sound_dna
+import sound_runs
 import frontdoor  # noqa: E402  (shared CPU priority + sub-commands)
 if __name__ == "__main__":
     frontdoor.start("mix_audio.py")
@@ -459,16 +471,77 @@ def level_steady(seg):
         g = 10 ** (np.interp(np.arange(i, j) / SR, t, corr) / 20)
         seg[i:j] *= g[:, None] if seg.ndim == 2 else g
     side(part, len(seg))
-    seg /= 10 ** (lufs(seg) / 20)
+    L = lufs(seg)
+    if L < -90:                                          # shorter than the 0.4 s a loudness needs, or silent
+        L = -0.691 + 10 * np.log10(energy(seg).sum() / max(1, len(seg)) + 1e-15)
+    if L > -90:
+        seg /= 10 ** (L / 20)
     return seg
+
+
+def soft_words(voice, music, room, most=6.0):
+    """dB, every 10 ms, by which the music steps back under a word that is spoken softly, so that the voice keeps `room` dB; None when there is none.
+    Read as `check` reads it: 0.4 s at a time, wholly inside a spoken stretch"""
+    db = lambda p: -0.691 + 10 * np.log10(p + 1e-12)                    # noqa: E731
+    Ev, Em = energy(voice) * 2 / STEP, energy(music) / STEP
+    on = db(np.convolve(Ev, np.ones(5) / 5, "same")) > lufs(voice) + BOTH - 18
+    edge = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0]))
+    cv, cm, need = np.r_[0, np.cumsum(Ev)], np.r_[0, np.cumsum(Em)], np.zeros(len(Ev))
+    runs = []
+    for a, b in zip(edge[::2], edge[1::2]):
+        if runs and a - runs[-1][1] <= 8:
+            runs[-1][1] = b
+        else:
+            runs.append([a, b])
+    for a, end in runs:
+        w = min(40, end - a)
+        for i in range(a, end - w + 1, 5) if w >= 12 else ():
+            lack = room - float(db((cv[i + w] - cv[i]) / w) - db((cm[i + w] - cm[i]) / w))
+            if lack > 0:
+                need[i:i + w] = np.maximum(need[i:i + w], min(most, lack))
+    if not need.any():
+        return None
+    from scipy.ndimage import maximum_filter1d
+    k = np.hanning(33)[1:-1]
+    return np.convolve(maximum_filter1d(need, 31), k / k.sum(), "same")
 
 
 def soften(x, top=8000.0, attack=0.010):
     """a recorded effect under a voice: no click at its first sample, no shrill top, no sub-bass thump"""
     y = sosfilt(butter(2, [45, top], "band", fs=SR, output="sos"), x, axis=0)
-    e = np.abs(y); k = max(0, int(np.argmax(e > e.max() * 0.06)) - int(attack * SR)); y[:k] = 0
-    n = min(len(y) - k, int(attack * SR)); y[k:k + n] *= np.linspace(0, 1, n) ** 1.5
+    e = np.abs(y) if y.ndim == 1 else np.abs(y).max(axis=1)
+    k = max(0, int(np.argmax(e > e.max() * 0.06)) - int(attack * SR)); y[:k] = 0
+    n = min(len(y) - k, int(attack * SR)); y[k:k + n] = (y[k:k + n].T * np.linspace(0, 1, n) ** 1.5).T
     return y
+
+
+NO_FILE = ("silence", "stop")            # words of --music that are no recordings: the music fades out there, the music is cut dead there
+FALL, AT_ONCE = .06, .005                # seconds: how a stop falls, how the piece after it comes in
+BOTH = 10 * np.log10(2)                  # dB: a voice of one channel plays in two, the loudness of its file counts one
+
+
+def pieces(music, n, xfade=1.5):
+    """--music as a list in the order of the film: [{"file", "at", "off", "lo", "hi", "up", "down", "stop"}], times in samples; up and down are how long it comes and goes.
+    A crossfade lies round the second where one piece ends and the next begins, and is never longer than the shorter of the two"""
+    S = []
+    for m in music or []:
+        g = re.fullmatch(r"(.+?)(?:@([\d.]+)(?:\+([\d.]+))?)?", m)       # FILE, FILE@START, FILE@START+OFFSET, silence@START, stop@SECONDS
+        S.append((g[1], float(g[2] or 0), float(g[3] or 0)))
+    S.sort(key=lambda x: (x[1], x[0] != "stop"))                       # the piece that starts on the second of a stop comes after it
+    at = [min(n, int(s[1] * SR)) for s in S] + [n]
+    span = [b - a for a, b in zip(at, at[1:])]
+    out = []
+    for j, (f, _, off) in enumerate(S):
+        if f in NO_FILE or not span[j]:
+            continue
+        fade = lambda a, b: min(int(xfade * SR), span[a], span[b])     # noqa: E731
+        up = int(AT_ONCE * SR) if not j or S[j - 1][0] == "stop" else fade(j - 1, j)
+        cut = j + 1 < len(S) and S[j + 1][0] == "stop"
+        down = 0 if j + 1 == len(S) else int(FALL * SR) if cut else fade(j, j + 1)
+        lo = at[j] - (up // 2 if j and S[j - 1][0] != "stop" else 0)
+        hi = at[j + 1] + (0 if cut or j + 1 == len(S) else down // 2)
+        out.append(dict(file=Path(f), at=at[j], off=off, lo=max(0, lo), hi=min(n, hi), up=min(up, span[j]), down=min(down, span[j]), stop=cut))
+    return out
 
 
 def find_sfx(name, dirs):
@@ -487,6 +560,8 @@ def total_of(a, vo_len):
     if a.total:
         return float(a.total)
     if a.timeline:
+        if not Path(a.timeline).is_file():
+            raise SystemExit(f"{a.timeline} is not there: --timeline build/timeline.json (step 2 writes it), or --total SECONDS")
         t = json.loads(Path(a.timeline).read_text(encoding="utf-8"))
         if t.get("total"):
             return float(t["total"]) - float(t.get("start") or 0.0)
@@ -495,9 +570,9 @@ def total_of(a, vo_len):
 
 def heard_only(rows, a):
     """the rows of the recordings this film plays, out of a list that may be a whole library; the voice-over writes its own row. What is wrong is said at once, all of it, not after the work of a minute"""
-    cues = [c[0] for c in json.loads(Path(a.cues).read_text(encoding="utf-8"))] if a.cues else []
+    cues = [c[0] for c in (getattr(a, "cue_rows", None) or json.loads(Path(a.cues).read_text(encoding="utf-8")))] if a.cues else []
     files = {n: find_sfx(n, a.sfx_dir or []) for n in dict.fromkeys(cues)}
-    want = [("voice", a.voice), *(("music", f) for f in (re.split(r"@[\d.]", str(m))[0] for m in a.music or []) if not f.startswith("silence")), *(("sfx", f) for f in files.values() if f)]
+    want = [("voice", a.voice), *(("music", f) for f in (re.split(r"@[\d.]", str(m))[0] for m in a.music or []) if f not in NO_FILE), *(("sfx", f) for f in files.values() if f)]
     if not any(r["role"] == "voice" and Path(r["file"]) == Path(a.voice).resolve() for r in rows):
         rows = [*rows, dict(role="voice", origin="user_supplied", file=str(Path(a.voice).resolve()), source=Path(a.voice).name, credit="voice-over of this film", license="supplied with the brief", sha256=recorded_audio.digest(a.voice))]
     have = {(r["role"], Path(r["file"])): r for r in rows}
@@ -513,6 +588,7 @@ def heard_only(rows, a):
 def cmd_mix(a):
     t0 = time.time()
     say = lambda x: print(f"[{time.time() - t0:5.1f} s] {x}", flush=True)
+    a.cue_rows, rattle = calm(a) if a.cues else (None, [])
     sources=heard_only(recorded_audio.load(a.audio_sources), a)
     for x in music_answer.at_the_mix(sources, job_clock.job([a.out])):      # what the finish would refuse is said before the work
         print("STOP AT THE FINISH: " + x, flush=True)
@@ -533,19 +609,19 @@ def cmd_mix(a):
         return np.repeat(x, hop)[i - i // hop * hop:][:j - i]
     say(f"1/5 voice read, {total:.0f} s of film")
     # ---- music: tracks at their start times, equal-power crossfades, levelled, never looped
-    specs = []
-    for m in a.music or []:
-        g = re.fullmatch(r"(.+?)(?:@([\d.]+)(?:\+([\d.]+))?)?", m)     # FILE, FILE@START, FILE@START+OFFSET, silence@START
-        specs.append((Path(g[1]), float(g[2] or 0), float(g[3] or 0)))
-    used.extend(("music",f) for f,_,_ in specs if str(f) != "silence")
-    specs.sort(key=lambda x: x[1])
-    xf = int(a.xfade * SR)
+    specs = pieces(a.music, n, a.xfade)
+    stops = [q["hi"] for q in specs if q["stop"]]
+    if a.under is None:
+        a.under, why = sound_dna.under(a.out)
+        if specs:
+            print(f"--under {a.under:g}: {why}")
+    if a.gap_lift is None:                                               # music that is cut on the word does not swell in every breath, and louder music has less room to
+        a.gap_lift = 0.0 if stops else 5.0 if a.under >= 19 else 2.0
+    used.extend(("music", q["file"]) for q in specs)
 
     def track(j):
-        f, st, off = specs[j]
-        c0 = int(st * SR)
-        c1 = int(specs[j + 1][1] * SR) if j + 1 < len(specs) else n
-        lo, hi = max(0, c0 - (xf // 2 if j else 0)), min(n, c1 + (xf // 2 if j + 1 < len(specs) else 0))
+        q = specs[j]
+        f, off, lo, hi, up, down = (q[k] for k in ("file", "off", "lo", "hi", "up", "down"))
         for secs in (off + (hi - lo) / SR + 20, None):                   # the whole track only when a long silence opens it
             tr = load(f, 2, wide=False, secs=secs)
             edge = side(lambda i, k: (lambda q: (i + int(q[0]), i + int(q[-1])) if len(q) else None)(np.flatnonzero(np.abs(tr[i:k]).max(axis=1) > 1e-3)), len(tr))
@@ -556,19 +632,19 @@ def cmd_mix(a):
         seg = tr[s0: s0 + hi - lo].copy()
         if len(seg) < hi - lo:
             raise SystemExit(f"{f.name} has {len(seg) / SR:.0f} s from {s0 / SR:.0f} s on, its span needs {(hi - lo) / SR:.0f} s: pick a longer "
-                             "track, start less far inside it, or end it with silence@START (music is never looped)")
+                             "track, start less far inside it, or end it with stop@SECONDS or silence@START (music is never looped)")
         note = ""
         if loud and s0 + hi - lo - loud[-1][1] > SR:
             note = f"NOTE {f.name} ends {(s0 + hi - lo - loud[-1][1]) / SR:.1f} s before its span does: that part of the film has no music"
         seg = level_steady(seg)
-        if j and xf:
-            seg[:xf] *= (np.sin(np.linspace(0, np.pi / 2, xf)) ** 2)[:, None]
-        if j + 1 < len(specs) and xf:
-            seg[-xf:] *= (np.cos(np.linspace(0, np.pi / 2, xf)) ** 2)[:, None]
+        if up:
+            seg[:up] *= (np.sin(np.linspace(0, np.pi / 2, up)) ** 2)[:, None]
+        if down:
+            seg[-down:] *= (np.cos(np.linspace(0, np.pi / 2, down)) ** 2)[:, None]
         return lo, hi, seg, note
 
     music, bed = np.zeros((n, 2), np.float32), np.zeros(n, bool)
-    todo, readers = [j for j, s in enumerate(specs) if str(s[0]) != "silence"], max(2, min(4, priority.jobs()))
+    todo, readers = list(range(len(specs))), max(2, min(4, priority.jobs()))
     with ThreadPoolExecutor(readers) as ex:
         for k in range(0, len(todo), readers):                           # a few at a time: a decoded track is 90 MB
             for lo, hi, seg, note in ex.map(track, todo[k:k + readers]):
@@ -576,7 +652,6 @@ def cmd_mix(a):
                 bed[lo:hi] = True
                 if note:
                     print(note)
-    specs = [x for x in specs if str(x[0]) != "silence"]
     if specs:
         if a.dip > 0:                                                    # 1-4 kHz dip under speech
             sos = butter(2, [1000, 4000], btype="bandpass", fs=SR, output="sos")
@@ -592,25 +667,30 @@ def cmd_mix(a):
                 x -= sosfilt(sos, w, axis=0)[i - k:] * ((1 - 10 ** (-a.dip / 20)) * gate)[:, None]
             music[i:j] = x
         side(ride, n)
-        fi = int(1.5 * SR)
+        fi = int((AT_ONCE if stops else 1.5) * SR)                         # a film whose music is cut on the word begins with it, too
         music[:fi] *= np.linspace(0, 1, fi)[:min(fi, n), None]
         sp = every(act & (talk > 0.9), 0, n) & bed                       # where a silence was asked for there is nothing to level
         L_mu_sp = lufs(*picked(music, sp)) if sp.any() else lufs(music)
         L_vo_sp = lufs(*picked(vo, sp)) if sp.any() else L_vo
         music *= 10 ** (((L_vo_sp - a.under) - L_mu_sp) / 20)              # exactly --under dB under the voice
+        dip = soft_words(vo, music, a.margin + 1.5)
+        if dip is not None:
+            def under_them(i, j):
+                music[i:j] *= (10 ** (-np.interp(np.arange(i, j) / STEP, np.arange(len(dip)) + .5, dip) / 20))[:, None].astype(np.float32)
+            side(under_them, n)
         said = np.flatnonzero(np.abs(vo) > 0.01)
         if a.end_lift and len(said):                                     # the last word is over: the music carries the ending
             k = int(said[-1])
             up = np.clip((np.arange(k, n) - k - 0.05 * SR) / (0.9 * SR), 0, 1)
             music[k:] *= (10 ** (a.end_lift * (1 - np.cos(np.pi * up)) / 2 / 20))[:, None]
         del said
-    say(f"2/5 {len(specs)} music track{'s' * (len(specs) != 1)} levelled and set under the voice" if specs else "2/5 no music in this film")
+    say(f"2/5 {len(specs)} piece{'s' * (len(specs) != 1)} of music levelled and set under the voice" + (f", {len(stops)} cut dead" if stops else "") if specs else "2/5 no music in this film")
     # ---- effects: each hit's loudest 400 ms set relative to the voice
-    fx = np.zeros(n, np.float32)
+    fx = np.zeros((n, 2), np.float32)
     placed, missing = 0, set()
     gains = json.loads(Path(a.sfx_gain).read_text(encoding="utf-8")) if a.sfx_gain else {}
     if a.cues:
-        cues, files = json.loads(Path(a.cues).read_text(encoding="utf-8")), {}
+        cues, files = a.cue_rows, {}
         for name in dict.fromkeys(c[0] for c in cues):
             files[name] = find_sfx(name, a.sfx_dir or [])
             if files[name]:
@@ -619,9 +699,10 @@ def cmd_mix(a):
                 missing.add(name)
         got = [k for k, v in files.items() if v]
         with ThreadPoolExecutor(readers) as ex:
-            cache = dict(zip(got, ex.map(lambda k: soften(load(files[k])), got)))
+            cache = dict(zip(got, ex.map(lambda k: soften(load(files[k], 2)), got)))
         for c in cues:
             name, t, dur, vol = (list(c) + [None, None])[:4]
+            pan = next((x for x in c[4:] if isinstance(x, (int, float))), 0)       # the words beside it say what the eye sees
             if name in missing:
                 continue
             x = cache[name]
@@ -629,15 +710,18 @@ def cmd_mix(a):
                 x = x[: int(float(dur) * SR)].copy()
                 tl_ = min(len(x), int(0.05 * SR))
                 if tl_:
-                    x[-tl_:] *= np.linspace(1, 0, tl_)
+                    x[-tl_:] *= np.linspace(1, 0, tl_)[:, None]
             if len(x) < int(0.05 * SR):
                 continue
             _, mom = win_loud(x, 0.4)
-            peak_l = float(mom.max())
+            peak_l = float(mom.max()) - BOTH                               # counted as the voice is: one channel
             v = float(vol) if vol is not None else 0.5
             want = L_vo - a.sfx_under + 10 * np.log10(max(v, 1e-3) / 0.5) + float(gains.get(name, 0.0))
             want = min(want, L_vo - a.sfx_gap - 1.5)                       # the loudest hit of the film stays a detail
             x = x * 10 ** ((want - peak_l) / 20)
+            if pan:                                                        # as loud as in the middle, moved to one side
+                w = (np.clip(float(pan), -1, 1) + 1) * np.pi / 4
+                x = x * (np.sqrt(2) * np.array([np.cos(w), np.sin(w)]))
             i0 = int(max(0.0, float(t)) * SR)
             i1 = min(n, i0 + len(x))
             if i1 > i0:
@@ -654,10 +738,10 @@ def cmd_mix(a):
     tail = np.concatenate([np.cos(np.linspace(0, np.pi / 2, f1 - f0)) ** 2, np.zeros(n - f1)]).astype(np.float32)[:, None]
     music[f0:] *= tail
     vo[f0:] *= tail[:, 0]
-    fx[f0:] *= tail[:, 0]
+    fx[f0:] *= tail
     # the limiter only catches stray peaks: if it would work on more than --max-limited of the samples, the gain into
     # it is lowered (0.5 dB steps, at most --max-drop dB under --target) instead of squashing the voice
-    bus = lambda i, j: music[i:j] + (vo[i:j] + fx[i:j])[:, None]           # nothing of the master is kept but its gain
+    bus = lambda i, j: music[i:j] + fx[i:j] + vo[i:j][:, None]           # nothing of the master is kept but its gain
     E0, ceil, target = energy(bus, n), a.tp - 0.3, a.target
     up = lambda L: 10 ** ((target - L) / 20)
     pk0 = peaks(bus, n, scale=up(gated(E0, n)))
@@ -712,11 +796,13 @@ def cmd_mix(a):
     if a.stems:
         s, sd = np.float32(g_total), Path(a.stems)
         jobs += [(sd / "voice.wav", lambda i, j: vo[i:j] * s, False, 1), (sd / "music_ducked.wav", lambda i, j: music[i:j] * s, False, 2),
-                 (sd / "sfx.wav", lambda i, j: fx[i:j] * s, False, 1)]
+                 (sd / "sfx.wav", lambda i, j: fx[i:j] * s, False, 2)]
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(lambda q: write(q[0], q[1], q[2], n, q[3]), jobs))
+    if a.stems and a.cues:                                                # what is really heard: `check` reads it
+        (Path(a.stems) / "cues.json").write_text(json.dumps(a.cue_rows), encoding="utf-8")
     stats, problems = balance(vo, music, fx, a.margin, a.music_gap, a.sfx_gap)
-    if problems:                                       # no receipt: finish_film.py takes no mix that covers the voice
+    if problems or rattle:                             # no receipt: finish_film.py takes no mix that covers the voice
         recorded_audio.receipt(a.out).unlink(missing_ok=True)
     else:
         recorded_audio.record(a.out,sources)
@@ -735,15 +821,64 @@ def cmd_mix(a):
                 + (f"{L_vo - lufs(*picked(music, pa)):.1f} dB under its level in the pauses" if pa.sum() >= 0.4 * SR
                    else "no pause over 1 s to measure the lift in"))
     if placed:
-        msg += f"; effects {L_vo - lufs(*picked(fx, np.abs(fx) > 1e-6)):.1f} dB under the voice where they play ({placed} hits)"
+        msg += f"; effects {L_vo + BOTH - lufs(*picked(fx, np.abs(fx).max(axis=1) > 1e-6)):.1f} dB under the voice where they play ({placed} hits)"
     print(msg)
     print(f"ending: fade {f0 / SR:.2f}-{f1 / SR:.2f} s, silence to {n / SR:.2f} s")
     print(f"-> {a.out}: {n / SR:.3f} s, {loud:.2f} LUFS, true peak {top:.2f} dBTP, limiter active on {limited * 100:.2f} % of samples"
           + (f"; stems in {a.stems}" if a.stems else ""))
     say_balance(stats, problems)
+    bed[f0:] = False                                                     # the ending fades on purpose
+    N = sound_dna.of_mix(vo[:f1], music[:f1], fx[:f1], bed[:f1], a.cue_rows or [])
+    if N:
+        Path(f"{a.out}.sound.json").write_text(json.dumps(dict(N, has_music=bool(specs)), indent=1), encoding="utf-8")
+        near, far = sound_dna.compare(N, sound_dna.kit(a.out), bool(specs))
+        if near or far:
+            print("\n".join(["sound, ours beside the channel:"] + ["  " + x for x in near] + ["  FAR OFF " + x for x in far]))
     if problems:
         sys.exit("the music or an effect covers the voice: no receipt written, so the finish refuses this mix. Lower the cue "
                  "(its volume, --sfx-gain, --sfx-under) or the music (--under) at the seconds above and mix again")
+    if rattle:
+        sys.exit("the sounds rattle: no receipt written, so the finish refuses this mix (rule R38).\n" + "\n".join("STOP " + x for x in rattle))
+
+
+def lengths(dirs):
+    """seconds of a recording by its name, for a cue that does not say how long it is"""
+    known = {}
+
+    def one(name):
+        if name not in known:
+            f = find_sfx(name, dirs or [])
+            r = run_low(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)]).stdout if f else b""
+            known[name] = float(r) if re.match(rb"[\d.]+\s*$", r or b"") else None
+        return known[name]
+    return one
+
+
+def calm(a):
+    """the cues of the mix without their runs (rule R38) -> (cues, what still stops); says what it took out"""
+    cues, ref = sound_runs.listed(json.loads(Path(a.cues).read_text(encoding="utf-8"))), sound_runs.channel(a.out)
+    size = lengths(a.sfx_dir)
+    if a.thin_runs:
+        cues, said = sound_runs.thin(cues, size)
+        for x in said:
+            print("thinned: " + x)
+    stop, look = sound_runs.judge(cues, ref, size)
+    for x in look:
+        print("look: " + x)
+    for x in stop:
+        print("STOP AT THE FINISH: " + x, flush=True)
+    return cues, stop
+
+
+def cmd_runs(a):
+    cues, size = sound_runs.listed(json.loads(Path(a.cues).read_text(encoding="utf-8"))), lengths(a.sfx_dir)
+    stop, look = sound_runs.judge(cues, sound_runs.channel(a.cues), size)
+    print("\n".join([f"STOP {x}" for x in stop] + [f"look: {x}" for x in look]) or f"OK: {len(cues)} cues, nothing rattles")
+    if a.out:
+        cues, said = sound_runs.thin(cues, size)
+        Path(a.out).write_text(json.dumps(cues), encoding="utf-8")
+        print("\n".join([f"thinned: {x}" for x in said] + [f"-> {a.out}: {len(cues)} cues"]))
+    sys.exit(1 if stop else 0)
 
 
 # ----------------------------------------------------------------------------------------------- balance
@@ -870,9 +1005,15 @@ def cmd_check(a):
         raise SystemExit("the stems differ in length by more than 0.5 s: they are not from one mix")
     stats, problems = balance(v, m, s, a.margin, a.music_gap, a.sfx_gap)
     say_balance(stats, problems)
+    f, rattle = Path(a.cues) if a.cues else d / "cues.json", []
+    if f.is_file():
+        rattle, look = sound_runs.judge(json.loads(f.read_text(encoding="utf-8")), sound_runs.channel(f), lengths(a.sfx_dir))
+        print("\n".join([f"STOP {x}" for x in rattle] + [f"look: {x}" for x in look]) or "rattle: PASS")
+    else:
+        print("rattle: not checked, no cues.json beside the stems (an older mix): --cues audio/cues.json")
     if a.out:
-        Path(a.out).write_text(json.dumps(dict(ok=not problems, **stats, problems=problems), indent=1), encoding="utf-8")
-    if problems:
+        Path(a.out).write_text(json.dumps(dict(ok=not problems and not rattle, **stats, problems=problems, rattle=rattle), indent=1), encoding="utf-8")
+    if problems or rattle:
         sys.exit(1)
 
 
@@ -921,9 +1062,9 @@ def main():
     m.add_argument("--audio-sources",required=True,help="credited raw assets, see references/recorded-audio.md")
     m.add_argument("--voice", required=True)
     m.add_argument("--out", required=True)
-    m.add_argument("--music", action="append", help="FILE, FILE@START (film s), FILE@START+OFFSET (s inside the track) or silence@START; repeat")
-    m.add_argument("--under", type=float, default=19.0, help="music dB under the voice while it speaks")
-    m.add_argument("--gap-lift", type=float, default=5.0, help="music dB higher in the pauses")
+    m.add_argument("--music", action="append", help="FILE, FILE@START (film s), FILE@START+OFFSET (s inside the track), silence@START (fades out) or stop@SECONDS (cut dead); repeat")
+    m.add_argument("--under", type=float, help="music dB under the voice while it speaks (default: the kit's own level, else 19)")
+    m.add_argument("--gap-lift", type=float, help="music dB higher in the pauses (default 5; 2 when --under is less than 19; 0 in a film with stops)")
     m.add_argument("--end-lift", type=float, default=7.0, help="music dB higher after the last word, over the ending")
     m.add_argument("--dip", type=float, default=0.0, help="dB taken out of 1-4 kHz under speech")
     m.add_argument("--xfade", type=float, default=1.5)
@@ -931,6 +1072,7 @@ def main():
     m.add_argument("--sfx-dir", action="append")
     m.add_argument("--sfx-under", type=float, default=18.0, help="a hit's loudest 400 ms, dB under the voice (at vol 0.5)")
     m.add_argument("--sfx-gain")
+    m.add_argument("--thin-runs", action=argparse.BooleanOptionalAction, default=True, help="thin many hits in one go by itself (rule R38)")
     m.add_argument("--total", type=float)
     m.add_argument("--timeline", help="hf_build.py's timeline.json (its total)")
     m.add_argument("--fade", type=float, default=3.5)
@@ -943,6 +1085,12 @@ def main():
     c = sub.add_parser("check")
     c.add_argument("stems", help="folder with voice.wav, music_ducked.wav and sfx.wav of one mix")
     c.add_argument("--out", help="write the numbers and the failing seconds as JSON")
+    c.add_argument("--cues", help="the cues of an older mix, for its rattle")
+    c.add_argument("--sfx-dir", action="append")
+    q = sub.add_parser("runs")
+    q.add_argument("cues")
+    q.add_argument("--sfx-dir", action="append")
+    q.add_argument("--out", help="write the thinned cues")
     for q in (m, c):
         q.add_argument("--margin", type=float, default=4.0, help="dB the voice must be above music + effects at every moment")
         q.add_argument("--music-gap", type=float, default=15.0, help="dB the music must be under the voice over 5 s of speech")
@@ -963,6 +1111,8 @@ def main():
         cmd_mix(a)
     elif a.cmd == "check":
         cmd_check(a)
+    elif a.cmd == "runs":
+        cmd_runs(a)
     else:
         cmd_report(a)
 

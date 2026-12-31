@@ -51,6 +51,7 @@ ANALYZE = {
     "path": ("camera_path", "frame-by-frame zoom / pan / roll curves of a shot"),
     "look": ("look_grade", "the look and lighting of a picture; compare"),
     "sound": ("sound_map", "sound design: SFX per minute by kind, share on cuts, music bed"),
+    "soundtrack": ("sound_dna", "how the channel uses music and silence on whole videos: level, pieces, dead stops, dead air, sounds that come back -> `## Sound` of DNA.md"),
     "changes": ("shot_changes", "the shared shot-change detector; compare pace by segment type"),
 }
 SOURCE = {
