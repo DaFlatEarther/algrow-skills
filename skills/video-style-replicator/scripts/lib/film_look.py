@@ -180,6 +180,22 @@ def fall(frames):
     return v.mean(0) / max(v.mean(0)[0], .004)
 
 
+def flat(pictures):
+    """how much light the corners have on a plain page of the channel (ground of one colour up to the edge), beside the middle of its edges: 1 = all of it.
+    None = too few such pages. What stands on a page cannot fool this, as it does fool the average of whole pictures"""
+    import numpy as np
+    got = []
+    for x in pictures:
+        y = _luma(x)
+        h, w = y.shape
+        s, m, n = 8, h // 2, w // 2
+        corners = [y[a:a + s, b:b + s] for a in (3, h - s - 3) for b in (3, w - s - 3)]
+        edges = [y[3:3 + s, n - 4:n + 4], y[-s - 3:-3, n - 4:n + 4], y[m - 4:m + 4, 3:3 + s], y[m - 4:m + 4, -s - 3:-3]]
+        if min(p.mean() for p in edges) > .25 and max(p.std() for p in corners + edges) < .006:
+            got.append(np.mean([p.mean() for p in corners]) / np.mean([p.mean() for p in edges[:2]]))
+    return float(np.median(got)) if len(got) >= 3 else None
+
+
 def strength(drop):
     """the vignette 0..1 whose light falls like `drop` (rings, middle = 1)"""
     err = lambda v: sum((math.cos(angle(v) * r) ** 4 / math.cos(angle(v) * AT[0]) ** 4 - d / drop[0]) ** 2 for r, d in zip(AT, drop)) if v else sum((1 - d / drop[0]) ** 2 for d in drop)
@@ -237,12 +253,13 @@ def measure(a):
             for x in F:
                 kinds.setdefault(kind(x), []).append((f, x))
         print(f"{len(clips)} sharp clips: " + ", ".join(f"{len(v)} pictures {k}" for k, v in sorted(kinds.items())))
-        total = {}
+        total, corner = {}, {}
         for k in ("footage", "page"):
             L = [x for _, x in kinds.get(k, [])]
             if len(L) >= 12:
                 d = fall(L) / np.array(PLAIN[k])
                 total[k] = strength(d)
+                corner[k] = d[-1]
                 print(f"{k}: the corners have {d[-1] * 100:.0f} % of the light a plain picture has there: vignette {total[k]:.2f}")
         # what the devices of the kit shade themselves: the same moment of the same effect, theirs and ours
         pairs = [(f, o) for f in clips for o in [style / "proof" / f.stem / "ours" / "clip.mp4"] if o.is_file()]
@@ -263,6 +280,13 @@ def measure(a):
         else:
             every = min(total.values()) if len(total) == 2 else 0.0
             print("no filmed effects of the kit yet: what footage and pages share goes over the whole film; builders do not draw it again. Measure once more when they are filmed" if every else "too little to compare: nothing for the whole film")
+        plain = flat([x for F in theirs.values() for x in F])
+        if plain and plain > .985:
+            if every or total.get("footage"):
+                print(f"the channel's plain pages are as light in the corners as at the edges ({plain * 100:.0f} %): it has no vignette")
+            every = 0.0
+            if corner.get("footage", 1) > .85:                                 # what is left there is the light of the scenes, not a filter: the weakest vignette takes 11 %
+                total["footage"] = 0.0
         L = {"vignette": round(every, 2)} if every else {}
         if total.get("footage"):                                               # the rest of it on plain footage: cos^4 of both together = the measured fall
             here, alone = fall([x for _, x in kinds["footage"]]) / np.array(PLAIN["footage"]), [math.cos(angle(every) * r) ** 4 if every else 1 for r in AT]

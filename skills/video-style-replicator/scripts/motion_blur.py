@@ -53,7 +53,7 @@ def work(a):
         os._exit(code)
     n = 0; live = own / f'live_{frames[0]}'; live.touch()          # its date tells main() that this worker is moving
     with sync_playwright() as pw:
-        b = pw.chromium.launch(channel='chrome', args=['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--force-color-profile=srgb'], timeout=200000); g = b.new_page(viewport={'width': 1920, 'height': 1080}); g.set_default_timeout(200000); live.touch(); g.goto(f'http://127.0.0.1:{port}/_edge'); live.touch()
+        b = pw.chromium.launch(channel='chrome', args=['--enable-gpu', '--ignore-gpu-blocklist', '--force-color-profile=srgb'] + (['--use-angle=d3d11'] if os.name == 'nt' else []), timeout=200000); g = b.new_page(viewport={'width': 1920, 'height': 1080}); g.set_default_timeout(200000); live.touch(); g.goto(f'http://127.0.0.1:{port}/_edge'); live.touch()
         for p in P:
             if any(p['f0'] <= f < p['f1'] for f in frames): g.evaluate(LOAD, p['id']); live.touch()
         g.evaluate(READY); ends = sorted({frames[0], frames[-1]} | {q for p in P for q in (p['f0'], p['f1'] - 1) if frames[0] <= q <= frames[-1]})

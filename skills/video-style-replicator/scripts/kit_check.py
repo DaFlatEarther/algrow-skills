@@ -147,7 +147,7 @@ def look_off(im, R):
     for k, (lo, hi) in R.items():
         room = max(.03, .15 * (hi - lo))
         if v[k] < lo - room or v[k] > hi + room:
-            out.append(f"{WHAT[k][v[k] > hi]} than every effect of the kit ({k} {v[k]:.2f}, the kit goes from {lo:.2f} to {hi:.2f})")
+            out.append(f"{WHAT[k][int(v[k] > hi)]} than every effect of the kit ({k} {v[k]:.2f}, the kit goes from {lo:.2f} to {hi:.2f})")
     return out
 
 

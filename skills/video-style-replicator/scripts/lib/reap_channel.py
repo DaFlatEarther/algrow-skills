@@ -995,6 +995,8 @@ def main():
     ap.add_argument("--only", nargs="+", default=[], help="moments: only these effects; said: only these videos (default: the first two)")
     ap.add_argument("--force", action="store_true", help="inventory: measure every video again (labels are kept); clip: cut again what is there; "
                     "devices: run the picture model even without a graphics card")
+    # a video ID can start with a dash (-AbCdEfGhIj@4:12): with a space before it argparse does not take it for an option
+    sys.argv[1:] = [f" {x}" if re.match(r"-[A-Za-z0-9_-]{10}@\d", x) else x for x in sys.argv[1:]]
     a = ap.parse_intermixed_args()        # files after an option too, on every Python version
     if a.step in ("start", "look", "candidates", "moments", "missed", "said"):
         return first_hour(a)

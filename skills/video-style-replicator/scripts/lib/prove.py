@@ -63,10 +63,11 @@ sys.path[:0] = [str(HERE), str(SCRIPTS)]
 import film_look  # noqa: E402
 import gsap_file  # noqa: E402
 import look  # noqa: E402
+import moves  # noqa: E402
 import priority  # noqa: E402
 import proof_desk  # noqa: E402
 
-SCORER = 2                       # raise it when sheets or numbers change: every proof is then made again from its clip
+SCORER = 3                       # raise it when sheets or numbers change: every proof is then made again from its clip
 WHOLE = .8                       # a box over this share of the frame measures the ground, not the effect
 FPS, LEAD = 30, 15               # both sides are measured at 30 pictures a second; so many of them lie before the effect begins
 MOMENT = re.compile(r"(\S+)@(\d+(?::\d+)*(?:\.\d+)?)-(\d+(?::\d+)*(?:\.\d+)?)")
@@ -1072,6 +1073,9 @@ def prove_(e, checked):
         if T and new:
             e.notes.append("a new effect: the upper row is " + ("the idea of another channel" if e.d["origin"].get("from") == "channel" else "an effect it is made from")
                            + ", to look at ground, light and type; size and timing are its own")
+        timed_by_moves = bool(T and not new and e.box and not e.full)         # with a box the movement inside it decides about the times (moves.py); the edges' times are a hint for the eye
+        if timed_by_moves:
+            found = sorted(found + [(round(w, 2), "moves", x) for w, x in moves.compare(T.G[T.zero:T.n], O.G[LEAD:O.n], e.box, FPS)], key=lambda x: -x[0])
         words = [x for _, _, x in found]
         if T and T.lost_in:
             e.notes.append('the main element was not told from the footage behind it: write "box" in the part of this effect to get its place, size and timing')
@@ -1095,7 +1099,7 @@ def prove_(e, checked):
                "theirs": T.numbers() if T else None, "ours": O.numbers(), "diffs": words + gone, "faults": e.faults, "notes": e.notes[:12]}
         if T and T.shift:
             rec["reference"]["begins_at"] = round(e.at + (T.zero - LEAD) / FPS, 3)
-        issues = [{"what": kind, "severity": w, "verdict": "OFF" if w >= 3 and kind != "ground" else "CLOSE", "detail": x} for w, kind, x in found]
+        issues = [{"what": kind, "severity": w, "verdict": "OFF" if w >= 3 and kind != "ground" and not (kind == "timing" and timed_by_moves) else "CLOSE", "detail": x} for w, kind, x in found]
         for x in issues:                                          # one line for a kind: the biggest
             x["first"] = x is next(y for y in issues if y["what"] == x["what"])
         issues = [{k: v for k, v in x.items() if k != "first"} for x in issues if x["first"]]
