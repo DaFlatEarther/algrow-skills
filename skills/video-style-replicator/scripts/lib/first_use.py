@@ -96,7 +96,8 @@ def block(c, p=None, given=()):
         out += ["  An Algrow download tool in your own tools counts as an Algrow account: leave question 1 out, save --downloads algrow, and use that tool.",
                 "  Never ask for a key, a password or a proxy in the chat, never open or repeat the proxy file: only its path."]
     if any(q["id"] == "voice" for q in Q):
-        out += [f"  Question about the voice, they want to hear some first: {computer.script('voice.py')} find \"their words\" (or the voice list of your own tools), and send three with their links.",
+        out += [f"  Question about the voice, they want to hear some first: {host.VOICE_FIND}." if host.VOICE_FIND else
+                f"  Question about the voice, they want to hear some first: {computer.script('voice.py')} find \"their words\" (or the voice list of your own tools), and send three with their links.",
                 "  They use another service than Algrow: --voice-service NAME with the ID."]
     if any(q["id"] == "channel" for q in Q):
         out += ["  No link in their answer: save the rest, and ask for it again in one line before a kit is started. A kit is always measured on a channel, never made from a description."]

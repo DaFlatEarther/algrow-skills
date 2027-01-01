@@ -114,6 +114,8 @@ The rules they hold a film against stand in `RULES.md`, read by `lib/rulebook.py
 - `assets/film_starter/film.py` (beside the skill's scripts): the helpers of a film's scene files and the page of every writer; `go.py` is the loop of a writer in one call (one helper a film); `drafts.py` writes a draft of every scene for it; `WRITER.md` there is their brief, `assets/pack_starter/BUILDER.md` the kit builders'.
 - `hd_clips.py` is `analyze.py channel clip`: the sharp clips of all moments in one call (`--list FILE`), cut from files on disk
   first (`--from FILE_OR_DIR`), else one YouTube lookup per video. Exact starts, checked against the sweep, listed in `hd/clips.json`.
+- `host.py`: the program this skill runs inside, when there is one. On its own it does nothing; a program that ships the skill (the Algrow app) replaces this one file and changes no other.
+  `one_browser.py`: which browser a script opens, and no second try when one was named.
 - `awake.py start|status|stop --dir JOB` keeps the computer from sleeping: one process per job, 6 hours at most. `run.py` calls it.
 - `priority.py CMD ...` runs any command below normal priority; `priority.py power light|normal|full` says how much of the computer every script may take (`browsers()` and `heavy()` in it are the common budget), `priority.py watch --dir JOB` keeps the programs of a job off the slow cores (Windows).
 - The first use: `first_use.py` (the questions and the words the user sees), `profile_file.py` (the saved answers, who reads them), `voice_over.py` (script to voice, and what `run.py` says while a film has none), `computer.py` (what is installed, card, memory, disk; the lists of `doctor.py`).
