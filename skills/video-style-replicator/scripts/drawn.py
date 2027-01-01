@@ -398,6 +398,8 @@ def frames(f):
 def join(a):
     """picture + mix: one part, no grade and no grain (they are in the drawing)"""
     J = job(a.film)
+    import host
+    host.no_export(J["project"], drawn=True)
     f = J["project"] / "render" / "film.mp4"
     if not f.exists():
         sys.exit(f"{f} missing: {D.camera(J['style'], HERE.as_posix())} render {J['project']}")

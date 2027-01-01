@@ -13,7 +13,8 @@
   window.__probeShot = async (id, step) => {
     const root = document.getElementById(id + "-canvas") || document.querySelector("[data-composition-id]");
     try { await document.fonts.ready; } catch {}
-    await Promise.all(Array.from(document.images).map((i) => i.decode().catch(() => 0)));
+    // Only what has not arrived yet, and not for ever: in a tab behind another one Chrome may never answer decode(), also for a picture that is there (two minutes a page on a Mac). Sizes need no decoding
+    await Promise.all(Array.from(document.images).filter((i) => !i.complete).map((i) => Promise.race([new Promise((ok) => { i.addEventListener("load", ok); i.addEventListener("error", ok); }), new Promise((ok) => setTimeout(ok, 10000))])));
     const tl = (window.__timelines || {})[id] || Object.values(window.__timelines || {})[0];
     const fps = 30, dur = +root.dataset.duration || (tl && tl.duration()) || 0, out = { id, dur, w: W, h: H };
     if (!tl) return { id, error: "no timeline registered" };

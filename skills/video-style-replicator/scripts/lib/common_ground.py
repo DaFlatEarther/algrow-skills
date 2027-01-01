@@ -229,7 +229,9 @@ def files(reap, named=()):
 
 
 def cmd_measure(a):
+    import host
     import priority
+    host.end_with_it()
     F, known = files(a.out, a.videos)
     if not F:
         sys.exit(f"no whole video in {a.out}/full or {a.out}/sweep: name the files, oldest first")
@@ -279,6 +281,8 @@ def cmd_measure(a):
 
 def behind(out):
     """measured in a process of its own while the list is written"""
+    import host
+    host.owner()                                                         # this command ends at once: the one it starts learns from here whose it is
     log = open(Path(out) / "common.log", "w", encoding="utf-8")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     return subprocess.Popen([sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "measure", "--out", str(out)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=flags)

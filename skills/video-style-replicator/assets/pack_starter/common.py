@@ -71,7 +71,8 @@ def asset(book, name):
     p = next((q for q in (A / name, PACK / name, Path(name), HERE.parent / "material" / name) if q.is_file()), None)
     if not p:
         sys.exit(f"{name}: not in {A}, not in {PACK}, not in {HERE.parent / 'material'}")
-    if not (A / p.name).exists():
+    here = A / p.name
+    if not here.exists() or not here.samefile(p) and p.stat().st_mtime > here.stat().st_mtime:       # also when it was cut again behind its old name
         A.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, A / p.name)
     return p.name
@@ -166,7 +167,7 @@ def cropped(book, src, w, h, focus=(.5, .5), zoom=1.0, blur=0, light=1.0, grey=F
             sys.exit(f"{src}: a cut-out is not cropped, use cutout()")
         im = im.convert("RGB")
         cw = min(im.width, im.height * w / h) / zoom
-        ch = cw * h / w
+        ch = min(cw * h / w, im.height)                                         # a hair more than the picture has, by rounding: PIL refuses the box
         x, y = min(max(0, focus[0] * im.width - cw / 2), im.width - cw), min(max(0, focus[1] * im.height - ch / 2), im.height - ch)
         if cw < .55 * w:
             print(f"LOOK {src}: only {cw:.0f} real px for a width of {w:.0f}, it will be soft")

@@ -24,10 +24,11 @@ A rule that is neither measured nor asked cannot be kept, so it is not written d
 
 ### R5 Every picture has its reason
 - when: plan review
-- measured: linger "no time in the search"
-- asked: Does a picture show another person, place, thing or time than the words said over it?
-- do: A viewer who hears the line understands at once why this picture or this effect is there.
-- more: Holds for effects as well: what does it say about this line? What only resembles the line is wrong: this person, this year, this version. A picture leaves within 1 s after its phrase, unless the next line is about the same thing (`linger`).
+- measured: linger "no time in the search" "another number on the screen"
+- asked: Does a picture show another person, place, thing, time or number than the words said over it, or a number before it is said?
+- do: A viewer who hears the line understands at once why this picture or this effect is there. A number on the screen is the one that is said, and stands there on its word, not before.
+- more: A counter begins early enough to run and ends on the word. The source has another number than the script (53 % on the page, 50 % in the voice): another passage, or the user decides, because a viewer sees it.
+  Holds for effects as well: what does it say about this line? What only resembles the line is wrong: this person, this year, this version. A picture leaves within 1 s after its phrase, unless the next line is about the same thing (`linger`).
 
 ### R12 A split phrase reads as one sentence
 - when: look

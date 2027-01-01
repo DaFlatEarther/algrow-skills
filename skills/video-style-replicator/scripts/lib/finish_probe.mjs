@@ -28,6 +28,7 @@ const fps = Number(opt("fps", "30"));
 const log = (m) => console.log(`[finish_probe] ${m}`);
 
 function findDist() {
+  if (!opt("hf") && process.env.HYPERFRAMES_DIST) return process.env.HYPERFRAMES_DIST;
   const cands = [];
   if (opt("hf")) cands.push(opt("hf"));
   if (process.env.HYPERFRAMES_DIST) cands.push(process.env.HYPERFRAMES_DIST);

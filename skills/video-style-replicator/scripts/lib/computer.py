@@ -27,6 +27,8 @@ DISK = 30                                                        # GB: under tha
 
 def hyperframes_here():
     """is the package there, with the puppeteer-core the page checks use? (npx alone says nothing: its store can be emptied). The places shot_probe.mjs looks at"""
+    if os.environ.get("HYPERFRAMES_DIST") and Path(os.environ["HYPERFRAMES_DIST"]).is_dir():      # a copy the program brought
+        return True
     roots = [Path(os.environ["LOCALAPPDATA"]) / "npm-cache/_npx"] if os.environ.get("LOCALAPPDATA") else []
     if any(next(r.glob("*/node_modules/puppeteer-core/package.json"), None) for r in [*roots, Path.home() / ".npm/_npx"]):
         return True
@@ -99,6 +101,7 @@ def installs(tools, system=sys.platform):
 
 def look(folder="."):
     """{ready, card, memory, disk, missing: [(name, what it does)] without which nothing works, extras: the same for what would help, fix: the one command}"""
+    import host
     import priority
     must, more, pip, tools, last = [], [], [], [], []
     if sys.version_info < (3, 10):
@@ -133,6 +136,8 @@ def look(folder="."):
         disk = shutil.disk_usage(next(x for x in (d, *d.parents) if x.exists())).free / 2 ** 30
     except (OSError, StopIteration):
         disk = None
+    if host.READY:
+        must, more, tools, pip, last = [], [], [], [], []
     return dict(ready=not must, card=graphics(), memory=priority.memory()[0] or None, disk=disk, missing=must, extras=more,
                 fix="; ".join(installs(tools) + ([f"{python()} -m pip install {' '.join(pip)}"] if pip else []) + last))
 

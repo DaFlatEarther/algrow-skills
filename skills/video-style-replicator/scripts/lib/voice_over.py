@@ -15,6 +15,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+import host
 import profile_file
 
 TEXT = (".txt", ".md", ".markdown")
@@ -90,7 +91,9 @@ def todo(st, me="voice.py", first="onboard.py"):
     if not s:
         return [f"No script yet. ASK THE USER: \"Send me your script, or your finished voice-over (mp3).\" Then {Path(st['dir']) / 'input' / 'script.txt'} or input/voice.mp3. Never write it for them: nothing is planned before it is there"]
     if not v:
-        out.append(f"No voice chosen yet. ASK THE USER: \"Send me a voice ID, or a finished voice-over (mp3).\" They know none: `{me} find \"calm narrator\"` gives three to listen to. Keep it: {first} save --voice-id ID")
+        out.append(f"No voice chosen yet. ASK THE USER: \"Send me a voice ID, or a finished voice-over (mp3).\" They know none: {host.VOICE_FIND or f'`{me} find "calm narrator"` gives three to listen to'}. Keep it: {first} save --voice-id ID")
+    if host.VOICE_TOOL:
+        return out + [host.VOICE_TOOL.format(script=s or "input/script.txt", voice=v or "ID", out=Path(st["dir"]) / "input" / "voice.mp3")]
     return out + [f"{me} make {s or 'input/script.txt'} --voice {v or 'ID'} --out {Path(st['dir']) / 'input' / 'voice.mp3'}   (or the voice tool among your own tools, with this ID; its file goes to the same place)"]
 
 
@@ -103,6 +106,8 @@ class No(RuntimeError):
 class Service:
     """voices over Algrow, with the user's own key"""
     def __init__(self, key, api="https://api.algrow.online"):
+        if host.VOICE:
+            raise No(host.VOICE)
         self.k, self.api = key, api
 
     def ask(self, method, path, form=None, tmo=90):

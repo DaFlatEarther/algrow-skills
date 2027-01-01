@@ -663,7 +663,7 @@ def parser():
 
 
 def first_words(argv, cwd=None, stdin=None):
-    a = parser().parse_args(argv)
+    a = parser().parse_intermixed_args(argv)
     orders = list(a.order)
     if a.orders:
         orders += (stdin if stdin is not None else sys.stdin.read()).splitlines() if a.orders == "-" else (Path(cwd or ".") / a.orders).read_text(encoding="utf-8-sig").splitlines()

@@ -84,6 +84,7 @@ import drawn_mode
 import engines
 import film_fidelity
 import first_use
+import host
 import more_effects
 import own_effects
 import music_answer
@@ -1238,7 +1239,7 @@ def c_sourcing(st):
         import filler_check
         miss.extend(f"{i}: {why} | line: {line[:90]} | picture: {shown[:90]} (the subject itself, or `- filler {i}: why` in review/DISMISSED.md)"
                     for i, line, shown, why in filler_check.check(d, plan=b / "plan.json")[0])
-    return miss, [f"{S}/source.py capture yt|page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
+    return miss, [f"{S}/source.py capture {"" if host.YOUTUBE else "yt|"}page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
                   "ASSETS.md: one line per visual, `- SHOT: real|capture|alt|drawn|procedural | URL or file | what it "
                   "shows` (nothing real is redrawn: no picture found = another shot). steps/3-source.md"]
 
@@ -1561,7 +1562,7 @@ def f_material(st):
     if (d / "ASSETS.md").exists():
         miss += [f"{i}: {why} | line: {line[:90]} | picture: {shown[:90]} (the subject itself, or `- filler {i}: why` in review/DISMISSED.md)"
                  for i, line, shown, why in filler_check.check(d, plan=b / "plan.json")[0]]
-    return miss, [f"{S}/source.py capture yt|page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
+    return miss, [f"{S}/source.py capture {"" if host.YOUTUBE else "yt|"}page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
                   "ASSETS.md or mat/*.md: one line for each visual, `- SCENE: real|capture|alt|drawn|procedural | address or file | what it shows`. steps/3-source.md"]
 
 
@@ -1762,6 +1763,8 @@ DETAILS["film"] = [("setup", "Setup: tools present", c_setup),
                    ("feel", "Does it feel like the channel: fingerprint in range, blind test", c_feel),
                    ("byeye", "By-eye review: cut sheets, pair sheets, one fresh reviewer, no open finding", c_byeye),
                    ("deliver", "Deliver: film, STYLE.md, CREDITS.md", c_deliver)]
+P = host.paths(P)                       # a program with an editor of its own ends a film there
+STEPS["film"], STEPS["drawn"], DETAILS["film"] = host.steps("film", STEPS["film"], P), host.steps("drawn", STEPS["drawn"], P), host.steps("other", DETAILS["film"], P)
 
 
 # ----------------------------------------------------------------------------------------------------------- commands
@@ -2045,6 +2048,9 @@ def cmd_film(a):
     st, film = gate_film(a)
     if other_route(st):
         sys.exit("this film is made with references/other-routes.md")
+    code = host.film(film, say)
+    if code is not None:
+        sys.exit(code)
     sys.exit(gatekeeper.film_it(film, say, ["--fresh"] if a.fresh else []))
 
 
@@ -2057,7 +2063,8 @@ def cmd_release(a):
         sys.exit("quote the user's own words: run.py release --as-is \"...\"")
     if a.as_is and (st.get("profile") or {}).get("unattended"):
         sys.exit("this job was started with nobody there (--unattended): no user can have said that. Repair what is open; the film waits in out/held/ until they are back")
-    sys.exit(gatekeeper.release(film, say, a.as_is, more))
+    code = host.release(film, say, a.as_is, more)
+    sys.exit(gatekeeper.release(film, say, a.as_is, more) if code is None else code)
 
 
 def cmd_both(a):
@@ -2185,7 +2192,8 @@ def cmd_status(a):
 
 def gate_line(st):
     import gatekeeper
-    return gatekeeper.line(film_of(st))
+    told = host.line(film_of(st))
+    return gatekeeper.line(film_of(st)) if told is None else told
 
 
 def ask_music(st):
@@ -2219,7 +2227,8 @@ def describe(st):
     f, d = P(st, "final"), Path(st["dir"])
     rows = (jload(recorded_audio.receipt(f)) or {}).get("sources") or []
     text, notes = music_answer.description(rows, P(st, "style"), st, read(d / "CREDITS.md"), read(d / "ASSETS.md"))
-    p = f.parent / "DESCRIPTION.txt"
+    p = P(st, "out") / "DESCRIPTION.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
     st["description"] = music_answer.write(p, text, st.get("description") or "")
     save(d, st)
     said = [f"GIVE THE USER THIS TEXT in the message that hands over the film: it has to go into the video's description ({p}). It is ready to copy:", "-----", text, "-----"] if text else \
@@ -2382,6 +2391,9 @@ def cmd_review(a):
         film = film_of(st)
         if other_route(st):
             sys.exit("this film is reviewed with references/other-routes.md")
+        code = host.review(film, say)
+        if code is not None:
+            sys.exit(code)
         sys.exit(1 if gatekeeper.review(film, say, a.all) else 0)
     papers(st)
     k = kit_of(st)
@@ -2507,7 +2519,7 @@ def cmd_more(a):
         if not updating(st):
             sys.exit(f"the update of {st['more']['done'][:10]} is finished and films may use its effects: it is not undone. The copy of before is in {style / st['more']['kept']}")
         kept = st["more"]["kept"]
-        back, aside = more_effects.undo(st, style)
+        back, aside = more_effects.undo(st, style, reap)
         save(d, st)
         print(f"The kit is as it was before the update: {len(back)} files put back, {len(aside)} begun ones moved to {style / kept / 'unfinished'}. New pictures stay in pack/assets, nothing uses them.")
         return
@@ -2577,7 +2589,7 @@ def cmd_idea(a):
                 own_effects.drop(st, style, i, " ".join(a.drop[1:]))
                 print(f"{i} is out. What was made for it lies in {(style / 'own' / i / 'dropped').as_posix()}")
             if not st["more"]["ids"] and not st["more"].get("find"):
-                more_effects.undo(st, style)
+                more_effects.undo(st, style, reap)
                 print("Nothing else was open: the kit is finished, as it was before")
             save(d, st)
         return

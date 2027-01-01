@@ -58,6 +58,10 @@ class Server:
 
 
 def chrome():
+    named = os.environ.get("HYPERFRAMES_BROWSER_PATH")
+    if named and not Path(named).exists():
+        sys.exit(f"no browser to draw with: {named} doesn't exist. Run the setup again; no other browser is used")
+    if named: return named
     for v in ("VSR_CHROME", "HYPERFRAMES_CHROME", "CHROME_PATH"):
         if os.environ.get(v) and Path(os.environ[v]).exists(): return os.environ[v]
     num = lambda p: [int(x) for x in re.findall(r"\d+", str(p))]; H = Path.home()
@@ -114,6 +118,8 @@ def strip(a):
 
 
 def render(a):
+    import host
+    host.no_export(a.dir, (a.t0 or 0, a.t1 or a.dur) if a.t1 or a.dur else None, drawn=True)
     d = Path(a.dir).resolve(); page(d); R = d / "render"; R.mkdir(exist_ok=True); fps = look_of(d).get("fps", 24); began = time.time()
     with Browser() as B:
         S = Server(d); url = S.url + "index.html"; g = B.tab(url); dur = a.dur or g.evaluate("TOON.duration"); F0, F1 = round((a.t0 or 0) * fps), round((a.t1 or dur) * fps); N = F1 - F0

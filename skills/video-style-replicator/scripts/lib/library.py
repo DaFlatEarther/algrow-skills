@@ -38,6 +38,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fastscan  # noqa: E402  (puts the scripts folder on the path)
+import host  # noqa: E402
 import yt_fast  # noqa: E402
 import requests  # noqa: E402
 
@@ -63,6 +64,8 @@ def budgeted(fn, *args, **kw):
 
 def thumb_scores(hits, text, lane):
     """SigLIP: does the search thumbnail show the topic? (one small image request each, to the image CDN)"""
+    if host.YOUTUBE:
+        return {}
     from PIL import Image
 
     def one(h):
@@ -237,7 +240,7 @@ def main():
             with wl:
                 mark_failed(tp, vid, e)
 
-    with ThreadPoolExecutor(1) as ex:        # one download in flight (--streams ranges) while the next video is looked up
+    with ThreadPoolExecutor(host.AT_ONCE) as ex:        # one download in flight (--streams ranges) while the next video is looked up
         jobs = []
         for tp, h in chosen:
             if stop.is_set():
@@ -258,7 +261,7 @@ def main():
             dur = info.get("duration") or h.get("duration") or 600
             span = tp.get("span", 600 if tp.get("official") else (240 if OLD else 120))   # stock: 2 min serves its <= 3 uses
             st = 0.0 if dur <= span + 30 else min(30.0, dur * 0.05)
-            while any(not j.done() for j in jobs):             # the previous download ends before the next starts
+            while sum(not j.done() for j in jobs) >= host.AT_ONCE:             # the previous download ends before the next starts
                 time.sleep(0.2)
             if stop.is_set():
                 break

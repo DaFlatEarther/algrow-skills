@@ -41,6 +41,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
 import creator_media as M  # noqa: E402
+import host  # noqa: E402
 import priority  # noqa: E402
 from creator_draw import Captions, Card, Finish, Frame, Pill, Stage, Way, letters, missing, pages, put, ss  # noqa: E402
 from creator_media import Frames, Reader, Writer, count, cv2, die, np, probe, sh  # noqa: E402
@@ -729,6 +730,7 @@ def main():
     for f in (sys.stdout, sys.stderr):
         f.reconfigure(encoding="utf-8", errors="replace")
     priority.apply()
+    host.creator(a.cmd)
     if a.cmd == "init":
         f = init(a.style, [int(v) for v in a.size.lower().split("x")] if a.size else None, (int(a.fps) if a.fps == int(a.fps) else a.fps) if a.fps else None)
         print(f"{f}: plain values, a note beside each. Measure the channel (references/creator.md, 1), fill in, then `still`")

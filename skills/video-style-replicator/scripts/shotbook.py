@@ -300,7 +300,7 @@ def ending(words, total, fade, black, style=None):
     if hold >= need - .05:
         return []
     return [f"ending: the last word ends at {last:.2f} s and the picture holds {max(0, hold):.2f} s before the fade; an ending holds {need:.2f} s: "
-            f"lengthen the last shot by {need - hold:.2f} s and give it the reference's own ending (RULES.md R14)"]
+            f"lengthen the last shot by {need - hold:.2f} s and give it the reference's own ending (RULES.md R14)" + (f". A channel that ends without a fade: build_timeline.py and the mix with --fade 0 --black 0 (counted here: {fade:g} s and {black:g} s)" if fade or black else "")]
 
 
 def device_mix(recs, fps, style, prior=None, window=60.0, slack=1.5):
@@ -741,6 +741,14 @@ def picture_lines(job, windows=None, project=None):
 LIGHTS_OFF = re.compile(r"(?i)\b(?:lights?|lamps?|it all|the (?:room|store|shop|screen|picture|scene|wall|whole \w+)|everything|coupons?|\w+ by \w+) (?:go(?:es)?|going|turn(?:s|ed)?|switch(?:es|ed)?|is switched|are switched|fall(?:s)?) (?:out|off|dark|black)\b|\blights?[ -](?:out|off)\b|\bswitch(?:es)? (?:off )?the lights?(?: off)?\b")
 
 
+def other_numbers(r):
+    """the percentages a scene shows that its line does not say, when it says one: 53 % on the page, 50 % in the voice"""
+    of = lambda t: {float(x.replace(",", ".")) for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:%|per ?cent\b)", str(t or ""), re.I)}
+    page = r.get("page") if isinstance(r.get("page"), dict) else {}
+    said = of(r.get("line"))
+    return said, (of(json.dumps([r.get("text"), page.get("mark")], ensure_ascii=False)) - said if said else set())
+
+
 def plan_check(plan, style, timeline=None, dna=None, job=None):
     """-> (what stops, what to look at), each line with its shot ids. Read before the first shot is built, so nothing that exists is redone for it"""
     import math
@@ -750,6 +758,10 @@ def plan_check(plan, style, timeline=None, dna=None, job=None):
     stop, warn = [], []
     if not rows:
         return stop, warn
+    for r in rows:
+        said, shown = other_numbers(r)
+        if shown:
+            warn.append(f"{r['id']}: another number on the screen: {', '.join(f'{x:g} %' for x in sorted(shown))}, and the voice says {', '.join(f'{x:g} %' for x in sorted(said))} (R5). Another passage of the page, or tell the user: they decide")
     guess = "" if timed else " (lengths guessed from the words: run it again after build_timeline.py)"
     # nearly black text cards
     dark = black_cards(style)

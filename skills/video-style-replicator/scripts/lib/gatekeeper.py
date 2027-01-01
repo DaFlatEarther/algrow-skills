@@ -26,6 +26,7 @@ S = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import film_rate  # noqa: E402
+import host  # noqa: E402
 NOWIN = 0x08000000 if os.name == "nt" else 0
 HELD, SEND = "held", "send"
 # hints that a program is often wrong about: they reach the reviewer, they never stop a film by themselves
@@ -556,6 +557,9 @@ def look(film, say=print, everything=False):
         say(f"no scene is written in {film.project / ('shots' if film.drawn else 'build/shots')}: first build them (steps/4-build.md)")
         return 1
     t0, old = time.time(), film.load().get("look") or {}
+    import new_cuts
+    if got := new_cuts.told(new_cuts.bring(film.d, film.project)):
+        say(got)
     code, text = (0, "") if film.drawn else run(film, "book", booked(film))[:2]     # may write arrivals into the pages: what the scenes are is read after it
     now, was = film.prints(), {} if everything else old.get("prints") or {}
     stopped = {r["id"] for r in old.get("rows") or [] if r.get("stop") and re.match(r"rules|edges", r.get("by", ""))}
@@ -611,7 +615,7 @@ def before_filming(film, now, say):
     if len([i for i in now if i not in seen]) > len(now) / 3:                      # once a film: what is repaired after it stands on the page of the finished film
         say(f"\nNow the page for the fresh reviewer is written ({len(new)} scenes, about a minute): let this command end by itself")
         page(film, new, say, still=True)
-        say("  Do that now and go on with run.py film: both take minutes. Then one round of repairs with everything they found.")
+        say("  Do that now" + ("" if host.EDITOR else " and go on with run.py film: both take minutes") + ". Then one round of repairs with everything they found.")
 
 
 def seen_still(film):
@@ -860,6 +864,27 @@ def said(film):
             re.findall(r"^\W*(\w+)\s*\|\s*([\d:.]+|-)\s*\|\s*(MUST|small)\s*\|\s*(.*?)\s*\|\s*(.*?)\s*$", read(film.review / "ANSWERS.md"), re.M | re.I)]
 
 
+def small_ones(film, take=True):
+    """what readers called `small`, which nobody has to repair: kept over all rounds, so that `release` can say it. [(the finding, was its scene changed after it?)]"""
+    g, now = film.load(), film.prints()
+    kept = g.get("small") or []
+    if take and seen_all(film):
+        was, have = (g.get("asked") or {}).get("prints") or {}, {(x["scene"], x["t"], x["what"]) for x in kept}
+        new = [dict(x, print=was.get(x["scene"])) for x in said(film) if not x["must"] and (x["scene"], x["t"], x["what"]) not in have]
+        if new:
+            kept = kept + new
+            film.save(small=kept)
+    return [(x, x["scene"] in now and now[x["scene"]] != x.get("print")) for x in kept if x["scene"] in now or x["scene"].lower() == "film"]
+
+
+def small_told(film, say):
+    """for `release`: the user hears of them from us, not from the film"""
+    L = small_ones(film)
+    if L:
+        say("A reader noticed this too and called it small. Look at each picture now: what is still so, say it with the film, or repair it first:\n  " +
+            "\n  ".join(f"{x['scene']} {x['t']}: {x['what'][:200]}" + ("   (its scene was changed since: perhaps gone)" if changed else "") for x, changed in L[:20]) + (f"\n  ... and {len(L) - 20} more in {film.state}" if len(L) > 20 else ""))
+
+
 def seen_all(film):
     ask = film.load().get("asked") or {}
     m = re.search(r"SEEN\s+(\d+)\s+sheets?,\s*(\d+)\s+scenes?", read(film.review / "ANSWERS.md"), re.I)
@@ -980,6 +1005,7 @@ def page(film, ids, say=print, still=False, control=False):
     judged in the finished film before: only whether the repair worked is asked. Without that every fresh pair of eyes found six new things, nine times in a row"""
     from PIL import Image, ImageDraw
     import look as look_
+    small_ones(film)                                                             # the answers of before are moved away below
     before, scenes, now = found_before(film), {i for i, *_ in film.shots()}, film.prints()
     known = {} if still or film.drawn else {i for i, p in seen_still(film).items() if p == now.get(i)}         # judged as stills: of these only how they begin and end
     heard = {}
@@ -1124,6 +1150,7 @@ def release(film, say=print, as_is=None, more=()):
         say("Say this with it, it is still open:\n  " + "\n  ".join(miss[:20]))
     if known := known_faults(film):
         say("Say this with it, it is true and was left:\n  " + "\n  ".join(known))
+    small_told(film, say)
     return 0
 
 

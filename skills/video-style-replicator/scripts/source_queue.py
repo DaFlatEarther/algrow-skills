@@ -66,6 +66,7 @@ if __name__ == "__main__" and sys.argv[1:2] == ["cut"]:                         
         sys.exit(_code)
 import argparse
 import hashlib
+import http.client
 import json
 import re
 import shutil
@@ -81,6 +82,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 asyncio = sqlite3 = None                 # only the server needs them: _server_parts()
+import host  # noqa: E402
+import one_browser  # noqa: E402
 import web_capture  # noqa: E402  (what a page needs before it is photographed; standard library only)
 try:
     import priority  # shared CPU priority helper (below normal, no efficiency-mode throttling)
@@ -89,9 +92,13 @@ except Exception:  # noqa: BLE001
 
 PORT = int(os.environ.get("VSR_QUEUE_PORT", "8765"))
 CACHE = Path(os.environ.get("VSR_QUEUE_CACHE") or (Path.home() / ".cache" / "vsr_source_queue"))
+# /status answers with this. The cache folder is what a server's work belongs to (its files, quota and pauses), so every
+# copy of the skill that uses the folder shares one server. Another number when copies can't share one any more.
+QUEUE_ID = hashlib.sha256(f"algrow-queue-1 {CACHE.resolve()}".encode("utf-8")).hexdigest()
 VERSION = 5                              # raised when the server's answers change: an older idle server is replaced
 PAGES = int(os.environ.get("VSR_QUEUE_PAGES") or 0)                         # 0: 3 to 8, by the memory that is free when the browser starts
 IDLE_EXIT = float(os.environ.get("VSR_QUEUE_IDLE", "3600"))
+BROWSER_IDLE = 60.0                          # its browser goes long before the server does
 API_UA = "vsr-source-queue/1.0 (video research tool; paced, low request rate)"
 WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 REFUSED = re.compile(r"(^|\.)(youtube\.com|youtu\.be|googlevideo\.com|ytimg\.com|youtube-nocookie\.com|pexels\.com|"
@@ -131,6 +138,10 @@ class Throttled(Exception):
 
 class Failed(Exception):
     pass
+
+
+class BrowserDown(Exception):
+    """no browser to capture with: every route would fail the same way"""
 
 
 class Deadline(Exception):
@@ -362,11 +373,20 @@ CONSENT = re.compile(r"^\s*(accept|agree|allow|i agree|i accept|reject all|rejec
 WALL = ("verify you are human", "captcha", "access denied", "unusual traffic", "are you a robot", "enable javascript and cookies")
 
 
+def _choice():
+    """the Chrome setup chose last, None for the fallback. The app's file: this server outlives the command it came with"""
+    try:
+        return json.loads(Path(os.environ["ALGROW_BROWSER_FILE"]).read_text(encoding="utf-8"))["chrome"]
+    except (KeyError, OSError, ValueError):
+        return os.environ.get("ALGROW_CHROME") or None
+
+
 class Browser:
     """one Chromium, some pages side by side, run on its own asyncio thread; every page load has a hard timeout"""
 
     def __init__(self, pages):
-        self.pages = pages
+        self.pages, self.choice = pages, _choice()
+        self.lock, self.users, self.retired, self.left = threading.Lock(), 0, False, now()
         self.loop = asyncio.new_event_loop()
         self.ready = threading.Event()
         self.err = None
@@ -376,23 +396,77 @@ class Browser:
         asyncio.set_event_loop(self.loop)
         self.loop.run_until_complete(self._start())
         self.ready.set()
+        if self.err:
+            return self.loop.close()
         self.loop.run_forever()
 
     async def _start(self):
         try:
             from playwright.async_api import async_playwright
+            os.environ.pop("ALGROW_CHROME", None)
+            if self.choice:
+                os.environ["ALGROW_CHROME"] = self.choice
             self.pw = await async_playwright().start()
+            host.no_youtube(self.pw)
             try:
-                self.browser = await self.pw.chromium.launch(headless=True)
+                self.browser = await self.pw.chromium.launch(**one_browser.how(headless=True))
             except Exception:  # noqa: BLE001
+                if one_browser.named(): raise                  # that one and no other: its error
                 self.browser = await self.pw.chromium.launch(channel="chrome", headless=True)
             self.sem = asyncio.Semaphore(self.pages)
         except Exception as e:  # noqa: BLE001
+            self.failed_at = now()
             self.err = f"browser start failed: {e}"
+            try:
+                await asyncio.wait_for(self.pw.stop(), 10)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def stale(self):
+        """another browser was chosen since, this one crashed or was closed, or its start failed a while ago: start one again"""
+        if self.retired:
+            return True
+        if not self.ready.is_set():
+            return False
+        if self.choice != _choice():
+            return True
+        return now() - self.failed_at > 10 if self.err else not self.browser.is_connected()
+
+    def enter(self):
+        """a capture takes the browser, unless it was retired: then there is a newer one"""
+        with self.lock:
+            self.users += not self.retired
+            return not self.retired
+
+    def leave(self):
+        with self.lock:
+            self.users, self.left = self.users - 1, now()
+            last = self.retired and not self.users
+        if last:
+            self._close()
+
+    def retire(self):
+        """no new captures; closed when the last one in work has left"""
+        with self.lock:
+            idle = not self.users and not self.retired
+            self.retired = True
+        if idle:
+            self._close()
+
+    def _close(self):
+        async def close():
+            try:
+                await self.browser.close()
+                await self.pw.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            self.loop.call_soon(self.loop.stop)      # after the answer to who waits for this
+        if not self.err:
+            return asyncio.run_coroutine_threadsafe(close(), self.loop)
 
     def shot(self, url, png, full_png, timeout, scale=2, width=1920, height=1080, wait_ms=300, js=True, opt=None):
         if not self.ready.wait(120) or self.err:
-            raise Failed(self.err or "browser not ready after 120 s")
+            raise BrowserDown(self.err or "browser not ready after 120 s")
         fut = asyncio.run_coroutine_threadsafe(
             self._shot(url, png, full_png, timeout, scale, width, height, wait_ms, js, opt or {}), self.loop)
         try:
@@ -406,6 +480,8 @@ class Browser:
             ctx = await self.browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=scale,
                                                  user_agent=WEB_UA, locale="en-US", java_script_enabled=js)
             await ctx.route(NOISE, lambda route: route.abort())          # ads / trackers / video: never wait on them
+            if host.NO_PLAYER:
+                await ctx.add_init_script(host.NO_PLAYER)
             page = await ctx.new_page()
             page.set_default_timeout(8000)
             try:
@@ -936,15 +1012,40 @@ class Engine:
         rows = json.loads(raw or b"[]") if raw.strip() else []
         return {"captures": [dict(zip(rows[0], x)) for x in rows[1:]] if rows else []}
 
+    def open_browser(self):
+        """the browser for a page now: started, or started again, when there is none to use"""
+        if self.browser is None or self.browser.stale():
+            with self.block_lock:
+                old = self.browser
+                if old is None or old.stale():
+                    self.browser = Browser(pages())
+                    if old:
+                        old.retire()
+        return self.browser
+
+    def close_idle(self):
+        """no page for BROWSER_IDLE s: the browser closes, the server stays (its lanes and pauses), the next page opens one"""
+        b = self.browser
+        if b and b.ready.is_set() and not b.err and not b.retired and not b.users and now() - b.left > BROWSER_IDLE:
+            log("browser idle: closing it")
+            b.retire()
+
+    def shot(self, *a, **k):
+        """in the current browser, held until the page is done. One retired meanwhile is refused, and another is opened"""
+        while True:
+            b = self.open_browser()
+            if b.enter():
+                try:
+                    return b.shot(*a, **k)
+                finally:
+                    b.leave()
+
     # ---- page capture with fallback
     def h_capture(self, r, dl):
         url = r["url"]
         if refused(url):
             raise Failed("refused by rule")
-        if self.browser is None:
-            with self.block_lock:
-                if self.browser is None:
-                    self.browser = Browser(pages())
+        self.open_browser()
         key = canon({k: v for k, v in r.items() if k in ("url", "when", "full", "scale", "v", "width", "height", "find", "hide", "raw", "top")})
         png, full = self.store.file("cap|" + key, ".png"), self.store.file("capfull|" + key, ".png")
         m = WB.match(url)
@@ -966,7 +1067,7 @@ class Engine:
             t0 = ln.acquire(dl)
             ts = now()
             try:
-                res = self.browser.shot(u, str(png), str(full) if r.get("full", True) else None, tmo,
+                res = self.shot(u, str(png), str(full) if r.get("full", True) else None, tmo,
                                         scale=float(r.get("scale", 2)), js=js, width=int(r.get("width", 1920)),
                                         height=int(r.get("height", 1080)), opt=r)
             finally:
@@ -1300,6 +1401,8 @@ def _handler():
     from http.server import BaseHTTPRequestHandler
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"            # more than one request on a connection: see _ask
+
         def log_message(self, *a):
             pass
 
@@ -1313,7 +1416,7 @@ def _handler():
 
         def do_GET(self):
             if self.path.startswith("/status"):
-                self._send(ENGINE.status())
+                self._send({**ENGINE.status(), "port": self.server.server_address[1], "queue_id": QUEUE_ID})
             elif self.path.startswith("/stop"):
                 self._send({"stopping": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -1327,9 +1430,144 @@ def _handler():
     return Handler
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a):
+        return None
+
+
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)   # this computer only, whatever answers
+
+
+def _who(port):
+    """who listens there: "ours", the server of this cache folder; "older", one on the same folder from before servers said
+    so (an earlier version of this skill, or another copy of it); "silent", maybe one of them; "other", another program; None, nobody"""
+    try:
+        with _LOCAL.open(f"http://127.0.0.1:{port}/status", timeout=3) as r:
+            s = json.loads(r.read(1 << 20))
+        if s.get("queue_id"):
+            return "ours" if s["queue_id"] == QUEUE_ID else "other"
+        return "older" if "lanes" in s and Path(s["cache"]).resolve() == CACHE.resolve() else "other"
+    except urllib.error.HTTPError:
+        return "other"
+    except (urllib.error.URLError, OSError) as e:
+        if isinstance(getattr(e, "reason", e), ConnectionRefusedError):
+            return None
+    except Exception:  # noqa: BLE001
+        return "other"
+    return "silent" if port == _recorded() else "other"  # no answer in time: maybe a busy server, if one was last started there
+
+
+def _recorded():
+    """the port the last server of this folder wrote down, also one before the lock that was given a port of its own"""
+    try:
+        return int(json.loads((CACHE / "server.json").read_text(encoding="utf-8"))["port"])
+    except Exception:  # noqa: BLE001
+        return PORT
+
+
+def _port():
+    """where our server is. Asked before every request: a port is no proof of who listens on it. Beside an older server on our
+    folder nothing is sent: two double the pace each site allows and write the same files. Only the port itself keeps such
+    a server from starting (it can't have ours), so we never move to another one. One that was given another port by hand
+    is seen once it wrote that down; it can still start between this look and the request, and nothing here prevents that"""
+    for p in dict.fromkeys([_recorded(), PORT]):         # the last one started first: every server writes that down
+        who = _who(p)
+        if who == "silent":
+            who = _who(p)
+        if who == "ours":
+            return p
+        if who == "older":
+            raise Failed(f"source_queue: another source_queue server (port {p}) works in {CACHE}, started by another copy of this "
+                         "skill. Nothing was sent to it and it was not stopped. It leaves by itself an hour after its "
+                         "last request: try again then.")
+        if who == "other" and p == PORT:
+            raise Failed(f"source_queue: another program uses port {PORT}. Nothing was sent to it. Quit it, or put VSR_QUEUE_PORT="
+                         "<a free port> in front of every source_queue command.")
+        if who == "silent":
+            raise Failed(f"source_queue: the server on port {p} does not answer. Nothing was sent to it. Try again in a minute; if no "
+                         f"source_queue runs on this computer, another program has that port: delete {CACHE / 'server.json'}")
+    raise urllib.error.URLError("our source_queue server is not running")
+
+
+def _ask(path, body=None, timeout=2):
+    """our server's answer. It says who it is on the same connection that then carries the request, so what is sent can't
+    end up with another program that has the port since. URLError: nothing was sent"""
+    c = http.client.HTTPConnection("127.0.0.1", _port(), timeout=5)
+    try:
+        try:
+            c.request("GET", "/status")
+            if json.loads(c.getresponse().read()).get("queue_id") != QUEUE_ID:
+                raise ValueError("not our server")
+            c.auto_open = 0                  # never a new connection for the request
+            c.sock.settimeout(timeout)
+        except (OSError, ValueError, AttributeError, http.client.HTTPException) as e:
+            raise urllib.error.URLError(e)
+        c.request("POST" if body else "GET", path, body, {"Content-Type": "application/json"} if body else {})
+        return json.loads(c.getresponse().read())
+    finally:
+        c.close()
+
+
+def _only_one():
+    """the open lock file, for the one server of this cache folder (lanes and de-duplication live in one process, and two
+    would write the same .part files), else None. The system drops the lock when the process has ended, however it ended,
+    so nothing is left to clean up after a crash; until then its downloads may still be running"""
+    f = open(CACHE / "server.lock", "a+b")
+    for _ in range(40):                      # one that is on its way out holds it a moment longer
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            if _who(PORT) == "ours":  # another client's start was first
+                break
+            time.sleep(0.25)
+    else:
+        print("source_queue: another server still works in", CACHE, "- try again when it is done", flush=True)
+    f.close()
+    return None
+
+
+from http.server import ThreadingHTTPServer  # noqa: E402
+
+
+class _Httpd(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"    # start again right after the last one. Two on 127.0.0.1 are refused all the
+    # same, but on Windows not with this set. (macOS lets a program on 0.0.0.0 have the number too: _ask tells them apart.)
+    request_queue_size = 128
+
+    def server_bind(self):
+        if os.name == "nt":
+            import socket
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def _listen():
+    for _ in range(20):
+        try:
+            _port()                          # Failed: an older server, or another program on the port
+        except urllib.error.URLError:
+            pass
+        try:
+            return _Httpd(("127.0.0.1", PORT), _handler())
+        except OSError:                      # taken since the look, or not free yet after the last server
+            time.sleep(0.5)
+    raise Failed(f"source_queue: port {PORT} is not free")
+
+
 def serve(_a=None):
     global ENGINE
     CACHE.mkdir(parents=True, exist_ok=True)
+    global LOCK                              # never closed here: held until this process is gone
+    LOCK = _only_one()
+    if not LOCK:
+        return
     if priority:
         priority.apply("below")                 # for its children: ffmpeg, the browser
         if os.name == "nt":                     # the server itself only waits and copies: below normal it starves on a busy machine and
@@ -1339,30 +1577,36 @@ def serve(_a=None):
             k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x20)
     from http.server import ThreadingHTTPServer
     ENGINE = Engine(CACHE)
-    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"      # on Windows that would let two servers share the port
-    try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), _handler())
-    except OSError as e:
-        log(f"port {PORT} is taken, another server runs: {e}")
-        return 0
+    httpd = _listen()
+    port = httpd.server_address[1]
     httpd.daemon_threads = True
-    (CACHE / "server.json").write_text(json.dumps({"pid": os.getpid(), "port": PORT, "started": now()}), encoding="utf-8")
-    log(f"server up pid {os.getpid()} port {PORT}")
+    (CACHE / "server.json").write_text(json.dumps({"pid": os.getpid(), "port": port, "started": now()}), encoding="utf-8")
+    log(f"server up pid {os.getpid()} port {port}")
+
+    app = host.owner()
 
     def idle():
         while True:
-            time.sleep(30)
+            time.sleep(5)
+            if host.gone(app):
+                log("the app has quit: closing")
+                try:
+                    ENGINE.browser._close().result(5)
+                except Exception:  # noqa: BLE001  (none open, or it was on its way out)
+                    pass
+                os._exit(0)                      # with what it was fetching: nobody waits for that any more
+            ENGINE.close_idle()
             if now() - ENGINE.last > IDLE_EXIT and not ENGINE.inflight:
                 log("idle: exiting")
                 httpd.shutdown()
                 return
     threading.Thread(target=idle, daemon=True).start()
     httpd.serve_forever()
+    httpd.server_close()
 
 
 def _get(path, timeout=2):
-    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=timeout) as r:
-        return json.loads(r.read())
+    return _ask(path, timeout=timeout)
 
 
 def ensure_server():
@@ -1375,6 +1619,8 @@ def ensure_server():
             return st
         _get("/stop")
         time.sleep(1.5)
+    except Failed:
+        raise
     except Exception:  # noqa: BLE001
         pass
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -1396,6 +1642,10 @@ def ensure_server():
             if mine:
                 lock.unlink(missing_ok=True)
             return st
+        except Failed:
+            if mine:
+                lock.unlink(missing_ok=True)
+            raise
         except Exception:  # noqa: BLE001
             continue
     raise SystemExit("source_queue: could not start the server (see %s)" % (CACHE / "server.out"))
@@ -1407,10 +1657,8 @@ def call(req, deadline=None):
     data = json.dumps({"req": req, "deadline": deadline}).encode("utf-8")
     for k in range(2):
         try:
-            rq = urllib.request.Request(f"http://127.0.0.1:{PORT}/q", data=data, headers={"Content-Type": "application/json"})
             tmo = (deadline - now() + 60) if deadline else 3600
-            with urllib.request.urlopen(rq, timeout=max(30, tmo)) as r:
-                return json.loads(r.read())
+            return _ask("/q", data, max(30, tmo))
         except urllib.error.URLError:
             if k:
                 raise
@@ -1617,4 +1865,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Failed as e:
+        sys.exit(str(e))

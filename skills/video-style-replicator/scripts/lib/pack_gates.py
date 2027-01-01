@@ -131,7 +131,7 @@ def c_build(kit, waived=False):
             say(i, "still the empty starting page")
         elif pack_review.scaffold(i, t):
             say(i, "grey boxes where real pictures belong")
-        if kit.by_parts:
+        if (kit.style / "parts" / f"{i}.json").is_file():
             for k in lacks(d):
                 say(i, f"its part lacks {k}")
             for k in PP.entry_errors(d) if d.get("moment") else []:

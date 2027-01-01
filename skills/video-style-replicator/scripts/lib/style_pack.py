@@ -644,7 +644,7 @@ def as_they_are(clips, out, seconds):
 
 
 CLIP_FACTS = "stream=duration,codec_name,profile,level,width,height,pix_fmt,r_frame_rate,time_base,color_space,color_range,has_b_frames,extradata_hash:format=duration"
-PIECE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]       # as prove.py films
+PIECE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-bsf:v", "h264_metadata=chroma_sample_loc_type=0"]       # as prove.py films
 
 
 def clip_facts(f):

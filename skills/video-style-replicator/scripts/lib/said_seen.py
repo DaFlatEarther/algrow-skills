@@ -100,7 +100,9 @@ def main(out, videos=(), model="small", language=None):
     looks = {json.loads(p.read_text("utf8"))["v"]: json.loads(p.read_text("utf8")) for p in sorted((out / "look").glob("V*_0.json"))}
     if not looks:
         raise SystemExit(f"{out}/look holds no read video yet: `analyze.py channel start ... --out {out}` first")
+    import host
     import priority
+    host.end_with_it()
     priority.apply()
     want = [v.strip(",").upper() for v in videos] or list(looks)[:2]
     all_ = {}
@@ -123,6 +125,9 @@ def main(out, videos=(), model="small", language=None):
             n += 1
             sheet(rs[k:k + 40], folder, f"{v} = {L['video']}: every picture with the words spoken over it", dst / f"{v}_{n}.jpg")
         all_[v] = vo
+        if not words:
+            print(f"{v}: nobody speaks in it: {dst.as_posix()}/{v}.txt, {n} pages. So in the whole channel? Then `- no voice` in DNA.md")
+            continue
         print(f"{v}: {vo['words_per_min']} words a minute, {vo['pause_pct']} % pauses, {vo['words_per_picture']} words per picture, {vo['words_per_sentence']} words per sentence: {dst.as_posix()}/{v}.txt, {n} pages")
     if all_:
         p = dst / "voice.json"
@@ -133,6 +138,8 @@ def main(out, videos=(), model="small", language=None):
 
 def behind(out):
     """the first two videos in a process of its own while the list is written: a minute or two for 10 minutes of film"""
+    import host
+    host.owner()                                                         # this command ends at once: the one it starts learns from here whose it is
     log = open(Path(out) / "said.log", "w", encoding="utf-8")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     return subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(out)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=flags)

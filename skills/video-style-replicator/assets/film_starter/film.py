@@ -67,6 +67,14 @@ if not _theme.exists() and (STYLE / "pack" / "theme.css").exists():         # wi
 class _Book(Book):
     """the record of a scene has its spoken line, also when the device has an argument `line` of its own"""
     def shot(self, sid, *a, meta=None, **k):
+        if not k.get("ref") and k.get("device"):               # a kit of version 4: its effects name no moment of the channel, their proofs do
+            try:
+                r = json.loads((STYLE / "proof" / k["device"] / "diff.json").read_text(encoding="utf-8"))["reference"]
+                k.update(ref=str((STYLE.parent / r["path"]).resolve()), at=round(r["from"] + .1, 2))
+            except (OSError, ValueError, KeyError):
+                pass
+        if k.get("ref") and not Path(k["ref"]).is_file() and (STYLE.parent / k["ref"]).is_file():      # the moment lies in the kit's folder, not in the film's: its sheet had no original beside it
+            k["ref"] = str((STYLE.parent / k["ref"]).resolve())
         return super().shot(sid, *a, meta={**({"line": T[sid]["line"]} if T.get(sid, {}).get("line") else {}), **(meta or {})}, **k)
 
 

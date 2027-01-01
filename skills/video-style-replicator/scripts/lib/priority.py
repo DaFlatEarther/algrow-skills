@@ -73,6 +73,9 @@ _GATE = Path(__file__).resolve().parents[1] / "bin"
 if os.name == "nt" and (_GATE / "ffmpeg.exe").exists() and str(_GATE).lower() not in os.environ.get("PATH", "").lower().split(os.pathsep):
     os.environ["PATH"] = str(_GATE) + os.pathsep + os.environ.get("PATH", "")
 
+if os.environ.get("VSR_CORES", "").isdigit():
+    os.cpu_count = lambda: int(os.environ["VSR_CORES"])
+
 LEVELS = {"idle": (0x00000040, 19), "below": (0x00004000, 10), "normal": (0x00000020, 0)}
 _CLASS_MASK = 0x00000040 | 0x00004000 | 0x00000020 | 0x00008000 | 0x00000080 | 0x00000100
 _state = {"applied": None, "name": None}

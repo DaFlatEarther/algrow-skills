@@ -22,7 +22,7 @@ UP = os.path.dirname(HERE)
 PARTS = [os.path.join(HERE, x) for x in ("desk.py", "cut_orders.py", "priority.py")] + [os.path.join(UP, x) for x in ("clip_index.py", "material.py", "source_queue.py")]
 ROOT = os.environ.get("VSR_DESK_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "video-style-replicator", "desk")
 OWN_WAY = ("VSR_GATE", "VSR_GATE_NAME", "VSR_GATE_PLACES", "VSR_GATE_LOG", "VSR_GATE_LIMIT")      # a caller with rules of his own works for himself
-IDLE_S = 30 * 60
+IDLE_S = 3 * 60
 
 
 def mark():
@@ -258,6 +258,8 @@ def serve(m):
     import priority
     priority.apply(priority.first())
     hub = socket.create_server(("127.0.0.1", 0))
+    import host
+    app = host.owner()
     note = os.path.join(ROOT, m + ".json")
     last = os.path.join(ROOT, f"last_{zlib.crc32(UP.lower().encode()):08x}")       # the newest server of these scripts: the others end when their work is done
     with open(last, "w", encoding="utf-8") as f:
@@ -377,6 +379,8 @@ def serve(m):
     def over():
         while True:
             time.sleep(20)
+            if host.gone(app) and not state["now"]:               # what is in hand may be for another Algrow on this computer
+                os._exit(0)
             if not state["now"] and (time.time() - state["last"] > IDLE_S or not os.path.exists(note) or not newest()):
                 try:
                     os.unlink(note)

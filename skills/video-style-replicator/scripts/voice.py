@@ -27,6 +27,7 @@ from pathlib import Path
 
 import algrow_api
 import computer
+import host
 import profile_file as pf
 import voice_over as vo
 
@@ -35,6 +36,8 @@ WITHOUT = ("No Algrow key on this computer. Other ways, in this order: a voice t
 
 
 def service():
+    if host.VOICE:
+        sys.exit(host.VOICE)
     k = algrow_api.key()
     if not k:
         sys.exit(WITHOUT)
@@ -105,10 +108,10 @@ def main():
     a = ap.parse_args()
     p = pf.read() or pf.DEFAULTS
     if a.cmd is None:
-        k = algrow_api.key()
+        k = "" if host.VOICE else algrow_api.key()
         print("Voice of the user: " + (f"voice ID {p['voice_id']}" if p["voice_id"] else "their own recordings" if p["voice"] == "own" else "not chosen yet") + ".")
         b = vo.Service(k).balance() if k else None
-        return print(f"Algrow makes voices on this computer: ${b:.2f} on the balance." if b is not None else "The Algrow key is here, but its balance cannot be read right now." if k else WITHOUT)
+        return print(f"Algrow makes voices on this computer: ${b:.2f} on the balance." if b is not None else "The Algrow key is here, but its balance cannot be read right now." if k else host.VOICE or WITHOUT)
     try:
         if a.cmd == "find":
             sv = service()

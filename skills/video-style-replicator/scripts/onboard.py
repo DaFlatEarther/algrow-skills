@@ -24,6 +24,7 @@ import sys
 
 import computer
 import first_use
+import host
 import priority
 import profile_file as pf
 
@@ -51,7 +52,7 @@ def save(a):
               "Else the user sets the key themselves, as ALGROW_API_KEY in the settings of this computer (never in the chat), and opens the app again.")
     elif p["downloads"] != "proxies" and pf.algrow() and not pf.algrow_state()["ok"]:
         print(f"Tell the user: Algrow gives no downloads right now, {pf.algrow_state()['why']}. " + ("Until then nothing is downloaded from YouTube." if p["downloads"] == "algrow" else "Until then I download slowly over their own connection."))
-    if voice and pf.algrow():
+    if voice and pf.algrow() and not host.VOICE:
         import voice_over
         try:
             known = voice_over.Service(pf._key()).who(voice)[1]

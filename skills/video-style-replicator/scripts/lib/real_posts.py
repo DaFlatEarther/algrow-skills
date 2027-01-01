@@ -87,7 +87,7 @@ def short_num(n):
 # ---------------------------------------------------------------- sources
 def youtube_comments(vid, n=12, lane_pool=None):
     """top comments of a public video (yt-dlp, no cookies): [{handle, text, likes, when, timestamp}]"""
-    import yt_dlp
+    import host
     import yt_fast
     if not lane_pool and yt_fast.no_direct():
         raise SystemExit(yt_fast.profile_file.refused())
@@ -102,8 +102,11 @@ def youtube_comments(vid, n=12, lane_pool=None):
                                                "comment_sort": ["top"]}}}
         if ln and ln.proxy:
             opts["proxy"] = ln.proxy
-        with yt_dlp.YoutubeDL(opts) as y:
-            info = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+        info = host.comments(vid)
+        if info is None:
+            import yt_dlp
+            with yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
     except Exception as e:
         if yt_fast._blocked_text(e) and ln:
             ln.rest(str(e))

@@ -403,6 +403,9 @@ def quiet_ocr_threads(n=2):
             so.add_session_config_entry("session.intra_op.allow_spinning", "0")
             return so
         ru.SessionOptions = opts
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+        from ocr_compat import _two_threads
+        _two_threads()
     except Exception:                                           # noqa: BLE001
         pass
 

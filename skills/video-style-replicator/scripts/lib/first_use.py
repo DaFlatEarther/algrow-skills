@@ -3,6 +3,7 @@ onboard.py print for the agent. At most four questions and one link, asked once,
 
 The answers are kept by profile_file.py. The scripts never wait for a person: they print, the agent asks. So a run with nobody there cannot hang."""
 import computer
+import host
 import priority
 import profile_file as pf
 
@@ -20,8 +21,8 @@ def questions(p=None, key=False, given=()):
          dict(id="voice", ask="Which voice should your videos have?", options=[
             ("A", "This voice ID (paste it): I make the voice-over from your script", '--voice-id "ID"'),
             ("B", "My own voice-over: I give you an mp3 for each video", "--voice own")], recommended="A",
-            why="You have no voice ID? Tell me how the voice should sound, and I send you three to listen to. I make it with the voice service you already have here: Algrow, "
-                "ElevenLabs or another one. Nothing to prepare now: I ask for your script or your voice-over when we start a video."),
+            why="You have no voice ID? Tell me how the voice should sound, and I send you three to listen to. I make it with " + ("your Algrow voices" if host.VOICE else "the voice service you already have here: Algrow, ElevenLabs or another one") +
+                ". Nothing to prepare now: I ask for your script or your voice-over when we start a video."),
          dict(id="music", ask="Do you want music in your videos?", options=[
             ("A", "Yes", "--music yes"), ("B", "No", "--music no"), ("C", "Ask me for each video", "--music each")], recommended="A",
             why="I only use free music that is allowed on videos that earn money. You get the credit lines ready to paste into the description. "
@@ -31,6 +32,7 @@ def questions(p=None, key=False, given=()):
             why="Full power is faster, but your other programs can get slow. You can tell me to slow down at any time."),
          dict(id="channel", ask="Paste the link of the channel whose style you want.", options=[], recommended="", save='--channel "LINK"',
             why="I measure it and rebuild its effects as your brand kit. You can add effects from other channels later.")]
+    given = {*given, *host.ANSWERED}
     now = {} if not p else dict(downloads=p["downloads"], voice="--voice own" if p["voice"] == "own" else "--voice-id" if p["voice_id"] else "", music=p["music"], power=p["power"])
     out = []
     for q in Q:
@@ -94,8 +96,9 @@ def block(c, p=None, given=()):
         out += ["  An Algrow download tool in your own tools counts as an Algrow account: leave question 1 out, save --downloads algrow, and use that tool.",
                 "  Never ask for a key, a password or a proxy in the chat, never open or repeat the proxy file: only its path."]
     if any(q["id"] == "voice" for q in Q):
-        out += [f"  Question about the voice, they want to hear some first: {computer.script('voice.py')} find \"their words\" (or the voice list of your own tools), and send three with their links.",
-                "  They use another service than Algrow: --voice-service NAME with the ID."]
+        out += [f"  Question about the voice, they want to hear some first: {host.VOICE_FIND}." if host.VOICE_FIND else
+                f"  Question about the voice, they want to hear some first: {computer.script('voice.py')} find \"their words\" (or the voice list of your own tools), and send three with their links.",
+                *([] if host.VOICE else ["  They use another service than Algrow: --voice-service NAME with the ID."])]
     if any(q["id"] == "channel" for q in Q):
         out += ["  No link in their answer: save the rest, and ask for it again in one line before a kit is started. A kit is always measured on a channel, never made from a description."]
     if c["fix"]:

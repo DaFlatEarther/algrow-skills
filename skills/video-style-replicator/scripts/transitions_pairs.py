@@ -17,6 +17,7 @@ import functools, http.server, io, json, os, re, subprocess, sys, threading, typ
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent; sys.path[:0] = [str(HERE), str(HERE / 'lib')]
+import one_browser  # noqa: E402
 N, W, H, ROWS = 9, 400, 225, 8
 SEEK = """async([id,t])=>{const w=document.getElementById('w_'+id);window.__timelines[id].time(t);await Promise.all([...w.querySelectorAll('img')].map(i=>i.decode().catch(()=>0)));
  for(const v of w.querySelectorAll('video'))if(!v._b){v._b=1;const b=await(await fetch(v.src)).blob();v.src=URL.createObjectURL(b);await new Promise(r=>{v.onloadeddata=r;setTimeout(r,4000)});}
@@ -67,8 +68,10 @@ def from_pages(root, rows):
     load = e.LOAD.replace("s.innerHTML='';", '').replace('s.appendChild(c)', "{const w=document.createElement('div');w.id='w_'+id;w.style.cssText='position:absolute;inset:0';w.appendChild(c);s.appendChild(w)}"); out = []
     with sync_playwright() as p:
         gpu = ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] if os.name == 'nt' else []
-        try: b = p.chromium.launch(channel='chrome', args=gpu)
-        except Exception: b = p.chromium.launch()
+        try: b = p.chromium.launch(**one_browser.how(channel='chrome'), args=gpu)
+        except Exception:
+            if one_browser.named(): raise                      # that one and no other: its error
+            b = p.chromium.launch()
         g = b.new_page(viewport={'width': 1920, 'height': 1080})
         for T in rows:
             g.goto(f'http://127.0.0.1:{srv.server_port}/_edge'); use = list({s['id']: s for _, _, L in T for s in L}.values()); use.sort(key=lambda s: s['f0'])

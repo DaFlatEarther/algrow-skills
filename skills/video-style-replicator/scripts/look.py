@@ -197,6 +197,11 @@ def places(most=8):
 
 def chrome_path():
     """the browser HyperFrames renders with, so that a look and the render draw the same letters; else an installed one"""
+    named = os.environ.get("HYPERFRAMES_BROWSER_PATH")
+    if named and not Path(named).exists():
+        sys.exit(f"no browser to look with: {named} doesn't exist. Run the setup again; no other browser is used")
+    if named:
+        return named
     for v in ("VSR_CHROME", "HYPERFRAMES_CHROME", "PUPPETEER_EXECUTABLE_PATH", "CHROME_PATH"):
         if os.environ.get(v) and Path(os.environ[v]).exists():
             return os.environ[v]
@@ -289,9 +294,11 @@ def _keeper(d, idle):
     priority.guard_tree(p, every=1, want=lambda: priority.of_now(table))      # a kept browser follows the power switch: one of the last film stood above everything after the switch was turned down
     said = False
     hold = []
+    import host
+    app = host.owner()
     next_ = time.time() + 5
     try:
-        while p.poll() is None and not (d / "stop").exists():
+        while p.poll() is None and not (d / "stop").exists() and not host.gone(app):
             if not said:
                 port = _read(prof / "DevToolsActivePort").split("\n")[0].strip()
                 if port:

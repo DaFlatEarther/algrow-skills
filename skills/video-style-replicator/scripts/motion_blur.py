@@ -31,7 +31,7 @@ def windows(film):
 
 def work(a):
     film, port, P, frames, out, shutter, own = a
-    sys.path.insert(0, str(Path(__file__).resolve().parent)); import edge_check as e, os
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import edge_check as e, os, one_browser
     from playwright.sync_api import sync_playwright
     LOAD = e.LOAD.replace("s.innerHTML='';", '').replace('s.appendChild(c)', "{const w=document.createElement('div');w.id='w_'+id;w.style.cssText='position:absolute;inset:0;display:none';w.appendChild(c);s.appendChild(w)}")
     SEEK = """async L=>{for(const w of document.querySelectorAll('#stage>div'))w.style.display=L.some(q=>'w_'+q[0]===w.id)?'block':'none';
@@ -53,7 +53,7 @@ def work(a):
         os._exit(code)
     n = 0; live = own / f'live_{frames[0]}'; live.touch()          # its date tells main() that this worker is moving
     with sync_playwright() as pw:
-        b = pw.chromium.launch(channel='chrome', args=['--enable-gpu', '--ignore-gpu-blocklist', '--force-color-profile=srgb'] + (['--use-angle=d3d11'] if os.name == 'nt' else []), timeout=200000); g = b.new_page(viewport={'width': 1920, 'height': 1080}); g.set_default_timeout(200000); live.touch(); g.goto(f'http://127.0.0.1:{port}/_edge'); live.touch()
+        b = pw.chromium.launch(**one_browser.how(channel='chrome'), args=['--enable-gpu', '--ignore-gpu-blocklist', '--force-color-profile=srgb'] + (['--use-angle=d3d11'] if os.name == 'nt' else []), timeout=200000); g = b.new_page(viewport={'width': 1920, 'height': 1080}); g.set_default_timeout(200000); live.touch(); g.goto(f'http://127.0.0.1:{port}/_edge'); live.touch()
         for p in P:
             if any(p['f0'] <= f < p['f1'] for f in frames): g.evaluate(LOAD, p['id']); live.touch()
         g.evaluate(READY); ends = sorted({frames[0], frames[-1]} | {q for p in P for q in (p['f0'], p['f1'] - 1) if frames[0] <= q <= frames[-1]})
@@ -76,7 +76,7 @@ def work(a):
 
 def main():
     film = Path(sys.argv[1]).resolve(); g = lambda n, d: sys.argv[sys.argv.index(n) + 1] if n in sys.argv else d
-    sys.path.insert(0, str(Path(__file__).resolve().parent)); import edge_check as e
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import edge_check as e, one_browser
     P, W = windows(film); only = g('--only', '').split(',') if '--only' in sys.argv else None; W = [w for w in W if not only or w[2] in only]; ALL = windows(film)[1]; out = Path(g('--out', str(film / 'build/blur'))).resolve(); out.mkdir(parents=True, exist_ok=True)
     if '--list' in sys.argv: print(W); return
     for f in out.glob('tmp*.png'):

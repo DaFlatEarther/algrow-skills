@@ -25,6 +25,7 @@ const PAGE_JS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "shot
 
 function nodeModules() {
   const out = [];
+  if (process.env.HYPERFRAMES_DIST) return [resolve(process.env.HYPERFRAMES_DIST, "..", "..")];
   if (process.env.HYPERFRAMES_DIST) out.push(resolve(process.env.HYPERFRAMES_DIST, "..", ".."));
   for (const base of [join(process.env.LOCALAPPDATA || "", "npm-cache", "_npx"), join(homedir(), ".npm", "_npx")]) {
     try { for (const d of readdirSync(base)) out.push(join(base, d, "node_modules")); } catch {}
@@ -34,6 +35,9 @@ function nodeModules() {
     .sort((a, b) => statSync(join(b, "puppeteer-core")).mtimeMs - statSync(join(a, "puppeteer-core")).mtimeMs);
 }
 function chrome() {
+  const named = process.env.HYPERFRAMES_BROWSER_PATH;
+  if (named && !existsSync(named)) throw new Error(`no browser to measure with: ${named} doesn't exist. Run the setup again; no other browser is used`);
+  if (named) return named;
   for (const v of ["HYPERFRAMES_CHROME", "PUPPETEER_EXECUTABLE_PATH", "CHROME_PATH"]) if (process.env[v] && existsSync(process.env[v])) return process.env[v];
   const names = ["chrome-headless-shell.exe", "chrome-headless-shell", "chrome.exe", "chrome"];
   const walk = (d, k) => {

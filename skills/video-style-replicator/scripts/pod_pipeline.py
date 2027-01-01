@@ -628,6 +628,8 @@ def main():
         return do_sync(a)
     if a.cmd == "render":
         import origin_check
+        import host
+        host.no_export(a.project)
         origin_check.require(a.project)              # rule R20: placeholder text filling the frame
         import gatekeeper
         job = gatekeeper.before_join(a.project)      # the lock of every render script: a film job only after a clean `run.py look`
