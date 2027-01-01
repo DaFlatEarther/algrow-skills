@@ -39,7 +39,8 @@ on / off = when an element enters / leaves (never seen before `on`, whatever its
 """
 import argparse, html as _h, json, math, re, shutil, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / 'lib')]
+import one_browser  # noqa
 from shotbook import Book, vid  # noqa
 from PIL import Image, ImageFont, ImageStat
 Image.MAX_IMAGE_PIXELS = None
@@ -217,7 +218,7 @@ def _ink(p):
         svg = p.read_text(encoding='utf-8'); svg = svg[svg.index('<svg'):]; m = _re.search(r'viewBox="([\d.\-\s,]+)"', svg); v = [float(q) for q in m.group(1).replace(',', ' ').split()] if m else [0, 0, 512, 512]
         w = 1600; h = max(60, round(w * v[3] / v[2])); w, h = (w, h) if h < 1800 else (round(1600 * v[2] / v[3]), 1600)
         with sync_playwright() as pw:
-            b = pw.chromium.launch(channel='chrome'); pg = b.new_page(viewport=dict(width=w, height=h))
+            b = pw.chromium.launch(**one_browser.how(channel='chrome')); pg = b.new_page(viewport=dict(width=w, height=h))
             pg.set_content(f'<style>*{{margin:0}}body{{background:transparent}}svg{{width:{w}px!important;height:{h}px!important;display:block}}</style>{svg}'); pg.screenshot(path=str(out), omit_background=True); b.close()
         im = Image.open(out).convert('RGBA'); im.crop(im.getchannel('A').getbbox()).save(out)
     return out.name

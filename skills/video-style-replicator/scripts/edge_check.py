@@ -15,6 +15,7 @@ import functools, http.server, json, re, sys, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 sys.path[:0] = [p for p in [str(Path(__file__).resolve().parent / 'lib')] if p not in sys.path]
+import one_browser
 import pale_text
 
 NEAR = .025                    # of the height: closer to the top or bottom edge a line looks pushed out of the picture
@@ -73,8 +74,10 @@ def main():
     http.server.ThreadingHTTPServer.request_queue_size = 512      # the default of 5 refuses files when several pages load at once
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=str(root))); threading.Thread(target=srv.serve_forever, daemon=True).start()
     with sync_playwright() as p:
-        try: b = p.chromium.launch(channel='chrome')
-        except Exception: b = p.chromium.launch()
+        try: b = p.chromium.launch(**one_browser.how(channel='chrome'))
+        except Exception:
+            if one_browser.named(): raise                      # that one and no other: its error
+            b = p.chromium.launch()
         pg = b.new_page(viewport={'width': 1920, 'height': 1080})
         for i in ids:
             pg.goto(f'http://127.0.0.1:{srv.server_port}/_edge'); d = pg.evaluate(LOAD, i); prev, run, t, still = {}, {}, .05, {}; pages = pages_of(root, root / 'compositions' / f'{i}.html')

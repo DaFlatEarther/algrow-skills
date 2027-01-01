@@ -1290,5 +1290,9 @@ def main():
     return 0
 
 
+import host  # noqa: E402
+host.youtube(globals())
+
+
 if __name__ == "__main__":
     sys.exit(main())

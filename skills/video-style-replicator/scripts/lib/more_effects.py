@@ -209,7 +209,7 @@ def next_id(style, eff):
 def files_kept(style):
     """what is copied before an update: the pages and data of the kit, its shared code, and the files of the effects. Not films.json and music.json: films go on"""
     S = Path(style)
-    for q in ("*.json", "*.md", "parts/*", "proof/*.md", "pack/*.md", "pack/*.html", "pack/*.css", "pack/devices/*", "pack/compositions/*"):
+    for q in ("*.json", "*.md", "parts/*", "proof/*.md", "pack/*.md", "pack/*.html", "pack/*.css", "pack/devices/*", "pack/compositions/*", "pack/renders/*", "reel_*.jpg", "reel_*.mp4"):
         yield from (f for f in sorted(S.glob(q)) if f.is_file() and f.name not in (FILE, MUSIC))
 
 
@@ -248,7 +248,7 @@ def open_kit(st, style, reap, ask):
         if not near_(m):
             return f"{code}: none of the effects it was made from is in this kit, so there is no moment of the channel to lay it beside"
     if not again:
-        begin(st, style, eff, built, ids, find)
+        begin(st, style, eff, built, ids, find, reap)
     letter, n = next_id(style, eff)
     for k, (code, title, m) in enumerate(films):                 # it stands beside the channel's moment it came from, until its builder names a nearer one
         i, near = f"{letter}{n + k:02d}", near_(m)
@@ -274,10 +274,10 @@ def open_kit(st, style, reap, ask):
     return ""
 
 
-def begin(st, style, eff, built, ids, find):
+def begin(st, style, eff, built, ids, find, reap):
     """the update is open: a copy of the kit first, then its own clock; the hours of the first build stay in "was\""""
     style = Path(style)
-    st["more"] = dict(at=now(), old=built, ids=ids, find=find, known=[*eff], kept=keep(style), was={k: st[k] for k in WAS if k in st},
+    st["more"] = dict(at=now(), list=PP.text(PP.list_file(reap)), old=built, ids=ids, find=find, known=[*eff], kept=keep(style), was={k: st[k] for k in WAS if k in st},
                       rounds=sorted(p.name for r in ("round-*", "own-*") for p in (style / "review").glob(r)))
     for k in WAS:
         st.pop(k, None)
@@ -445,7 +445,7 @@ def put_back(style, kept):
     return out
 
 
-def undo(st, style):
+def undo(st, style, reap):
     """the kit as it was before the update; what was begun is moved aside, not deleted. Changes st"""
     m, S = st["more"], Path(style)
     K, aside = S / m["kept"], []
@@ -458,6 +458,13 @@ def undo(st, style):
         shutil.move(str(f), str(g))
         aside.append(f.relative_to(S).as_posix())
     back = put_back(S, m["kept"])
+    lst = PP.list_file(reap)
+    if m.get("list") is not None and lst.is_file() and PP.text(lst) != m["list"]:       # the new lines stayed in the list as effects nobody had built, and a finished kit was open again
+        (K / "unfinished").mkdir(parents=True, exist_ok=True)
+        shutil.move(str(lst), str(K / "unfinished" / lst.name))
+        if m["list"]:
+            lst.write_text(m["list"], encoding="utf-8")
+        aside.append(lst.name)
     for k in WAS:
         st.pop(k, None)
     st.update(m["was"])

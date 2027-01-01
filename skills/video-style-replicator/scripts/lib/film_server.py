@@ -646,6 +646,8 @@ class Server:
             threading.Thread(target=self.tab, daemon=True).start()
         door = socket.create_server(("127.0.0.1", 0), backlog=64)
         door.settimeout(1)
+        import host
+        app = host.owner()
         new = self.d / "port.new"
         new.write_text(json.dumps(dict(port=door.getsockname()[1], token=self.token, pid=os.getpid(), version=version())), encoding="utf-8")
         os.replace(new, self.d / "port.json")
@@ -659,7 +661,7 @@ class Server:
                 pass
             except OSError:
                 break
-            if time.time() - self.last > IDLE and not self.todo and not self.now or not self.P.is_dir():
+            if time.time() - self.last > IDLE and not self.todo and not self.now or not self.P.is_dir() or host.gone(app):
                 break
             if self.n - n > 60:
                 n = self.n

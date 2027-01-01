@@ -911,6 +911,10 @@ def yt_channel_search(lane, cid, query, limit=12):
 
 
 def yt_captions(info, lane, terms):
+    import host
+    there = host.caption_times(info, terms)
+    if there is not None:
+        return there
     """times (s) where the video's English captions say one of the terms"""
     tracks = {**(info.get("automatic_captions") or {}), **(info.get("subtitles") or {})}
     key = next((k for k in ("en", "en-US", "en-orig", "en-GB") if k in tracks), None) or \

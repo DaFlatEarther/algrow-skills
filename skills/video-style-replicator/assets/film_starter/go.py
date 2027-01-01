@@ -568,10 +568,13 @@ def serve(film, dr):
     os.replace(tmp, PORT)
     PORT.with_suffix(".start").unlink(missing_ok=True)
 
+    import host
+    app = host.owner()
+
     def rest():
         while H.at_work or time.time() - H.last < IDLE:
             time.sleep(3)
-            if not (FILM / "RUN.json").exists():
+            if host.gone(app) or not (FILM / "RUN.json").exists():
                 break
         S.shutdown()
     threading.Thread(target=rest, daemon=True).start()

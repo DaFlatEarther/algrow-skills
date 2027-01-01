@@ -1265,6 +1265,9 @@ def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", errors="replace")
     P, T = Path(a.project).resolve(), time.time()
+    if not a.check:
+        import host
+        host.no_export(P, None if a.watch or a.stretch else a.range)
     if a.stretch:
         priority.apply()
         return stretch(a, P)

@@ -183,6 +183,23 @@ def devices(folder):
         fns.sort(key=lambda n: (not demo(n), n.name not in calls))
         for n in fns[:1]:
             out[m[1].upper() + m[2]] = Device(m[1].upper() + m[2], f.stem, n, src, ast.get_docstring(t), *calls.get(n.name, (None, {}, "")))
+    try:                                                       # a kit of version 4 has several effects in one file: style.json names the function
+        listed = json.loads((folder.parents[1] / "style.json").read_text(encoding="utf-8")).get("devices") or []
+    except (OSError, ValueError):
+        listed = []
+    for d in listed:
+        c = re.match(r"(\w+)\.(\w+)", str(d.get("call") or ""))
+        src, t = trees.get(folder / f"{c[1]}.py", ("", None)) if c and d.get("id") not in out else ("", None)
+        n = next((n for n in t.body if isinstance(n, ast.FunctionDef) and n.name == c[2] and len(n.args.args) > 4), None) if t else None
+        if not n:
+            continue
+        got = calls.get(n.name, (None, {}, ""))
+        for f, (s, u) in trees.items() if not got[0] else ():
+            q = next((q for q in ast.walk(u) if isinstance(q, ast.Call) and isinstance(q.func, ast.Attribute) and q.func.attr == n.name and q.args), None)
+            if q:                                              # m.effect(*a, "clip.mp4"): the four of the scene come in one
+                got = (ast.Call(q.func, [ast.Constant(None)] * 4 + q.args[1:], q.keywords) if isinstance(q.args[0], ast.Starred) else q, {}, s)
+                break
+        out[d["id"]] = Device(d["id"], c[1], n, src, ast.get_docstring(t), *got)
     return out
 
 
@@ -2118,7 +2135,10 @@ def review(film, a, b, say=print):
     P = film._paths["project"]
     recs = [json.loads(q.read_text(encoding="utf-8")) for q in sorted((film.FILM / P / "build" / "shots").glob("*.json"))]
     f.with_name("rev_shots.json").write_text(json.dumps({"fps": film.FPS, "shots": sorted((r for r in recs if "start_f" in r), key=lambda r: r["start_f"])}), encoding="utf-8")
-    say(f"in the background, then look at review/motion_{name}/ and write review/{f.name}:\n  python \"$S\"/fast_render.py {P} --stretch {A:.2f}-{Z:.2f} --out review/{name}.mp4 --audio build/voice.wav --wait 240 && "
+    import host
+    told = host.stretch(P, A, Z, name, ids)
+    say(f"in the background, then look at review/motion_{name}/ and write review/{f.name}:\n  {told}" if told else
+        f"in the background, then look at review/motion_{name}/ and write review/{f.name}:\n  python \"$S\"/fast_render.py {P} --stretch {A:.2f}-{Z:.2f} --out review/{name}.mp4 --audio build/voice.wav --wait 240 && "
         f"python \"$S\"/motion_check.py review/{name}.mp4 --project {P} --scenes build/tables/rev_shots.json --words build/words.json --voice build/voice.wav --only {','.join(ids)} --no-pages --out review/motion_{name}")
 
 

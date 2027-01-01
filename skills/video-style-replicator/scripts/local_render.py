@@ -24,8 +24,56 @@ def frames(f):
     return int(o) if o.isdigit() else 0
 
 
+FOOTAGE = (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".m4a", ".mp3", ".wav", ".aac", ".flac", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif")
+
+
+def _clone(src, dst):
+    """a copy of its own that takes no space until one of the two is changed (macOS, APFS); else OSError"""
+    import ctypes
+    clone = getattr(ctypes.CDLL(None, use_errno=True), "clonefile", None)
+    if not clone or clone(os.fsencode(src), os.fsencode(dst), 0):
+        raise OSError(ctypes.get_errno(), "no clone")
+
+
+def _file(src, dst):
+    try:
+        return _clone(src, dst)
+    except OSError:
+        if not src.lower().endswith(FOOTAGE) or os.path.getsize(src) < 1_000_000:
+            return shutil.copy2(src, dst)
+    try:                                         # large footage isn't copied for every part: the same file
+        os.link(src, dst)
+    except OSError:                              # another disk
+        os.symlink(src, dst)
+
+
+def _own(src, dst, root, part, skip=(), seen=()):
+    """SRC's content as DST's own files (_file). A link that leads out of the project stays a
+    link, so HyperFrames judges it as it would in the project; a folder inside itself is left out"""
+    real = os.path.realpath(src)
+    if real in seen:
+        return
+    os.makedirs(dst, exist_ok=True)
+    for e in os.scandir(src):
+        to, new = os.path.realpath(e.path), os.path.join(dst, e.name)
+        if e.name in skip or (part + os.sep).startswith(to + os.sep):   # the output lies in it
+            continue
+        if e.is_symlink() and not to.startswith(root + os.sep):
+            os.symlink(to, new)
+        elif os.path.isdir(to):
+            _own(e.path, new, root, part, (), (*seen, real))
+        elif os.path.isfile(to):
+            _file(to, new)
+
+
 def link(src, dst):
     """the part's folder: the project's files and folders, linked, with its own index.html"""
+    if os.name != "nt":                          # new each time: an edited file, a removed one
+        if dst.exists():
+            shutil.rmtree(dst)
+        dst.mkdir(parents=True)
+        root = os.path.realpath(src)
+        return _own(root, dst, root, os.path.realpath(dst), ("renders", "parts", "index.html", "stills", "audit", "build", ".hyperframes"))
     dst.mkdir(parents=True, exist_ok=True)
     for x in src.iterdir():
         t = dst / x.name
@@ -49,6 +97,8 @@ def main():
     ap.add_argument("--only", default="", help="part numbers to make again"); ap.add_argument("--resume", action="store_true", help="keep the parts that are whole and newer than the project"); ap.add_argument("--fps", type=int, default=30); ap.add_argument("--quality", default="looks")
     a = ap.parse_args()
     P, OUT = Path(a.project).resolve(), Path(a.out).resolve(); priority.apply(); priority.guard_tree(types.SimpleNamespace(pid=os.getpid(), poll=lambda: None))      # below normal, and no efficiency mode for the browsers
+    import host
+    host.no_export(P)
     origin_check.require(P)
     if not a.only:
         import empty_share; empty_share.require(P)      # rule R37: not emptier than the channel

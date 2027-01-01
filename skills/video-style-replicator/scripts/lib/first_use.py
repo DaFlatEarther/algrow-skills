@@ -3,6 +3,7 @@ onboard.py print for the agent. At most four questions and one link, asked once,
 
 The answers are kept by profile_file.py. The scripts never wait for a person: they print, the agent asks. So a run with nobody there cannot hang."""
 import computer
+import host
 import priority
 import profile_file as pf
 
@@ -31,6 +32,7 @@ def questions(p=None, key=False, given=()):
             why="Full power is faster, but your other programs can get slow. You can tell me to slow down at any time."),
          dict(id="channel", ask="Paste the link of the channel whose style you want.", options=[], recommended="", save='--channel "LINK"',
             why="I measure it and rebuild its effects as your brand kit. You can add effects from other channels later.")]
+    given = {*given, *host.ANSWERED}
     now = {} if not p else dict(downloads=p["downloads"], voice="--voice own" if p["voice"] == "own" else "--voice-id" if p["voice_id"] else "", music=p["music"], power=p["power"])
     out = []
     for q in Q:

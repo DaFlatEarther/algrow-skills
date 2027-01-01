@@ -623,6 +623,9 @@ STOCK_FIRST = "mixkit,coverr,commons,archive,nasa,openverse"
 
 
 def yt_fast_ok():
+    import host
+    if host.YOUTUBE:
+        return True
     try:
         import yt_dlp  # noqa: F401
         return True

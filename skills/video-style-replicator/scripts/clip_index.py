@@ -537,13 +537,15 @@ def watch(film, hours):
     stop, report = film.out / "data" / "stop", film.film / "RUN_REPORT.md"
     stop.unlink(missing_ok=True)
     print(f"clip_index: watching {film.film.name}, pid {os.getpid()}", flush=True)
+    import host
+    app = host.owner()
 
     def over():
         try:
             closed = report.stat().st_mtime > t0 and "## Not finished" not in report.read_text(encoding="utf-8")
         except OSError:
             closed = False
-        return not film.film.exists() or stop.exists() or (film.film / "watch.stop").exists() or closed or time.time() - t0 > hours * 3600 or time.time() - last > IDLE_S
+        return host.gone(app) or not film.film.exists() or stop.exists() or (film.film / "watch.stop").exists() or closed or time.time() - t0 > hours * 3600 or time.time() - last > IDLE_S
 
     def one(job):
         try:
@@ -578,6 +580,8 @@ def start(film, hours=8.0):
     log = open(film.out / "data" / "watch.log", "a", encoding="utf-8")
     flags = 0x00000200 | 0x08000000 | 0x00000020 if os.name == "nt" else 0           # own group, no window; normal: below it two downloads
     # took 200 s beside eight writers, and a picture that comes late is a contact sheet somebody makes by hand
+    import host
+    host.owner()                                            # this command ends at once: the watcher learns from here whose it is
     p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "watch", str(film.film), "--hours", str(hours)], stdout=log, stderr=log,
                          stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True, cwd=str(HERE), start_new_session=os.name != "nt")
     return f"clip_index: watches {film.film.name} (pid {p.pid}); pictures in mat/strips/, list mat/clips_index.md"

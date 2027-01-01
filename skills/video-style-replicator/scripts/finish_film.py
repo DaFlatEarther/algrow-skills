@@ -116,6 +116,8 @@ def main():
     if kit:
         a.grade, a.vignette, a.look_png, a.grain = kit.get("grade", ""), kit.get("vignette", 0.), kit.get("png"), kit.get("grain", 0.)
     P = Path(a.project)
+    import host
+    host.no_export(P)
     pj = json.loads((P / "parts.json").read_text(encoding="utf-8"))
     fps = float(pj.get("fps", 30))
     parts = pj["parts"]

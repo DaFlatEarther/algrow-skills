@@ -1204,7 +1204,9 @@ def main(argv=None, cwd=None, no_gsap=None, times=False):
                 continue
             e.find_page().rebuild()
             e.find_moment().open()
-            (same if e.proven() and not a.again else todo).append(e)
+            import pack_parts
+            old = not a.effects and not a.only and not pack_parts.filmed(style, e.d) and (jload(style / "proof" / e.id / "proof.json", {}) or {}).get("print") == pack_parts.version4(style, e.d)
+            (same if (e.proven() or old) and not a.again else todo).append(e)
         except (LookupError, SystemExit) as x:
             wrong.append(str(x))
     if a.frames_only:

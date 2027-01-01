@@ -13,9 +13,28 @@ from __future__ import annotations
 import logging
 
 
+def _two_threads():
+    try:
+        import sys
+
+        import onnxruntime as ort
+
+        def opts():
+            so = ort.SessionOptions()
+            so.intra_op_num_threads, so.inter_op_num_threads = 2, 1
+            so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            return so
+        for m in list(sys.modules.values()):       # wherever this version of the package keeps it
+            if getattr(m, "__name__", "").startswith("rapidocr") and hasattr(m, "SessionOptions"):
+                m.SessionOptions = opts
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def RapidOCR():  # noqa: N802  (same name as the packages' class)
     try:
         from rapidocr_onnxruntime import RapidOCR as _Old
+        _two_threads()
         return _Old()
     except ImportError:
         pass
@@ -24,6 +43,7 @@ def RapidOCR():  # noqa: N802  (same name as the packages' class)
         logging.getLogger("RapidOCR").setLevel(logging.WARNING)   # 3.x logs every model load at INFO
     except Exception:  # noqa: BLE001
         pass
+    _two_threads()
     eng = _New()
     for name in ("RapidOCR", "rapidocr"):                           # set again: the engine resets it on init
         lg = logging.getLogger(name)

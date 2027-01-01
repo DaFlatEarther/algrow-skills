@@ -141,6 +141,10 @@ def main():
     edl_path = Path(a.edl).resolve()
     E = json.loads(edl_path.read_text(encoding="utf-8"))
     base = edl_path.parent
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+    import host
+    host.no_edl((base, Path(a.out).resolve().parent, Path.cwd()), sum(float(c["dur"]) for c in E["clips"]))
     W, H, fps = int(E.get("width", 1920)), int(E.get("height", 1080)), int(E.get("fps", 30))
     if a.preview:
         W, H = W // 2, H // 2

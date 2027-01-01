@@ -184,14 +184,15 @@ def read_parts(style, reap=None):
         d.update({k: v for k, v in old_words(text(style / "parts" / f"{i}.md")).items() if v})
         d.update({k: v for k, v in p.items() if v not in (None, "", {}) or k == "assets"})
         ref = {**(old.get(i, {}).get("reference") or {}), **(line.get(i, {}).get("reference") or {}), **(p.get("reference") or {})}
-        m = MOMENT.fullmatch(str(p.get("moment") or "").strip())       # the builder corrected the seconds: the moment counts
+        m = MOMENT.fullmatch(str(p.get("moment") or ("" if ref.get("video") else d.get("moment")) or "").strip())       # the builder corrected the seconds: the moment counts
         if m:
             a, was = seconds(m.group(2)), (p.get("reference") or {}).get("start")
             if isinstance(was, (int, float)) and isinstance(ref.get("clip_at"), (int, float)):
                 ref["clip_at"] = round(max(0.0, ref["clip_at"] + a - was), 3)          # the clip was cut for the first moment
             ref.update(video=m.group(1), start=a, end=seconds(m.group(3)))
         elif all(ref.get(k) is not None for k in ("video", "start", "end")):
-            d["moment"] = moment(ref)
+            m = MOMENT.fullmatch(str(old.get(i, {}).get("moment") or "").strip())      # the same seconds stay written as they were: a proof of version 4 hangs on it
+            d["moment"] = m[0] if m and moment(dict(video=m[1], start=seconds(m[2]), end=seconds(m[3]))) == moment(ref) else moment(ref)
         d.update(id=i, reference=ref, name=d.get("name") or i.lower())
         out[i] = d
     return out, bad
@@ -299,6 +300,12 @@ def filmed(style, d):
     return "" if strip(style, d["id"]) else "no strip beside its reference (proof/<ID>/strip.jpg)"
 
 
+def version4(style, d):
+    """the mark of a proof of version 4 (page, moment and box): while it is the one in proof.json, that proof still counts"""
+    f = page(style, d)
+    return hashlib.sha1((f.read_bytes() if f.is_file() else b"") + json.dumps([1, d.get("moment"), d.get("box"), d.get("full_frame"), bool(d.get("same_words"))]).encode()).hexdigest()[:16]
+
+
 def current(style, d):
     """the proof of an effect when it still counts, else None: {print: changes when the picture, the moment or the box does; off: bars a reviewer
     accepts in words (proof.json of `compare.py prove`); hints: what prove.py measured}"""
@@ -307,7 +314,8 @@ def current(style, d):
     f = Path(style) / "proof" / d["id"]
     p, m = jload(f / "proof.json") or {}, jload(f / "measured.json") or {}
     key = json.dumps([d.get("moment"), d.get("box"), d.get("full_frame")]) + looks(page(style, d))
-    return dict(id=d["id"], print=hashlib.sha1(key.encode()).hexdigest()[:16], off=p.get("off") or [], timed=p.get("timed", True), full_frame=d.get("full_frame") if p else None, hints=(m.get("diffs") or [])[:3])
+    v4 = version4(style, d)
+    return dict(id=d["id"], print=v4 if p.get("print") == v4 else hashlib.sha1(key.encode()).hexdigest()[:16], off=p.get("off") or [], timed=p.get("timed", True), full_frame=d.get("full_frame") if p else None, hints=(m.get("diffs") or [])[:3])
 
 
 def source(style, reap, d):
@@ -401,6 +409,8 @@ def init(a):
         (out / "parts" / f"{i}.json").replace(out / "parts" / "out" / f"{i}.json")
     for d in listed:
         f = out / "parts" / f"{d['id']}.json"
+        if not f.exists() and any(x.get("id") == d["id"] and page(out, x).is_file() for x in st.get("devices") or []):
+            continue                                                     # finished before there were parts: style.json says all of it
         if f.exists() and d["id"] not in other:
             part = jload(f)                                          # what its builder wrote stays; an empty place is filled
             if part and part.get("reference") and found.get(d["id"]) and not part.get("box") and not part.get("full_frame"):
@@ -494,6 +504,20 @@ def merge(style, reap=None):
         raise
 
 
+def by_hand(style, i, name):
+    """what an older kit's own page says about an effect that has no part: its section of BREAKDOWN.md, its lines of ASSETS.md"""
+    if (style / "parts" / f"{i}.json").is_file():
+        return []
+    old = style / "by_hand" / name
+    t = text(old if old.exists() else style / name)
+    if MARK in t:
+        return []
+    if name == "ASSETS.md":
+        return re.findall(rf"(?m)^- {re.escape(i)}:.*$", t)
+    m = re.search(rf"(?ms)^### {re.escape(i)}\b.*?(?=^#|\Z)", t)
+    return [m[0].rstrip(), ""] if m else []
+
+
 def write_pages(style, reap=None):
     """-> {effects, open: [ids without a page], lacks: {id: [fields]}, bad: [...], changed: [files]}"""
     import drawn_mode
@@ -564,10 +588,10 @@ def write_pages(style, reap=None):
         if i in open_:
             Q.append(f"- {i}: not built yet" + (" | " + list_line(d).split(" | ", 1)[1] if list_line(d) else ""))
             continue
-        B += [f"### {i} {d['name']}", f"{cell(d.get('what'))}. Reference: {at}.", f"Trigger: {cell(d.get('trigger'))}", str(d.get("look") or "").strip(), *([f"Sound: {cell(d['sound'])}"] if d.get("sound") else []), ""]
+        B += by_hand(style, i, "BREAKDOWN.md") or [f"### {i} {d['name']}", f"{cell(d.get('what'))}. Reference: {at}.", f"Trigger: {cell(d.get('trigger'))}", str(d.get("look") or "").strip(), *([f"Sound: {cell(d['sound'])}"] if d.get("sound") else []), ""]
         v = rv.get(i)
         P.append(f"- {i}: {v[0] if v else 'not judged yet'} | {cell(v[1] if v else d.get('differs')) or 'nothing'} | measured: {'; '.join(m.get('diffs') or []) or 'nothing'}")
-        A += [f"- {i}: real | {cell(x.get('src') or x.get('file'))} | {cell(x.get('file'))} {cell(x.get('what'))}" for x in d.get("assets") or [] if isinstance(x, dict)] or [f"- {i}: procedural | text only | title and type"]
+        A += by_hand(style, i, "ASSETS.md") or [f"- {i}: real | {cell(x.get('src') or x.get('file'))} | {cell(x.get('file'))} {cell(x.get('what'))}" for x in d.get("assets") or [] if isinstance(x, dict)] or [f"- {i}: procedural | text only | title and type"]
         C.append(f"- {i}: {v[0]} | {cell(v[1]) or 'nothing'}" if v else f"- {i}: not reviewed yet")
         R.append(f"| {i} | `{cell(d.get('call'))}` | {cell(d.get('trigger'))} | {cell(needs_words(d.get('needs')))} | {cell(d.get('not_when'))} | {at} | {(v or ['not judged yet'])[0]} |")
     for n, L in (("BREAKDOWN.md", B), ("proof/PROOF.md", P), ("ASSETS.md", A), ("COMPARE.md", C), ("pack/README.md", R), ("BACKLOG.md", Q)):

@@ -106,7 +106,7 @@ def open_for(st, style, reap):
     eff, built, wait, _ = ME.stock(style, reap)
     if not st.get("finished") and (len(built) < 10 or len(wait) * 4 > len(built)):      # an older kit, or a copy of one, has all its effects but no note of its end: that is enough to add to
         return "this kit is not finished yet: `run.py status` says what is open. New effects come after FINISHED"
-    ME.begin(st, style, eff, built, [], 0)
+    ME.begin(st, style, eff, built, [], 0, reap)
     return ""
 
 

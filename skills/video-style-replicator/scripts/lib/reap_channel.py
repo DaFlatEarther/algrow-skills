@@ -90,6 +90,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import host  # noqa: E402
 
 SKIP = re.compile(r"(?i)\b(live|livestream|live stream|stream|trailer|teaser|coming soon|announcement|channel update|q ?& ?a|"
                   r"premiere|shorts? compilation|podcast|full episode|members only)\b|#shorts\b")
@@ -337,6 +338,9 @@ def subtitles(info, lane, dest):
     """the spoken words with times, in the video's ORIGINAL language (own subtitles, else YouTube's automatic ones):
     [[start, end, text]]. One request. A translated track is never taken for an original one (a French channel watched
     from another country would otherwise give English machine translations)."""
+    there = host.subtitles(info, dest)
+    if there is not None:
+        return there
     import requests
     import yt_fast
     lang = orig_lang(info)
@@ -375,7 +379,7 @@ def original_title(vid, lane, lang, title):
     """the title as the channel wrote it: YouTube translates titles for the client's country, and a mangled page decode
     leaves U+FFFD marks. oEmbed (one small request) with the original language answers in UTF-8."""
     import requests
-    if title and "\ufffd" not in title and not lang:
+    if host.YOUTUBE:
         return title
     try:
         lane.spend(1)
@@ -482,6 +486,9 @@ def remux(src, dest):
 def add_audio(info, lane, start, dur, video):
     """the m4a audio of the same window (byte ranges of the DASH audio stream: an index request + about one range),
     muxed into the window so sound_map.py can read the sound design. Returns True when it worked."""
+    there = host.has_audio(video)
+    if there is not None:
+        return there
     import yt_fast
     fm = [f for f in info.get("formats") or [] if f.get("ext") == "m4a" and f.get("vcodec") in (None, "none")
           and f.get("protocol") in ("https", "http") and f.get("url")]
@@ -552,6 +559,8 @@ def fetch(a):
         (out / d).mkdir(exist_ok=True)
     pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=1)
     log, need_words = [], []
+    host.ahead([(v["id"], v["duration"], s, l) for n, v in enumerate(picks, 1) if v.get("duration") for k, (s, l) in enumerate(windows_for(v["duration"], len(picks), n, kind))
+                             if not (wdir / f"{v['id']}_{k}.mp4").exists()], wdir)
     i = 0
     while i < len(picks):
         v, rank = picks[i], i + 1
@@ -613,6 +622,7 @@ def fetch(a):
             print(f"  {v['id']}: skipped ({msg[:100]})")
         pool.give(lane)
         i += 1
+    host.drop_ahead()
     pj.update(picked=picks, bench=bench, dead=dead)
     (out / "picks.json").write_text(json.dumps(pj, indent=1, ensure_ascii=False), encoding="utf-8")
     write_windows(out, log)
@@ -753,6 +763,8 @@ def sweep(a):
     pool = yt_fast.LanePool(yt_fast.load_lanes(a.proxies), per_lane=1)
     done = {v["id"]: v for v in old.get("videos") or []}
     stopped = None
+    host.ahead([(v["id"], v["duration"], s, l) for v in chosen if v.get("duration") for k, (s, l) in enumerate(sweep_spans(v["duration"], a.cover))
+                             if not (sdir / f"{v['id']}_{k}.mp4").exists()], sdir, low=True)
     for v in chosen:
         have = done.get(v["id"])
         if have and all(Path(s["file"]).exists() for s in have.get("spans") or []) and have.get("spans"):
@@ -799,6 +811,7 @@ def sweep(a):
         except Exception as e:
             print(f"  {v['id']}: skipped ({str(e)[:100]})")
         pool.give(lane)
+    host.drop_ahead()
     vids = [done[v["id"]] for v in chosen if v["id"] in done] + [w for k, w in done.items() if k not in {c["id"] for c in chosen}]
     used = {ln: c for ln, c in yt_fast.log_summary(since=time.time() - t_start + 5).items()}
     prev = old.get("requests") or {}

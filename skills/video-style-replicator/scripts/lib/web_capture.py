@@ -45,6 +45,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import host  # noqa: E402
+import one_browser  # noqa: E402
+
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
 
@@ -462,6 +467,8 @@ def log_yt(n):
 def cmd_yt(a):
     sys.path.insert(0, str(Path(__file__).parent))
     import yt_fast
+    if host.YOUTUBE:
+        raise SystemExit("the preview picture of a YouTube video can't be had here: show a frame of the downloaded video, or a page about it")
     if yt_fast.no_direct():
         raise SystemExit("the picture and title of a YouTube video come over the user's own connection. " + yt_fast.profile_file.refused() + ". Or take a frame of the downloaded video")
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -536,6 +543,8 @@ def dismiss(page):
 
 def cmd_page(a):
     from playwright.sync_api import sync_playwright
+    if host.YOUTUBE and re.search(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|googlevideo\.com|ytimg\.com)$", (urllib.parse.urlparse(a.url).hostname or "").lower()):
+        raise SystemExit("pages of YouTube are not opened from this computer: download the video (material.py fetch) and show a frame of it")
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     if a.narrow:
         a.width, a.height, a.scale, a.full = NARROW[0], NARROW[1], a.scale or NARROW[2], True
@@ -543,12 +552,16 @@ def cmd_page(a):
     info = None
     name = a.name or re.sub(r"[^\w-]+", "_", urllib.parse.urlparse(a.url).netloc + urllib.parse.urlparse(a.url).path).strip("_")[:60]
     with sync_playwright() as pw:
+        host.no_youtube(pw)
         try:
-            b = pw.chromium.launch(headless=True)
+            b = pw.chromium.launch(**one_browser.how(headless=True))
         except Exception:
+            if one_browser.named(): raise                      # that one and no other: its error
             b = pw.chromium.launch(channel="chrome", headless=True)
         ctx = b.new_context(viewport={"width": a.width, "height": a.height}, device_scale_factor=a.scale, user_agent=UA,
                             color_scheme="dark" if a.dark else "light", locale="en-US")
+        if host.NO_PLAYER:
+            ctx.add_init_script(host.NO_PLAYER)
         p = ctx.new_page()
         parts, do, embed = Parts(p), hands(p, ctx.new_cdp_session(p)), bool(EMBED.search(a.url))
         resp = p.goto(a.url, wait_until="domcontentloaded", timeout=45000)

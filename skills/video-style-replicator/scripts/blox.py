@@ -271,6 +271,8 @@ def render(a):
 
 def join(a, P=None):
     """all shots -> render/film.mp4 (with --sound FILE: + sound). Every shot must be there with exactly its number of pictures"""
+    import host
+    if host.no_join(a.dir, P): return
     d = Path(a.dir).resolve(); R = d / "render"; fps = look_of(d).get("fps", 24); P = P or spans(d, [dict(id=k, t0=v[0], t1=v[1]) for k, v in sorted(json.loads((d / "times.json").read_text(encoding="utf-8")).items(), key=lambda q: q[1][0])], fps)
     no = [k for k, f0, f1 in P if not (R / f"shots/{k}.mp4").exists()]; off = [f"{k} ({len(n)} pictures, must be {f1 - f0})" for k, f0, f1 in P if k not in no and len(n := packets(R / f"shots/{k}.mp4")) != f1 - f0]
     if no or off: print("not joined yet." + (f" Missing: {' '.join(no)}." if no else "") + (f" Wrong length: {', '.join(off)}." if off else "")); return

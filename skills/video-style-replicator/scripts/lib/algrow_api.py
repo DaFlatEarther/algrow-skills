@@ -338,6 +338,9 @@ def note(folder, name, meta):
 
 _L = threading.Lock()
 
+import host  # noqa: E402
+host.algrow(globals())
+
 
 def gather(job, needs, lines, api, exclude=(), videos=0, minutes=0, seen=None, tick=None):
     """search, then fetch into given/ until every line has its first video or the time is up. After that, what is under way and the first

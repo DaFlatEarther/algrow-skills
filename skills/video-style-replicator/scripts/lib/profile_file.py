@@ -15,6 +15,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+try:
+    import host
+except ImportError:                                              # priority.py also runs alone, on a rented machine
+    host = None
+
 DEFAULTS = dict(downloads="home", proxies_file="", voice="make", voice_id="", voice_service="", music="yes", power="usable", format="16:9", length="10min", language="", channel="")
 CHOICES = dict(downloads=("algrow", "proxies", "home"), voice=("make", "own"), music=("yes", "no", "each"), power=("usable", "full", "light"), format=("16:9", "9:16"))
 LENGTH = {"16:9": "10min", "9:16": "1min"}                       # the usual length of a shape, when nobody names one
@@ -29,6 +34,8 @@ NOT_NOW = {401: "Algrow does not accept the key of this computer", 402: "the Alg
 
 def path():
     d = os.environ.get("BROLL_STATE_DIR")
+    if os.environ.get("VSR_PROFILE"):                                      # a program keeps the answers given inside it apart from those given outside
+        return Path(os.environ["VSR_PROFILE"])
     return Path(d) / "profile.json" if d else Path.home() / ".video-style-replicator.json"
 
 
@@ -122,6 +129,11 @@ def change(old, new):
 
 
 # ------------------------------------------------------------------------------------------------------------- who asks
+def ours():
+    """the program this skill runs in has its own connection to Algrow"""
+    return bool(host and host.ALGROW)
+
+
 def _key():
     k = os.environ.get("ALGROW_API_KEY", "").strip()
     if not k and os.name == "nt":                                          # set in Windows after this terminal was opened, as in algrow_api.key()
@@ -136,12 +148,14 @@ def _key():
 
 def algrow():
     """is an Algrow key set on this computer? Only whether, never which"""
-    return bool(_key())
+    return ours() or bool(_key())
 
 
 def algrow_state(wait=6):
     """{ok, why}: does Algrow take downloads with this key? One question that costs no download, a tenth of a second, asked once per run. A key alone says
     nothing: with an ended subscription the first request is refused. why: for the user, "" when it works"""
+    if ours():
+        return dict(ok=True, why="")
     if not _algrow:
         k, why = _key(), ""
         try:
@@ -166,6 +180,8 @@ def assumed():
 
 def home_ok():
     """may YouTube be asked over the user's own connection? BROLL_NO_DIRECT goes before the answer of the user (0 = yes, anything else = no)"""
+    if ours():                                                   # what yt_fast.py calls a connection is the program's then
+        return True
     e = os.environ.get("BROLL_NO_DIRECT", "").strip().lower()
     return e in ("0", "no", "false") if e else (read() or assumed())["downloads"] != "algrow"
 
@@ -192,7 +208,7 @@ def power():
 
 def proxies():
     """the path of the user's proxy file, or None. A file that has gone is said once, and the downloads go on over the home connection"""
-    f = read().get("proxies_file")
+    f = "" if ours() else read().get("proxies_file")
     if f and not Path(f).is_file():
         if f not in _told:
             _told.add(f)

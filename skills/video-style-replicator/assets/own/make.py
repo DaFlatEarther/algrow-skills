@@ -88,6 +88,8 @@ class Py:
         toon.sheet([self.image(t) for t in ts], [f"{t:.2f}" for t in ts], R / f"{a.out}_{t0:g}.jpg", cols=4, w=480)
 
     def render(self, a):
+        import host
+        host.no_export(self.d, (a.t0 or 0, a.t1 or a.dur) if a.t1 or a.dur else None, drawn=True)
         R = self.d / "render"
         R.mkdir(exist_ok=True)
         n0, n1 = round((a.t0 or 0) * self.fps), round((a.t1 or self.dur) * self.fps)
