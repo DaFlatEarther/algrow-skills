@@ -26,6 +26,7 @@ S = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import film_rate  # noqa: E402
+import host  # noqa: E402
 NOWIN = 0x08000000 if os.name == "nt" else 0
 HELD, SEND = "held", "send"
 # hints that a program is often wrong about: they reach the reviewer, they never stop a film by themselves
@@ -611,7 +612,7 @@ def before_filming(film, now, say):
     if len([i for i in now if i not in seen]) > len(now) / 3:                      # once a film: what is repaired after it stands on the page of the finished film
         say(f"\nNow the page for the fresh reviewer is written ({len(new)} scenes, about a minute): let this command end by itself")
         page(film, new, say, still=True)
-        say("  Do that now and go on with run.py film: both take minutes. Then one round of repairs with everything they found.")
+        say("  Do that now" + ("" if host.EDITOR else " and go on with run.py film: both take minutes") + ". Then one round of repairs with everything they found.")
 
 
 def seen_still(film):

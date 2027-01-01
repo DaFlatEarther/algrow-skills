@@ -166,7 +166,7 @@ def cropped(book, src, w, h, focus=(.5, .5), zoom=1.0, blur=0, light=1.0, grey=F
             sys.exit(f"{src}: a cut-out is not cropped, use cutout()")
         im = im.convert("RGB")
         cw = min(im.width, im.height * w / h) / zoom
-        ch = cw * h / w
+        ch = min(cw * h / w, im.height)                                         # a hair more than the picture has, by rounding: PIL refuses the box
         x, y = min(max(0, focus[0] * im.width - cw / 2), im.width - cw), min(max(0, focus[1] * im.height - ch / 2), im.height - ch)
         if cw < .55 * w:
             print(f"LOOK {src}: only {cw:.0f} real px for a width of {w:.0f}, it will be soft")

@@ -21,8 +21,8 @@ def questions(p=None, key=False, given=()):
          dict(id="voice", ask="Which voice should your videos have?", options=[
             ("A", "This voice ID (paste it): I make the voice-over from your script", '--voice-id "ID"'),
             ("B", "My own voice-over: I give you an mp3 for each video", "--voice own")], recommended="A",
-            why="You have no voice ID? Tell me how the voice should sound, and I send you three to listen to. I make it with the voice service you already have here: Algrow, "
-                "ElevenLabs or another one. Nothing to prepare now: I ask for your script or your voice-over when we start a video."),
+            why="You have no voice ID? Tell me how the voice should sound, and I send you three to listen to. I make it with " + ("your Algrow voices" if host.VOICE else "the voice service you already have here: Algrow, ElevenLabs or another one") +
+                ". Nothing to prepare now: I ask for your script or your voice-over when we start a video."),
          dict(id="music", ask="Do you want music in your videos?", options=[
             ("A", "Yes", "--music yes"), ("B", "No", "--music no"), ("C", "Ask me for each video", "--music each")], recommended="A",
             why="I only use free music that is allowed on videos that earn money. You get the credit lines ready to paste into the description. "
@@ -98,7 +98,7 @@ def block(c, p=None, given=()):
     if any(q["id"] == "voice" for q in Q):
         out += [f"  Question about the voice, they want to hear some first: {host.VOICE_FIND}." if host.VOICE_FIND else
                 f"  Question about the voice, they want to hear some first: {computer.script('voice.py')} find \"their words\" (or the voice list of your own tools), and send three with their links.",
-                "  They use another service than Algrow: --voice-service NAME with the ID."]
+                *([] if host.VOICE else ["  They use another service than Algrow: --voice-service NAME with the ID."])]
     if any(q["id"] == "channel" for q in Q):
         out += ["  No link in their answer: save the rest, and ask for it again in one line before a kit is started. A kit is always measured on a channel, never made from a description."]
     if c["fix"]:

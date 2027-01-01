@@ -76,6 +76,9 @@ def end_with_it():
 
 
 # ---- a film that is finished in the program's editor instead of by run.py film
+EDITOR = False          # it is: nothing here films it
+
+
 def paths(P):
     """run.py's P(st, key)"""
     return P

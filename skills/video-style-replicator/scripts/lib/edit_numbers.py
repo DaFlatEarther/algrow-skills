@@ -166,7 +166,7 @@ def read(src,ocr=True):
         if t is not None: s['texts']=t
         prev=E; ends.append(E); shots.append(s)
     for k in range(2,len(ends)):    # does a picture come back later
-        D=ends[k][1]; old=[j for j in range(k-1) if ends[j][1] is not None and shots[k]['t']-shots[j]['t']>=6]
+        D=ends[k][1]; old=[j for j in range(k-1) if ends[j][1] is not None and len(ends[j][1]) and shots[k]['t']-shots[j]['t']>=6]
         if D is None or len(D)<25 or not old: continue
         q=np.concatenate([(np.maximum.reduceat(D@np.concatenate([ends[j][1] for j in u]).T,np.cumsum([0]+[len(ends[j][1]) for j in u[:-1]]),axis=1)>.9).sum(0) for u in (old[i:i+80] for i in range(0,len(old),80))]); best=None
         for j in np.argsort(-q)[:3]:

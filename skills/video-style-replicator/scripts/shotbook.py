@@ -300,7 +300,7 @@ def ending(words, total, fade, black, style=None):
     if hold >= need - .05:
         return []
     return [f"ending: the last word ends at {last:.2f} s and the picture holds {max(0, hold):.2f} s before the fade; an ending holds {need:.2f} s: "
-            f"lengthen the last shot by {need - hold:.2f} s and give it the reference's own ending (RULES.md R14)"]
+            f"lengthen the last shot by {need - hold:.2f} s and give it the reference's own ending (RULES.md R14)" + (f". A channel that ends without a fade: build_timeline.py and the mix with --fade 0 --black 0 (counted here: {fade:g} s and {black:g} s)" if fade or black else "")]
 
 
 def device_mix(recs, fps, style, prior=None, window=60.0, slack=1.5):

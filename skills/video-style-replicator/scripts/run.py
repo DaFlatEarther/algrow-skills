@@ -1239,7 +1239,7 @@ def c_sourcing(st):
         import filler_check
         miss.extend(f"{i}: {why} | line: {line[:90]} | picture: {shown[:90]} (the subject itself, or `- filler {i}: why` in review/DISMISSED.md)"
                     for i, line, shown, why in filler_check.check(d, plan=b / "plan.json")[0])
-    return miss, [f"{S}/source.py capture yt|page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
+    return miss, [f"{S}/source.py capture {"" if host.YOUTUBE else "yt|"}page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
                   "ASSETS.md: one line per visual, `- SHOT: real|capture|alt|drawn|procedural | URL or file | what it "
                   "shows` (nothing real is redrawn: no picture found = another shot). steps/3-source.md"]
 
@@ -1562,7 +1562,7 @@ def f_material(st):
     if (d / "ASSETS.md").exists():
         miss += [f"{i}: {why} | line: {line[:90]} | picture: {shown[:90]} (the subject itself, or `- filler {i}: why` in review/DISMISSED.md)"
                  for i, line, shown, why in filler_check.check(d, plan=b / "plan.json")[0]]
-    return miss, [f"{S}/source.py capture yt|page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
+    return miss, [f"{S}/source.py capture {"" if host.YOUTUBE else "yt|"}page|pdf / library / cut / verdicts / real / posts / stock / vision / pick",
                   "ASSETS.md or mat/*.md: one line for each visual, `- SCENE: real|capture|alt|drawn|procedural | address or file | what it shows`. steps/3-source.md"]
 
 
@@ -2227,7 +2227,8 @@ def describe(st):
     f, d = P(st, "final"), Path(st["dir"])
     rows = (jload(recorded_audio.receipt(f)) or {}).get("sources") or []
     text, notes = music_answer.description(rows, P(st, "style"), st, read(d / "CREDITS.md"), read(d / "ASSETS.md"))
-    p = f.parent / "DESCRIPTION.txt"
+    p = P(st, "out") / "DESCRIPTION.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
     st["description"] = music_answer.write(p, text, st.get("description") or "")
     save(d, st)
     said = [f"GIVE THE USER THIS TEXT in the message that hands over the film: it has to go into the video's description ({p}). It is ready to copy:", "-----", text, "-----"] if text else \
