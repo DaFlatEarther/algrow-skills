@@ -71,7 +71,8 @@ def asset(book, name):
     p = next((q for q in (A / name, PACK / name, Path(name), HERE.parent / "material" / name) if q.is_file()), None)
     if not p:
         sys.exit(f"{name}: not in {A}, not in {PACK}, not in {HERE.parent / 'material'}")
-    if not (A / p.name).exists():
+    here = A / p.name
+    if not here.exists() or not here.samefile(p) and p.stat().st_mtime > here.stat().st_mtime:       # also when it was cut again behind its old name
         A.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, A / p.name)
     return p.name

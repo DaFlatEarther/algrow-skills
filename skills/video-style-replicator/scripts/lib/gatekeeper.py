@@ -557,6 +557,9 @@ def look(film, say=print, everything=False):
         say(f"no scene is written in {film.project / ('shots' if film.drawn else 'build/shots')}: first build them (steps/4-build.md)")
         return 1
     t0, old = time.time(), film.load().get("look") or {}
+    import new_cuts
+    if got := new_cuts.told(new_cuts.bring(film.d, film.project)):
+        say(got)
     code, text = (0, "") if film.drawn else run(film, "book", booked(film))[:2]     # may write arrivals into the pages: what the scenes are is read after it
     now, was = film.prints(), {} if everything else old.get("prints") or {}
     stopped = {r["id"] for r in old.get("rows") or [] if r.get("stop") and re.match(r"rules|edges", r.get("by", ""))}

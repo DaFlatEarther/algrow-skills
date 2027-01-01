@@ -353,6 +353,8 @@ class Helper:
     def steps(self, w, every, ids, ok, hold, t0, left, older, hand=False):
         dr, film = self.dr, self.film
         out, f = [], film.FILM / "shots" / f"{w}.py"
+        import new_cuts
+        out += [x for x in [new_cuts.told(new_cuts.bring(film.FILM, film.ASSETS.parent))] if x]
         text = dr.accept(f, ok, hold)
         (film.FILM / "build" / "handed" / w).unlink(missing_ok=True) if not hand else None
         src = dr.blocks(text)
