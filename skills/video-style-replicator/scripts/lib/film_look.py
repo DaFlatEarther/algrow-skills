@@ -160,6 +160,16 @@ def _luma(a):
     return a @ np.array([.2126, .7152, .0722]) / 255
 
 
+def on_ground(L):
+    """a card, a window or a web page on a plain ground: three corners or more are one and the same flat tone. That tone is a colour of the layout, not the shade a vignette leaves: it gave a
+    channel without one dark corners in every film"""
+    import numpy as np
+    h, w, s = *L.shape, 14
+    C = [L[y:y + s, x:x + s] for y in (2, h - s - 2) for x in (2, w - s - 2)]
+    M = sorted(c.mean() for c in C if c.std() < .008)
+    return len(M) > 2 and min(M[k + 2] - M[k] for k in range(len(M) - 2)) < .02
+
+
 def kind(a):
     """page (white in the middle), dark (a scene on black: its light is drawn, it says nothing about shading), footage (something everywhere), other. a = 480 x 270 rgb"""
     import numpy as np
@@ -168,6 +178,8 @@ def kind(a):
         return "page"
     if np.median(L) < .06:
         return "dark"
+    if on_ground(L):
+        return "other"
     return "footage" if (L[:264].reshape(4, 66, 6, 80).std(axis=(1, 3)) > .02).mean() > .9 and np.median(L) > .1 else "other"
 
 
@@ -256,7 +268,10 @@ def measure(a):
         total, corner = {}, {}
         for k in ("footage", "page"):
             L = [x for _, x in kinds.get(k, [])]
-            if len(L) >= 12:
+            n = len({f for f, _ in kinds.get(k, [])})
+            if k == "footage" and 0 < n < 12:                                     # ten scenes with their own light fall as they like: no filter can be read out of them
+                print(f"footage that fills the frame: {n} clips, too few to tell dark corners from the light of the scenes (12)")
+            elif len(L) >= 12:
                 d = fall(L) / np.array(PLAIN[k])
                 total[k] = strength(d)
                 corner[k] = d[-1]
